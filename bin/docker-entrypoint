@@ -3,6 +3,10 @@
 # If running the rails server then create or migrate existing database
 if [ "${@: -2:1}" == "./bin/rails" ] && [ "${@: -1:1}" == "server" ]; then
   ./bin/rails db:prepare
+  # Load Solid Queue/Cache/Cable schemas for their separate databases
+  ./bin/rails db:schema:load:queue 2>/dev/null || true
+  ./bin/rails db:schema:load:cache 2>/dev/null || true
+  ./bin/rails db:schema:load:cable 2>/dev/null || true
   ./bin/rails db:seed
 fi
 
