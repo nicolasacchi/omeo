@@ -1,9 +1,7 @@
-# Read about fixtures at https://api.rubyonrails.org/classes/ActiveRecord/FixtureSet.html
+rossi:
+  name: Rossi Family
+  low_stock_threshold_percent: 20
 
-one:
-  name: MyString
-  low_stock_threshold_percent: 1
-
-two:
-  name: MyString
-  low_stock_threshold_percent: 1
+bianchi:
+  name: Bianchi Family
+  low_stock_threshold_percent: 25

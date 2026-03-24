@@ -1,15 +1,1 @@
-# Read about fixtures at https://api.rubyonrails.org/classes/ActiveRecord/FixtureSet.html
-
-one:
-  user: one
-  chat_id: MyString
-  flow: MyString
-  state: 
-  expires_at: 2026-03-24 22:24:16
-
-two:
-  user: two
-  chat_id: MyString
-  flow: MyString
-  state: 
-  expires_at: 2026-03-24 22:24:16
+{}

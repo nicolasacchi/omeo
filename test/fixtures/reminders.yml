@@ -1,13 +1,1 @@
-# Read about fixtures at https://api.rubyonrails.org/classes/ActiveRecord/FixtureSet.html
-
-one:
-  prescription: one
-  scheduled_at: 2026-03-24 22:24:15
-  delivered_at: 2026-03-24 22:24:15
-  channel: 1
-
-two:
-  prescription: two
-  scheduled_at: 2026-03-24 22:24:15
-  delivered_at: 2026-03-24 22:24:15
-  channel: 1
+{}

@@ -1,11 +1,14 @@
-# Read about fixtures at https://api.rubyonrails.org/classes/ActiveRecord/FixtureSet.html
+boiron_granules:
+  brand: Boiron
+  tube_type: granules
+  estimated_granules: 80
 
-one:
-  brand: MyString
-  tube_type: MyString
-  estimated_granules: 1
+boiron_globuli:
+  brand: Boiron
+  tube_type: globuli
+  estimated_granules: 200
 
-two:
-  brand: MyString
-  tube_type: MyString
-  estimated_granules: 1
+default_granules:
+  brand: Default
+  tube_type: granules
+  estimated_granules: 80

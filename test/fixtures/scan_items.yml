@@ -1,21 +1,19 @@
-# Read about fixtures at https://api.rubyonrails.org/classes/ActiveRecord/FixtureSet.html
-
-one:
-  scan_session: one
-  remedy_name: MyString
-  potency: MyString
-  scale: MyString
-  brand: MyString
-  confidence: 1.5
-  estimated_granules: 1
+item_one:
+  scan_session: pending_scan
+  remedy_name: Pulsatilla
+  potency: "30"
+  scale: CH
+  brand: Boiron
+  confidence: 0.95
+  estimated_granules: 80
   corrected: false
 
-two:
-  scan_session: two
-  remedy_name: MyString
-  potency: MyString
-  scale: MyString
-  brand: MyString
-  confidence: 1.5
-  estimated_granules: 1
+item_low_conf:
+  scan_session: pending_scan
+  remedy_name: Unknown
+  potency: "200"
+  scale: K
+  brand:
+  confidence: 0.5
+  estimated_granules: 80
   corrected: false

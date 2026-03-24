@@ -22,7 +22,7 @@ class Prescription < ApplicationRecord
   end
 
   def sufficient_stock?
-    calculate_total_deducted unless total_deducted
+    calculate_total_deducted
     remedy.remaining_granules >= total_deducted
   end
 

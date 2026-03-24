@@ -1,19 +1,26 @@
-# Read about fixtures at https://api.rubyonrails.org/classes/ActiveRecord/FixtureSet.html
+belladonna:
+  family: rossi
+  name: Belladonna
+  potency: "30"
+  scale: CH
+  total_granules: 80
+  remaining_granules: 65
+  brands: Boiron
 
-one:
-  family: one
-  name: MyString
-  potency: MyString
-  scale: MyString
-  total_granules: 1
-  remaining_granules: 1
-  brands: MyText
+nux_vomica:
+  family: rossi
+  name: Nux Vomica
+  potency: "200"
+  scale: K
+  total_granules: 80
+  remaining_granules: 12
+  brands: Cemon Dynamis
 
-two:
-  family: two
-  name: MyString
-  potency: MyString
-  scale: MyString
-  total_granules: 1
-  remaining_granules: 1
-  brands: MyText
+bianchi_arnica:
+  family: bianchi
+  name: Arnica Montana
+  potency: "9"
+  scale: CH
+  total_granules: 80
+  remaining_granules: 80
+  brands: Boiron
