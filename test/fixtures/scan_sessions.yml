@@ -1,0 +1,13 @@
+# Read about fixtures at https://api.rubyonrails.org/classes/ActiveRecord/FixtureSet.html
+
+one:
+  family: one
+  user: one
+  source: 1
+  status: 1
+
+two:
+  family: two
+  user: two
+  source: 1
+  status: 1

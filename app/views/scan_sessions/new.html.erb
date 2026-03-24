@@ -1,0 +1,13 @@
+<div class="max-w-md mx-auto">
+  <h1 class="text-2xl font-bold text-stone-800 mb-6">Scan Remedy Tubes</h1>
+  <p class="text-stone-600 mb-6">Take a photo of your remedy tubes and we'll extract the details automatically.</p>
+
+  <%= form_with url: scan_sessions_path, method: :post, multipart: true, class: "space-y-4" do |f| %>
+    <div>
+      <label class="block text-sm font-medium text-stone-700 mb-2">Photo of tubes</label>
+      <input type="file" name="image" accept="image/*" capture="environment" required
+             class="block w-full text-sm text-stone-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100">
+    </div>
+    <button type="submit" class="w-full py-2.5 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 font-medium">Upload & Scan</button>
+  <% end %>
+</div>

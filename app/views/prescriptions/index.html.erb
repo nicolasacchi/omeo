@@ -1,0 +1,49 @@
+<div class="flex justify-between items-center mb-6">
+  <h1 class="text-2xl font-bold text-stone-800">Prescriptions</h1>
+  <%= link_to "New Prescription", new_prescription_path, class: "px-4 py-2 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 text-sm font-medium" %>
+</div>
+
+<% if @prescriptions.any? %>
+  <div class="bg-white rounded-xl border border-stone-200 overflow-hidden">
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead class="bg-stone-50 border-b border-stone-200">
+          <tr>
+            <th class="px-4 py-2 text-left font-medium text-stone-600">Date</th>
+            <th class="px-4 py-2 text-left font-medium text-stone-600">Remedy</th>
+            <th class="px-4 py-2 text-left font-medium text-stone-600">For</th>
+            <th class="px-4 py-2 text-left font-medium text-stone-600">Protocol</th>
+            <th class="px-4 py-2 text-left font-medium text-stone-600">Deducted</th>
+            <th class="px-4 py-2 text-left font-medium text-stone-600">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% @prescriptions.each do |rx| %>
+            <tr class="border-b border-stone-100 hover:bg-stone-50">
+              <td class="px-4 py-2 text-stone-500"><%= rx.created_at.strftime("%b %d") %></td>
+              <td class="px-4 py-2 font-medium">
+                <%= link_to rx.remedy.display_name, prescription_path(rx), class: "text-emerald-700 hover:text-emerald-800" %>
+              </td>
+              <td class="px-4 py-2 text-stone-500"><%= rx.family_member&.name || "—" %></td>
+              <td class="px-4 py-2 text-stone-500"><%= rx.protocol_summary %></td>
+              <td class="px-4 py-2"><%= rx.total_deducted %>g</td>
+              <td class="px-4 py-2">
+                <% status_class = case rx.status
+                                  when "active" then "bg-emerald-100 text-emerald-700"
+                                  when "completed" then "bg-stone-100 text-stone-600"
+                                  when "cancelled" then "bg-red-100 text-red-700"
+                                  end %>
+                <span class="px-2 py-0.5 text-xs font-medium rounded-full <%= status_class %>"><%= rx.status.capitalize %></span>
+              </td>
+            </tr>
+          <% end %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+<% else %>
+  <div class="text-center py-12 text-stone-400">
+    <p class="text-lg mb-2">No prescriptions yet</p>
+    <p class="text-sm">Create your first prescription to start tracking doses.</p>
+  </div>
+<% end %>

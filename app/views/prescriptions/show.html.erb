@@ -1,0 +1,45 @@
+<div class="max-w-2xl">
+  <div class="flex items-center gap-2 mb-6">
+    <%= link_to "← Prescriptions", prescriptions_path, class: "text-sm text-stone-500 hover:text-stone-700" %>
+  </div>
+
+  <div class="bg-white rounded-xl border border-stone-200 p-6">
+    <div class="flex justify-between items-start mb-4">
+      <div>
+        <h1 class="text-xl font-bold text-stone-800"><%= @prescription.remedy.display_name %></h1>
+        <% if @prescription.family_member %>
+          <p class="text-stone-500">For <%= @prescription.family_member.name %></p>
+        <% end %>
+      </div>
+      <% status_class = case @prescription.status
+                        when "active" then "bg-emerald-100 text-emerald-700"
+                        when "completed" then "bg-stone-100 text-stone-600"
+                        when "cancelled" then "bg-red-100 text-red-700"
+                        end %>
+      <span class="px-2 py-0.5 text-xs font-medium rounded-full <%= status_class %>"><%= @prescription.status.capitalize %></span>
+    </div>
+
+    <dl class="grid grid-cols-2 gap-4 text-sm mb-4">
+      <div>
+        <dt class="text-stone-500">Protocol</dt>
+        <dd class="font-medium"><%= @prescription.protocol_summary %></dd>
+      </div>
+      <div>
+        <dt class="text-stone-500">Started</dt>
+        <dd class="font-medium"><%= @prescription.started_at&.strftime("%b %d, %Y") %></dd>
+      </div>
+      <div>
+        <dt class="text-stone-500">Created by</dt>
+        <dd class="font-medium"><%= @prescription.user.email %></dd>
+      </div>
+      <div>
+        <dt class="text-stone-500">Reminders</dt>
+        <dd class="font-medium"><%= @prescription.reminders_enabled? ? "On (#{@prescription.reminder_times&.join(', ')})" : "Off" %></dd>
+      </div>
+    </dl>
+
+    <% if @prescription.active? %>
+      <%= button_to "Cancel Prescription", cancel_prescription_path(@prescription), method: :patch, class: "text-sm text-red-600 hover:text-red-700 font-medium", data: { turbo_confirm: "Cancel this prescription?" } %>
+    <% end %>
+  </div>
+</div>

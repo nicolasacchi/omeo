@@ -1,0 +1,146 @@
+# This file is auto-generated from the current state of the database. Instead
+# of editing this file, please use the migrations feature of Active Record to
+# incrementally modify your database, and then regenerate this schema definition.
+#
+# This file is the source Rails uses to define your schema when running `bin/rails
+# db:schema:load`. When creating a new database, `bin/rails db:schema:load` tends to
+# be faster and is potentially less error prone than running all of your
+# migrations from scratch. Old migrations may fail to apply correctly if those
+# migrations use external dependencies or application code.
+#
+# It's strongly recommended that you check this file into your version control system.
+
+ActiveRecord::Schema[8.1].define(version: 2026_03_24_212417) do
+  create_table "brand_defaults", force: :cascade do |t|
+    t.string "brand"
+    t.datetime "created_at", null: false
+    t.integer "estimated_granules"
+    t.string "tube_type"
+    t.datetime "updated_at", null: false
+  end
+
+  create_table "families", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.integer "low_stock_threshold_percent", default: 20, null: false
+    t.string "name", null: false
+    t.datetime "updated_at", null: false
+  end
+
+  create_table "family_members", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.integer "family_id", null: false
+    t.string "name"
+    t.datetime "updated_at", null: false
+    t.index ["family_id"], name: "index_family_members_on_family_id"
+  end
+
+  create_table "prescriptions", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.integer "days", default: 3, null: false
+    t.integer "doses_per_day", default: 3, null: false
+    t.integer "family_id", null: false
+    t.integer "family_member_id"
+    t.integer "granules_per_dose", default: 3, null: false
+    t.integer "remedy_id", null: false
+    t.json "reminder_times"
+    t.boolean "reminders_enabled", default: false, null: false
+    t.datetime "started_at"
+    t.integer "status", default: 0, null: false
+    t.integer "total_deducted", default: 0, null: false
+    t.datetime "updated_at", null: false
+    t.integer "user_id", null: false
+    t.index ["family_id"], name: "index_prescriptions_on_family_id"
+    t.index ["family_member_id"], name: "index_prescriptions_on_family_member_id"
+    t.index ["remedy_id"], name: "index_prescriptions_on_remedy_id"
+    t.index ["user_id"], name: "index_prescriptions_on_user_id"
+  end
+
+  create_table "remedies", force: :cascade do |t|
+    t.text "brands"
+    t.datetime "created_at", null: false
+    t.integer "family_id", null: false
+    t.string "name", null: false
+    t.string "potency", null: false
+    t.integer "remaining_granules", default: 0, null: false
+    t.string "scale", null: false
+    t.integer "total_granules", default: 0, null: false
+    t.datetime "updated_at", null: false
+    t.index ["family_id", "name", "potency", "scale"], name: "index_remedies_on_family_id_and_name_and_potency_and_scale", unique: true
+    t.index ["family_id"], name: "index_remedies_on_family_id"
+  end
+
+  create_table "reminders", force: :cascade do |t|
+    t.integer "channel"
+    t.datetime "created_at", null: false
+    t.datetime "delivered_at"
+    t.integer "prescription_id", null: false
+    t.datetime "scheduled_at"
+    t.datetime "updated_at", null: false
+    t.index ["prescription_id"], name: "index_reminders_on_prescription_id"
+  end
+
+  create_table "scan_items", force: :cascade do |t|
+    t.string "brand"
+    t.float "confidence"
+    t.boolean "corrected", default: false, null: false
+    t.datetime "created_at", null: false
+    t.integer "estimated_granules"
+    t.string "potency"
+    t.string "remedy_name"
+    t.string "scale"
+    t.integer "scan_session_id", null: false
+    t.datetime "updated_at", null: false
+    t.index ["scan_session_id"], name: "index_scan_items_on_scan_session_id"
+  end
+
+  create_table "scan_sessions", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.integer "family_id", null: false
+    t.integer "source"
+    t.integer "status"
+    t.datetime "updated_at", null: false
+    t.integer "user_id", null: false
+    t.index ["family_id"], name: "index_scan_sessions_on_family_id"
+    t.index ["user_id"], name: "index_scan_sessions_on_user_id"
+  end
+
+  create_table "telegram_conversations", force: :cascade do |t|
+    t.string "chat_id"
+    t.datetime "created_at", null: false
+    t.datetime "expires_at"
+    t.string "flow"
+    t.json "state"
+    t.datetime "updated_at", null: false
+    t.integer "user_id", null: false
+    t.index ["user_id"], name: "index_telegram_conversations_on_user_id"
+  end
+
+  create_table "users", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.string "email", default: "", null: false
+    t.string "encrypted_password", default: "", null: false
+    t.integer "family_id"
+    t.datetime "remember_created_at"
+    t.datetime "reset_password_sent_at"
+    t.string "reset_password_token"
+    t.string "telegram_chat_id"
+    t.string "telegram_link_token"
+    t.datetime "updated_at", null: false
+    t.index ["email"], name: "index_users_on_email", unique: true
+    t.index ["family_id"], name: "index_users_on_family_id"
+    t.index ["reset_password_token"], name: "index_users_on_reset_password_token", unique: true
+  end
+
+  add_foreign_key "family_members", "families"
+  add_foreign_key "prescriptions", "families"
+  add_foreign_key "prescriptions", "family_members"
+  add_foreign_key "prescriptions", "remedies"
+  add_foreign_key "prescriptions", "users"
+  add_foreign_key "remedies", "families"
+  add_foreign_key "reminders", "prescriptions"
+  add_foreign_key "scan_items", "scan_sessions"
+  add_foreign_key "scan_sessions", "families"
+  add_foreign_key "scan_sessions", "users"
+  add_foreign_key "telegram_conversations", "users"
+  add_foreign_key "users", "families"
+end

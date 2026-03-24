@@ -1,0 +1,19 @@
+# Read about fixtures at https://api.rubyonrails.org/classes/ActiveRecord/FixtureSet.html
+
+one:
+  family: one
+  name: MyString
+  potency: MyString
+  scale: MyString
+  total_granules: 1
+  remaining_granules: 1
+  brands: MyText
+
+two:
+  family: two
+  name: MyString
+  potency: MyString
+  scale: MyString
+  total_granules: 1
+  remaining_granules: 1
+  brands: MyText

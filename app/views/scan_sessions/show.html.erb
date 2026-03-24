@@ -1,0 +1,97 @@
+<div class="max-w-4xl">
+  <div class="flex items-center gap-2 mb-6">
+    <%= link_to "← Inventory", remedies_path, class: "text-sm text-stone-500 hover:text-stone-700" %>
+  </div>
+
+  <h1 class="text-xl font-bold text-stone-800 mb-4">Scan Results</h1>
+
+  <% if @scan_session.processing? %>
+    <div class="bg-white rounded-xl border border-stone-200 p-8 text-center" data-controller="poll" data-poll-url-value="<%= scan_session_path(@scan_session) %>" data-poll-interval-value="3000">
+      <div class="animate-spin w-8 h-8 border-2 border-emerald-700 border-t-transparent rounded-full mx-auto mb-4"></div>
+      <p class="text-stone-600">Analyzing your photo...</p>
+      <p class="text-sm text-stone-400 mt-1">This may take a moment.</p>
+    </div>
+  <% elsif @scan_session.pending_review? %>
+    <% if @scan_items.any? %>
+      <div class="bg-white rounded-xl border border-stone-200 overflow-hidden mb-4">
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead class="bg-stone-50 border-b border-stone-200">
+              <tr>
+                <th class="px-4 py-2 text-left font-medium text-stone-600">Remedy</th>
+                <th class="px-4 py-2 text-left font-medium text-stone-600">Potency</th>
+                <th class="px-4 py-2 text-left font-medium text-stone-600">Scale</th>
+                <th class="px-4 py-2 text-left font-medium text-stone-600">Brand</th>
+                <th class="px-4 py-2 text-left font-medium text-stone-600">Granules</th>
+                <th class="px-4 py-2 text-left font-medium text-stone-600">Conf.</th>
+              </tr>
+            </thead>
+            <tbody>
+              <% @scan_items.each do |item| %>
+                <tr class="border-b border-stone-100 <%= 'bg-amber-50' if item.low_confidence? %>"
+                    id="scan_item_<%= item.id %>"
+                    data-controller="inline-edit"
+                    data-inline-edit-url-value="<%= scan_item_path(item) %>">
+                  <td class="px-4 py-2">
+                    <input type="text" value="<%= item.remedy_name %>" name="remedy_name"
+                           data-inline-edit-target="field"
+                           data-action="change->inline-edit#save"
+                           class="w-full border-0 bg-transparent focus:ring-1 focus:ring-emerald-500 rounded p-0.5 text-sm">
+                  </td>
+                  <td class="px-4 py-2">
+                    <input type="text" value="<%= item.potency %>" name="potency"
+                           data-inline-edit-target="field"
+                           data-action="change->inline-edit#save"
+                           class="w-20 border-0 bg-transparent focus:ring-1 focus:ring-emerald-500 rounded p-0.5 text-sm">
+                  </td>
+                  <td class="px-4 py-2">
+                    <select name="scale" data-inline-edit-target="field" data-action="change->inline-edit#save"
+                            class="border-0 bg-transparent focus:ring-1 focus:ring-emerald-500 rounded p-0.5 text-sm">
+                      <% %w[CH LM K].each do |s| %>
+                        <option value="<%= s %>" <%= 'selected' if item.scale == s %>><%= s %></option>
+                      <% end %>
+                    </select>
+                  </td>
+                  <td class="px-4 py-2">
+                    <input type="text" value="<%= item.brand %>" name="brand"
+                           data-inline-edit-target="field"
+                           data-action="change->inline-edit#save"
+                           class="w-28 border-0 bg-transparent focus:ring-1 focus:ring-emerald-500 rounded p-0.5 text-sm">
+                  </td>
+                  <td class="px-4 py-2">
+                    <input type="number" value="<%= item.estimated_granules %>" name="estimated_granules"
+                           data-inline-edit-target="field"
+                           data-action="change->inline-edit#save"
+                           class="w-16 border-0 bg-transparent focus:ring-1 focus:ring-emerald-500 rounded p-0.5 text-sm">
+                  </td>
+                  <td class="px-4 py-2">
+                    <% if item.low_confidence? %>
+                      <span class="text-amber-600 font-medium"><%= (item.confidence * 100).to_i %>%</span>
+                    <% else %>
+                      <span class="text-emerald-600"><%= (item.confidence * 100).to_i %>%</span>
+                    <% end %>
+                  </td>
+                </tr>
+              <% end %>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="flex gap-3">
+        <%= button_to "Confirm All", confirm_scan_session_path(@scan_session), method: :patch, class: "px-6 py-2.5 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 font-medium text-sm" %>
+        <%= button_to "Cancel", cancel_scan_session_path(@scan_session), method: :patch, class: "px-4 py-2 border border-stone-300 rounded-lg hover:bg-stone-50 text-sm", data: { turbo_confirm: "Cancel this scan?" } %>
+      </div>
+    <% else %>
+      <div class="bg-white rounded-xl border border-stone-200 p-8 text-center">
+        <p class="text-stone-600">No remedies detected in this image.</p>
+        <%= link_to "Try again", new_scan_session_path, class: "text-emerald-700 hover:text-emerald-800 text-sm font-medium" %>
+      </div>
+    <% end %>
+  <% elsif @scan_session.confirmed? %>
+    <div class="bg-emerald-50 border border-emerald-200 rounded-lg p-4">
+      <p class="text-emerald-800">Scan confirmed. <%= @scan_items.count %> remedies added to inventory.</p>
+      <%= link_to "View Inventory", remedies_path, class: "text-emerald-700 hover:text-emerald-800 text-sm font-medium" %>
+    </div>
+  <% end %>
+</div>

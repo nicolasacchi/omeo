@@ -1,0 +1,70 @@
+<div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+  <h1 class="text-2xl font-bold text-stone-800">Inventory</h1>
+  <div class="flex gap-2">
+    <%= link_to "Scan New Tubes", new_scan_session_path, class: "px-4 py-2 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 text-sm font-medium" %>
+  </div>
+</div>
+
+<div class="mb-6" data-controller="search">
+  <input type="text"
+         data-search-target="input"
+         data-action="input->search#filter"
+         placeholder="Search remedies..."
+         class="w-full sm:w-80 rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 text-sm">
+</div>
+
+<% if @low_stock.any? %>
+  <div class="mb-6 p-3 bg-amber-50 border border-amber-200 rounded-lg">
+    <p class="text-sm font-medium text-amber-800 mb-1">Low Stock Alert</p>
+    <p class="text-sm text-amber-700">
+      <%= @low_stock.map(&:display_name).join(", ") %>
+    </p>
+  </div>
+<% end %>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4" data-search-target="list">
+  <% @remedies.each do |remedy| %>
+    <div class="bg-white rounded-xl border border-stone-200 p-4 hover:shadow-sm transition-shadow" data-search-name="<%= remedy.name.downcase %>">
+      <div class="flex justify-between items-start mb-3">
+        <div>
+          <h3 class="font-semibold text-stone-800"><%= remedy.name %></h3>
+          <p class="text-sm text-stone-500"><%= remedy.potency %><%= remedy.scale %></p>
+        </div>
+        <% if remedy.low_stock? %>
+          <span class="px-2 py-0.5 text-xs font-medium bg-red-100 text-red-700 rounded-full">Low</span>
+        <% end %>
+      </div>
+
+      <div class="mb-2">
+        <div class="flex justify-between text-xs text-stone-500 mb-1">
+          <span><%= remedy.remaining_granules %> / <%= remedy.total_granules %></span>
+          <span><%= remedy.fill_percentage.to_i %>%</span>
+        </div>
+        <div class="w-full bg-stone-100 rounded-full h-2.5">
+          <% color = case remedy.fill_status
+                     when :green then "bg-emerald-500"
+                     when :amber then "bg-amber-500"
+                     when :red then "bg-red-500"
+                     end %>
+          <div class="<%= color %> h-2.5 rounded-full transition-all duration-500" style="width: <%= remedy.fill_percentage %>%"></div>
+        </div>
+      </div>
+
+      <% if remedy.brands.present? %>
+        <p class="text-xs text-stone-400"><%= remedy.brands %></p>
+      <% end %>
+
+      <div class="mt-3 flex gap-2">
+        <%= link_to "View", remedy_path(remedy), class: "text-xs text-emerald-700 hover:text-emerald-800 font-medium" %>
+        <%= link_to "Edit", edit_remedy_path(remedy), class: "text-xs text-stone-500 hover:text-stone-700 font-medium" %>
+      </div>
+    </div>
+  <% end %>
+</div>
+
+<% if @remedies.empty? %>
+  <div class="text-center py-12 text-stone-400">
+    <p class="text-lg mb-2">No remedies yet</p>
+    <p class="text-sm">Scan your first remedy tubes to get started.</p>
+  </div>
+<% end %>
