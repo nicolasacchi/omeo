@@ -57,8 +57,14 @@ class ProcessScanJob < ApplicationJob
     raw_data
   end
 
+  def find_scan_conversation(scan_session)
+    TelegramConversation.where(user: scan_session.user, flow: "scan_correction")
+      .select { |c| c.state_data["scan_session_id"] == scan_session.id }
+      .first
+  end
+
   def notify_telegram_empty(scan_session)
-    conversation = TelegramConversation.find_by(user: scan_session.user, flow: "scan_correction")
+    conversation = find_scan_conversation(scan_session)
     return unless conversation
     TelegramNotifier.send_message(
       chat_id: conversation.chat_id,
@@ -68,10 +74,7 @@ class ProcessScanJob < ApplicationJob
   end
 
   def notify_telegram(scan_session)
-    conversation = TelegramConversation.find_by(
-      user: scan_session.user,
-      flow: "scan_correction"
-    )
+    conversation = find_scan_conversation(scan_session)
     return unless conversation
 
     Current.family = scan_session.family
