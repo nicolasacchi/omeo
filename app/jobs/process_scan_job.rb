@@ -1,16 +1,17 @@
 class ProcessScanJob < ApplicationJob
   queue_as :default
 
-  MAX_IMAGE_DIMENSION = 512
+  MAX_IMAGE_DIMENSION = 1024
+  JPEG_QUALITY = 80
 
   def perform(scan_session_id)
     scan_session = ScanSession.find(scan_session_id)
     return unless scan_session.processing?
 
-    image_data = resize_image(scan_session.image)
+    image_data = preprocess_image(scan_session.image.download)
     base64_image = Base64.strict_encode64(image_data)
 
-    Rails.logger.info("ProcessScanJob: calling Vision API (#{base64_image.length} bytes base64)")
+    Rails.logger.info("ProcessScanJob: calling Vision API (#{image_data.bytesize} bytes image, #{base64_image.length} chars base64)")
 
     adapter = Vision::Adapter.instance
     results = adapter.analyze(base64_image)
@@ -44,12 +45,15 @@ class ProcessScanJob < ApplicationJob
 
   private
 
-  def resize_image(attachment)
-    variant = attachment.variant(resize_to_limit: [ MAX_IMAGE_DIMENSION, MAX_IMAGE_DIMENSION ])
-    variant.processed.download
+  def preprocess_image(raw_data)
+    img = Vips::Image.new_from_buffer(raw_data, "")
+    img = img.autorot
+    img = img.thumbnail_image(MAX_IMAGE_DIMENSION, height: MAX_IMAGE_DIMENSION)
+    img = img.sharpen(sigma: 1.0)
+    img.jpegsave_buffer(Q: JPEG_QUALITY, strip: true)
   rescue => e
-    Rails.logger.warn("Image resize failed (#{e.message}), using original")
-    attachment.download
+    Rails.logger.warn("Image preprocessing failed (#{e.message}), using original")
+    raw_data
   end
 
   def notify_telegram(scan_session)

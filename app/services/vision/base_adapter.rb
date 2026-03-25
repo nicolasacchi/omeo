@@ -1,17 +1,31 @@
 module Vision
   class BaseAdapter
     PROMPT = <<~PROMPT
-      Analyze this photo of homeopathic remedy tubes. For each visible tube, extract:
-      - remedy_name: the Latin name of the remedy (e.g. "Belladonna", "Arnica Montana", "Nux Vomica")
-      - potency: the number or code (e.g. "30", "200", "MK", "LMK", "XMK", "1000")
-      - scale: the dilution scale (e.g. "CH", "LM", "K")
-      - brand: the manufacturer if visible (e.g. "Boiron", "Cemon Dynamis", "UNDA")
-      - confidence: your confidence in the reading from 0.0 to 1.0
+      Analyze this photo of homeopathic remedy tubes/vials. Extract information for EVERY visible tube, even partially visible ones.
 
-      Return ONLY valid JSON, no markdown, no preamble. Format:
-      [{"remedy_name":"...","potency":"...","scale":"...","brand":"...","confidence":0.0}]
+      For each tube, extract:
+      - remedy_name: the Latin remedy name printed on the label (e.g. "Belladonna", "Arnica Montana", "Nux Vomica", "Kalium Bichromicum")
+      - potency: the number/code on the label (e.g. "5", "9", "15", "30", "200", "1000", "MK", "XMK", "LMK")
+      - scale: the dilution scale, usually printed right after the potency number (e.g. "CH", "K", "LM", "DH")
+      - brand: the manufacturer. Identify by visual cues:
+        * Boiron: blue or green cap, white tube with blue/green text, "BOIRON" printed
+        * UNDA: orange/brown label, "UNDA" printed, often shorter tubes
+        * Cemon Dynamis: yellow label or white tube, "CEMON" or "DYNAMIS" text
+        * Lehning: green packaging, "LEHNING" text
+        * DHU: "DHU" printed, German manufacturer
+        * Weleda: "WELEDA" text, earth-tone packaging
+      - tube_type: "granules" (standard tubes) or "globuli" (smaller, rounder pellets, often in dose tubes)
+      - confidence: your confidence 0.0 to 1.0. Lower if text is blurry, obscured, or angled.
 
-      If a field is not legible, use null for that field and lower the confidence.
+      IMPORTANT:
+      - Count and extract ALL tubes visible, including stacked or overlapping ones
+      - Look for text on the FRONT LABEL (remedy name), NEAR THE CAP or bottom (potency+scale), and SIDES (brand)
+      - The potency and scale are often written together like "30CH" or "200K" - split them into separate fields
+      - Do NOT skip tubes that are partially obscured - include them with lower confidence
+      - If you cannot read a field, use null
+
+      Return ONLY valid JSON array, no markdown, no explanation. Format:
+      [{"remedy_name":"...","potency":"...","scale":"...","brand":"...","tube_type":"granules","confidence":0.0}]
     PROMPT
 
     def analyze(base64_image)
@@ -23,17 +37,27 @@ module Vision
     def parse_response(raw_text)
       cleaned = raw_text.strip
       cleaned = cleaned.gsub(/\A```(?:json)?\s*/, "").gsub(/\s*```\z/, "")
-      JSON.parse(cleaned).map do |item|
+      items = JSON.parse(cleaned)
+
+      items.map do |item|
+        remedy_name = item["remedy_name"]
+        # Post-process: fuzzy match against remedy dictionary
+        if remedy_name.present?
+          matched = RemedyDictionary.find_match(remedy_name)
+          remedy_name = matched if matched
+        end
+
         {
-          remedy_name: item["remedy_name"],
+          remedy_name: remedy_name,
           potency: item["potency"],
           scale: item["scale"],
           brand: item["brand"],
+          tube_type: item["tube_type"] || "granules",
           confidence: (item["confidence"] || 0.5).to_f
         }
       end
     rescue JSON::ParserError => e
-      Rails.logger.error("Vision API response parse error: #{e.message}\nRaw: #{raw_text}")
+      Rails.logger.error("Vision API response parse error: #{e.message}\nRaw: #{raw_text&.first(500)}")
       []
     end
 

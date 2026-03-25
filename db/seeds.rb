@@ -5,6 +5,17 @@
   { brand: "Cemon Dynamis", tube_type: "granules", estimated_granules: 80 },
   { brand: "Cemon Dynamis", tube_type: "globuli", estimated_granules: 200 },
   { brand: "UNDA", tube_type: "granules", estimated_granules: 80 },
+  { brand: "UNDA", tube_type: "globuli", estimated_granules: 200 },
+  { brand: "Lehning", tube_type: "granules", estimated_granules: 80 },
+  { brand: "Weleda", tube_type: "granules", estimated_granules: 80 },
+  { brand: "Weleda", tube_type: "globuli", estimated_granules: 200 },
+  { brand: "DHU", tube_type: "granules", estimated_granules: 80 },
+  { brand: "DHU", tube_type: "globuli", estimated_granules: 200 },
+  { brand: "Heel", tube_type: "granules", estimated_granules: 80 },
+  { brand: "Serolab", tube_type: "granules", estimated_granules: 80 },
+  { brand: "Similia", tube_type: "granules", estimated_granules: 80 },
+  { brand: "Reckeweg", tube_type: "granules", estimated_granules: 80 },
+  { brand: "Schwabe", tube_type: "granules", estimated_granules: 80 },
   { brand: "Default", tube_type: "granules", estimated_granules: 80 }
 ].each do |attrs|
   BrandDefault.find_or_create_by!(brand: attrs[:brand], tube_type: attrs[:tube_type]) do |bd|
