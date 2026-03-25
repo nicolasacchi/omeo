@@ -6,7 +6,7 @@ module Vision
       conn = Faraday.new(url: API_URL) do |f|
         f.request :json
         f.response :json
-        f.options.timeout = 60
+        f.options.timeout = 180
         f.options.open_timeout = 15
       end
 
