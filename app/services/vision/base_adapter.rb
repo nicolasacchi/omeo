@@ -37,15 +37,22 @@ module Vision
     def parse_response(raw_text)
       cleaned = raw_text.strip
       cleaned = cleaned.gsub(/\A```(?:json)?\s*/, "").gsub(/\s*```\z/, "")
-      items = JSON.parse(cleaned)
 
-      items.map do |item|
+      items = begin
+        JSON.parse(cleaned)
+      rescue JSON::ParserError
+        # Try to salvage truncated JSON by closing it
+        salvage_truncated_json(cleaned)
+      end
+
+      return [] unless items.is_a?(Array)
+
+      items.filter_map do |item|
+        next unless item.is_a?(Hash) && item["remedy_name"].present?
+
         remedy_name = item["remedy_name"]
-        # Post-process: fuzzy match against remedy dictionary
-        if remedy_name.present?
-          matched = RemedyDictionary.find_match(remedy_name)
-          remedy_name = matched if matched
-        end
+        matched = RemedyDictionary.find_match(remedy_name)
+        remedy_name = matched if matched
 
         {
           remedy_name: remedy_name,
@@ -56,8 +63,25 @@ module Vision
           confidence: (item["confidence"] || 0.5).to_f
         }
       end
+    rescue => e
+      Rails.logger.error("Vision API response parse error: #{e.class} #{e.message}\nRaw: #{raw_text&.first(500)}")
+      []
+    end
+
+    def salvage_truncated_json(text)
+      # Find the last complete JSON object in a truncated array
+      # Look for "}," or "}" patterns to find where complete items end
+      last_complete = text.rindex("},")
+      if last_complete
+        truncated = text[0..last_complete] + "}]"
+        Rails.logger.warn("Salvaging truncated JSON: cut at position #{last_complete}, attempting parse")
+        JSON.parse(truncated)
+      else
+        Rails.logger.error("Cannot salvage truncated JSON")
+        []
+      end
     rescue JSON::ParserError => e
-      Rails.logger.error("Vision API response parse error: #{e.message}\nRaw: #{raw_text&.first(500)}")
+      Rails.logger.error("Salvage parse also failed: #{e.message}")
       []
     end
 
