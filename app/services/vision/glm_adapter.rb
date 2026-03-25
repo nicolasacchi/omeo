@@ -15,13 +15,22 @@ module Vision
         req.body = {
           model: model_name,
           messages: build_messages(base64_image),
-          temperature: 0.1,
-          max_tokens: 2000
+          temperature: 0.7,
+          max_tokens: 4000
         }
       end
 
       if response.success?
-        content = response.body.dig("choices", 0, "message", "content")
+        message = response.body.dig("choices", 0, "message")
+        content = message&.dig("content")
+
+        # GLM-4.6V may return reasoning in reasoning_content and result in content
+        if content.blank? && message&.dig("reasoning_content").present?
+          Rails.logger.warn("GLM API returned reasoning but empty content")
+          content = message["reasoning_content"]
+        end
+
+        Rails.logger.info("GLM API response content (first 500 chars): #{content&.first(500)}")
         parse_response(content || "[]")
       else
         Rails.logger.error("GLM API error: #{response.status} #{response.body}")
