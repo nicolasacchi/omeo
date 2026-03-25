@@ -82,7 +82,7 @@ class TelegramWebhookController < ApplicationController
       Telegram::ConversationHandler.new(user, chat_id, conversation).handle_callback(callback.data)
     end
 
-    TelegramNotifier.bot.api.answer_callback_query(callback_query_id: callback.id)
+    TelegramNotifier.api.answer_callback_query(callback_query_id: callback.id)
   rescue => e
     Rails.logger.error("Callback error: #{e.message}")
   end
@@ -126,7 +126,7 @@ class TelegramWebhookController < ApplicationController
 
   def handle_photo(user, chat_id, message)
     photo = message.photo.last
-    file = TelegramNotifier.bot.api.get_file(file_id: photo.file_id)
+    file = TelegramNotifier.api.get_file(file_id: photo.file_id)
     file_path = file.dig("result", "file_path")
     file_url = "https://api.telegram.org/file/bot#{TelegramNotifier.bot_token}/#{file_path}"
 
