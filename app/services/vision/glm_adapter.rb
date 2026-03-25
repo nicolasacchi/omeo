@@ -6,7 +6,7 @@ module Vision
       conn = Faraday.new(url: API_URL) do |f|
         f.request :json
         f.response :json
-        f.options.timeout = 180
+        f.options.timeout = 300
         f.options.open_timeout = 15
       end
 
@@ -15,20 +15,14 @@ module Vision
         req.body = {
           model: model_name,
           messages: build_messages(base64_image),
-          temperature: 0.7,
-          max_tokens: 4000
+          temperature: 0.1,
+          max_tokens: 8000
         }
       end
 
       if response.success?
         message = response.body.dig("choices", 0, "message")
         content = message&.dig("content")
-
-        # GLM-4.6V may return reasoning in reasoning_content and result in content
-        if content.blank? && message&.dig("reasoning_content").present?
-          Rails.logger.warn("GLM API returned reasoning but empty content")
-          content = message["reasoning_content"]
-        end
 
         Rails.logger.info("GLM API response content (first 500 chars): #{content&.first(500)}")
         parse_response(content || "[]")
