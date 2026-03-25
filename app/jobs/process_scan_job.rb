@@ -1,15 +1,21 @@
 class ProcessScanJob < ApplicationJob
   queue_as :default
 
+  MAX_IMAGE_DIMENSION = 1024
+
   def perform(scan_session_id)
     scan_session = ScanSession.find(scan_session_id)
     return unless scan_session.processing?
 
-    image_data = scan_session.image.download
+    image_data = resize_image(scan_session.image)
     base64_image = Base64.strict_encode64(image_data)
+
+    Rails.logger.info("ProcessScanJob: calling Vision API (#{base64_image.length} bytes base64)")
 
     adapter = Vision::Adapter.instance
     results = adapter.analyze(base64_image)
+
+    Rails.logger.info("ProcessScanJob: Vision API returned #{results.length} results")
 
     if results.empty?
       scan_session.update!(status: :pending_review)
@@ -31,12 +37,20 @@ class ProcessScanJob < ApplicationJob
     scan_session.pending_review!
     notify_telegram(scan_session) if scan_session.telegram?
   rescue => e
-    Rails.logger.error("ProcessScanJob failed for session #{scan_session_id}: #{e.message}")
+    Rails.logger.error("ProcessScanJob failed for session #{scan_session_id}: #{e.class} #{e.message}")
     scan_session&.update(status: :pending_review) if scan_session&.processing?
     raise
   end
 
   private
+
+  def resize_image(attachment)
+    variant = attachment.variant(resize_to_limit: [ MAX_IMAGE_DIMENSION, MAX_IMAGE_DIMENSION ])
+    variant.processed.download
+  rescue => e
+    Rails.logger.warn("Image resize failed (#{e.message}), using original")
+    attachment.download
+  end
 
   def notify_telegram(scan_session)
     conversation = TelegramConversation.find_by(
