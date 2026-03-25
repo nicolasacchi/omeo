@@ -20,6 +20,7 @@ class ProcessScanJob < ApplicationJob
 
     if results.empty?
       scan_session.update!(status: :pending_review)
+      notify_telegram_empty(scan_session) if scan_session.telegram?
       return
     end
 
@@ -54,6 +55,16 @@ class ProcessScanJob < ApplicationJob
   rescue => e
     Rails.logger.warn("Image preprocessing failed (#{e.message}), using original")
     raw_data
+  end
+
+  def notify_telegram_empty(scan_session)
+    conversation = TelegramConversation.find_by(user: scan_session.user, flow: "scan_correction")
+    return unless conversation
+    TelegramNotifier.send_message(
+      chat_id: conversation.chat_id,
+      text: "Could not detect remedies in this image. The Vision API may be slow — try again or upload a clearer photo."
+    )
+    conversation.destroy
   end
 
   def notify_telegram(scan_session)
