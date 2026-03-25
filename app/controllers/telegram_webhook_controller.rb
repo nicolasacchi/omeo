@@ -126,8 +126,8 @@ class TelegramWebhookController < ApplicationController
 
   def handle_photo(user, chat_id, message)
     photo = message.photo.last
-    file = TelegramNotifier.api.get_file(file_id: photo.file_id)
-    file_path = file.dig("result", "file_path")
+    file_info = TelegramNotifier.api.get_file(file_id: photo.file_id)
+    file_path = file_info.respond_to?(:file_path) ? file_info.file_path : file_info.dig("result", "file_path")
     file_url = "https://api.telegram.org/file/bot#{TelegramNotifier.bot_token}/#{file_path}"
 
     image_data = Faraday.get(file_url).body
