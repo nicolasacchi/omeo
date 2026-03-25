@@ -1,6 +1,6 @@
 module Vision
   class GlmAdapter < BaseAdapter
-    API_URL = "https://open.bigmodel.cn/api/paas/v4/chat/completions"
+    API_URL = "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions"
 
     def analyze(base64_image)
       conn = Faraday.new(url: API_URL) do |f|
@@ -42,7 +42,7 @@ module Vision
     end
 
     def model_name
-      ENV.fetch("GLM_MODEL", "glm-4.6v-flash")
+      ENV.fetch("GLM_MODEL", "glm-4.6v")
     end
   end
 end
