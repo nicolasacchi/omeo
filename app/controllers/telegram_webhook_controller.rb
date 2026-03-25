@@ -88,7 +88,7 @@ class TelegramWebhookController < ApplicationController
   end
 
   def handle_start(chat_id)
-    reply(chat_id, "Welcome to <b>Remedium</b>!\n\nLink your account with /link <token>\nGet your token from the Settings page in the web app.\n\nType /help for available commands.")
+    reply(chat_id, "Welcome to <b>Remedium</b>!\n\nLink your account with /link &lt;token&gt;\nGet your token from the Settings page in the web app.\n\nType /help for available commands.")
   end
 
   def handle_link(chat_id, text)
@@ -216,7 +216,7 @@ class TelegramWebhookController < ApplicationController
       /history — Recent prescriptions
       /stock — Low stock items
       /members — Family members
-      /link <token> — Link Telegram account
+      /link &lt;token&gt; — Link Telegram account
       /help — This message
     HELP
     )
