@@ -13,7 +13,9 @@ Rails.application.routes.draw do
   get "setup", to: "setup#new"
   post "setup", to: "setup#create"
 
-  resources :remedies, only: [ :index, :show, :edit, :update ], path: "inventory"
+  resources :remedies, only: [ :index, :show, :edit, :update ], path: "inventory" do
+    resources :inventory_adjustments, only: [ :new, :create ], as: :adjustments, path: "adjustments"
+  end
   resources :scan_sessions, only: [ :new, :create, :show ], path: "scans" do
     member do
       patch :confirm

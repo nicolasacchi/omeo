@@ -9,6 +9,7 @@ module Telegram
 
     ALLOWED_ACTIONS = %w[
       show_inventory show_remedy create_prescription confirm_prescription
+      adjust_inventory confirm_adjustment
       show_history show_stock_alerts show_members
       scan_correction confirm_scan reply
     ].freeze
@@ -59,6 +60,12 @@ module Telegram
 
         {"action":"confirm_prescription","params":{}}
         Use when user says "yes", "confirm", "ok", "do it" to confirm a pending prescription.
+
+        {"action":"adjust_inventory","params":{"remedy_name":"remedy name","potency":"30","scale":"CH","new_granules":50,"adjustment_type":"spillage","reason":"optional note"}}
+        Use when user reports lost, spilled, damaged tubes or wants to correct stock count. adjustment_type: spillage, lost_tube, recount, damage, other.
+
+        {"action":"confirm_adjustment","params":{}}
+        Use when user confirms a pending stock adjustment.
 
         {"action":"show_history","params":{"limit":10}}
         Use when user asks about past or recent prescriptions.
@@ -163,6 +170,7 @@ module Telegram
         %w[granules_per_dose doses_per_day days limit].each do |key|
           params[key] = params[key].to_i.clamp(1, 100) if params[key].present?
         end
+        params["new_granules"] = params["new_granules"].to_i.clamp(0, 10_000) if params.key?("new_granules")
       end
 
       action
@@ -178,6 +186,10 @@ module Telegram
         dispatch_create_prescription(action["params"])
       when "confirm_prescription"
         dispatch_confirm_prescription
+      when "adjust_inventory"
+        dispatch_adjust_inventory(action["params"])
+      when "confirm_adjustment"
+        dispatch_confirm_adjustment
       when "show_history"
         dispatch_history(action["params"])
       when "show_stock_alerts"
@@ -390,6 +402,79 @@ module Telegram
       conversation.destroy
 
       reply("#{session.scan_items.count} remedies added to inventory!")
+    end
+
+    def dispatch_adjust_inventory(params)
+      name = params&.dig("remedy_name")
+      return reply("Which remedy needs adjusting?") unless name.present?
+
+      remedy = @family.remedies.where("name LIKE ?", "%#{name}%").first
+      return reply("'#{name}' not found in inventory.") unless remedy
+
+      new_granules = params["new_granules"].to_i
+      if new_granules > remedy.total_granules
+        return reply("New stock (#{new_granules}) can't exceed tube capacity (#{remedy.total_granules}).")
+      end
+
+      adj_type = params["adjustment_type"].to_s
+      adj_type = "other" unless InventoryAdjustment.adjustment_types.key?(adj_type)
+      reason = params["reason"].to_s.first(200)
+      delta = new_granules - remedy.remaining_granules
+
+      conversation = find_or_create_conversation
+      nonce = SecureRandom.hex(8)
+      conversation.update_state!(
+        "pending_adjustment" => {
+          "nonce" => nonce,
+          "remedy_id" => remedy.id,
+          "new_granules" => new_granules,
+          "adjustment_type" => adj_type,
+          "reason" => reason,
+          "created_at" => Time.current.iso8601
+        }
+      )
+
+      sign = delta >= 0 ? "+" : ""
+      summary = "Stock Adjustment\n\n"
+      summary += "#{remedy.display_name}\n"
+      summary += "#{remedy.remaining_granules}g → #{new_granules}g (#{sign}#{delta}g)\n"
+      summary += "Reason: #{adj_type.humanize}"
+      summary += " — #{reason}" if reason.present?
+      summary += "\n\nConfirm? (yes/no)"
+
+      reply(summary)
+    end
+
+    def dispatch_confirm_adjustment
+      conversation = find_or_create_conversation
+      pending = conversation.state_data["pending_adjustment"]
+
+      return reply("No pending adjustment to confirm.") unless pending
+
+      created = Time.parse(pending["created_at"]) rescue nil
+      if created && created < 10.minutes.ago
+        conversation.update_state!("pending_adjustment" => nil)
+        return reply("Adjustment expired. Please try again.")
+      end
+
+      remedy = @family.remedies.find_by(id: pending["remedy_id"])
+      return reply("Remedy no longer available.") unless remedy
+
+      new_granules = pending["new_granules"].to_i
+      adjustment = remedy.inventory_adjustments.create!(
+        family: @family,
+        user: @user,
+        adjustment_type: pending["adjustment_type"],
+        previous_granules: remedy.remaining_granules,
+        new_granules: new_granules,
+        delta: new_granules - remedy.remaining_granules,
+        reason: pending["reason"]
+      )
+      remedy.update!(remaining_granules: new_granules)
+      conversation.update_state!("pending_adjustment" => nil)
+
+      sign = adjustment.delta >= 0 ? "+" : ""
+      reply("Stock adjusted!\n#{remedy.display_name}: #{remedy.remaining_granules}/#{remedy.total_granules}g (#{sign}#{adjustment.delta}g)")
     end
 
     def create_prescription!(remedy, member, gpd, dpd, days)

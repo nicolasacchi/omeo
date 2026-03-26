@@ -1,6 +1,7 @@
 class Remedy < ApplicationRecord
   belongs_to :family
   has_many :prescriptions, dependent: :restrict_with_error
+  has_many :inventory_adjustments, dependent: :destroy
 
   validates :name, presence: true
   validates :potency, presence: true

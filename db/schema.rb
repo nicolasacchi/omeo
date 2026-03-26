@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_03_25_142533) do
+ActiveRecord::Schema[8.1].define(version: 2026_03_26_145706) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -60,6 +60,22 @@ ActiveRecord::Schema[8.1].define(version: 2026_03_25_142533) do
     t.string "name"
     t.datetime "updated_at", null: false
     t.index ["family_id"], name: "index_family_members_on_family_id"
+  end
+
+  create_table "inventory_adjustments", force: :cascade do |t|
+    t.integer "adjustment_type", default: 0, null: false
+    t.datetime "created_at", null: false
+    t.integer "delta", null: false
+    t.integer "family_id", null: false
+    t.integer "new_granules", null: false
+    t.integer "previous_granules", null: false
+    t.string "reason", limit: 500
+    t.integer "remedy_id", null: false
+    t.datetime "updated_at", null: false
+    t.integer "user_id", null: false
+    t.index ["family_id"], name: "index_inventory_adjustments_on_family_id"
+    t.index ["remedy_id"], name: "index_inventory_adjustments_on_remedy_id"
+    t.index ["user_id"], name: "index_inventory_adjustments_on_user_id"
   end
 
   create_table "prescriptions", force: :cascade do |t|
@@ -162,6 +178,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_03_25_142533) do
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
   add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
   add_foreign_key "family_members", "families"
+  add_foreign_key "inventory_adjustments", "families"
+  add_foreign_key "inventory_adjustments", "remedies"
+  add_foreign_key "inventory_adjustments", "users"
   add_foreign_key "prescriptions", "families"
   add_foreign_key "prescriptions", "family_members"
   add_foreign_key "prescriptions", "remedies"

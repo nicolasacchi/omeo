@@ -1,0 +1,32 @@
+class InventoryAdjustmentsController < ApplicationController
+  before_action :authenticate_user!
+  before_action :require_family!
+
+  def new
+    @remedy = current_family.remedies.find(params[:remedy_id])
+    @adjustment = InventoryAdjustment.new(previous_granules: @remedy.remaining_granules, new_granules: @remedy.remaining_granules)
+  end
+
+  def create
+    @remedy = current_family.remedies.find(params[:remedy_id])
+    @adjustment = @remedy.inventory_adjustments.build(adjustment_params)
+    @adjustment.family = current_family
+    @adjustment.user = current_user
+    @adjustment.previous_granules = @remedy.remaining_granules
+    @adjustment.delta = @adjustment.new_granules - @adjustment.previous_granules
+
+    if @adjustment.save
+      @remedy.update!(remaining_granules: @adjustment.new_granules)
+      sign = @adjustment.delta >= 0 ? "+" : ""
+      redirect_to remedy_path(@remedy), notice: "Stock adjusted: #{sign}#{@adjustment.delta} granules (#{@adjustment.type_label})."
+    else
+      render :new, status: :unprocessable_entity
+    end
+  end
+
+  private
+
+  def adjustment_params
+    params.require(:inventory_adjustment).permit(:new_granules, :adjustment_type, :reason)
+  end
+end
