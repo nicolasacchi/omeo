@@ -1,6 +1,6 @@
 <div class="max-w-2xl">
   <div class="flex items-center gap-2 mb-6">
-    <%= link_to "← Prescriptions", prescriptions_path, class: "text-sm text-stone-500 hover:text-stone-700" %>
+    <%= link_to prescriptions_path, class: "text-sm text-stone-500 hover:text-stone-700 inline-flex items-center gap-1" do %><%= icon(:arrow_left, css_class: "w-4 h-4") %>Prescriptions<% end %>
   </div>
 
   <div class="bg-white rounded-xl border border-stone-200 p-6">
@@ -39,7 +39,7 @@
     </dl>
 
     <% if @prescription.active? %>
-      <%= button_to "Cancel Prescription", cancel_prescription_path(@prescription), method: :patch, class: "text-sm text-red-600 hover:text-red-700 font-medium", data: { turbo_confirm: "Cancel this prescription?" } %>
+      <%= button_to cancel_prescription_path(@prescription), method: :patch, class: "text-sm text-red-600 hover:text-red-700 font-medium inline-flex items-center gap-1", data: { turbo_confirm: "Cancel this prescription?" } do %><%= icon(:x_mark) %>Cancel Prescription<% end %>
     <% end %>
   </div>
 </div>

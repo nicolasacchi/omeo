@@ -1,6 +1,6 @@
 <div class="flex justify-between items-center mb-6">
   <h1 class="text-2xl font-bold text-stone-800">Prescriptions</h1>
-  <%= link_to "New Prescription", new_prescription_path, class: "px-4 py-2 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 text-sm font-medium" %>
+  <%= link_to new_prescription_path, class: "px-4 py-2 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 text-sm font-medium inline-flex items-center gap-1.5" do %><%= icon(:plus) %>New Prescription<% end %>
 </div>
 
 <% if @prescriptions.any? %>
