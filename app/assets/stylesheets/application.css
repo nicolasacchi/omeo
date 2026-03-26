@@ -21,3 +21,12 @@
     @apply border-emerald-500 ring-emerald-500;
   }
 }
+
+@layer components {
+  .tube-svg {
+    transition: transform 0.2s ease;
+  }
+  .tube-svg:hover {
+    transform: scale(1.08);
+  }
+}

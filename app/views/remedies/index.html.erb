@@ -24,37 +24,25 @@
 
 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4" data-search-target="list">
   <% @remedies.each do |remedy| %>
-    <div class="bg-white rounded-xl border border-stone-200 p-4 hover:shadow-sm transition-shadow" data-search-name="<%= remedy.name.downcase %>">
-      <div class="flex justify-between items-start mb-3">
-        <div>
-          <h3 class="font-semibold text-stone-800"><%= remedy.name %></h3>
-          <p class="text-sm text-stone-500"><%= remedy.potency %><%= remedy.scale %></p>
-        </div>
+    <div class="bg-white rounded-xl border border-stone-200 p-4 hover:shadow-md transition-shadow flex flex-col items-center text-center" data-search-name="<%= remedy.name.downcase %>">
+      <div class="mb-3">
+        <%= render "remedies/tube", remedy: remedy, size: :sm %>
+      </div>
+
+      <div class="flex items-center gap-1.5 mb-0.5">
+        <h3 class="font-semibold text-stone-800"><%= remedy.name %></h3>
         <% if remedy.low_stock? %>
-          <span class="px-2 py-0.5 text-xs font-medium bg-red-100 text-red-700 rounded-full">Low</span>
+          <span class="px-1.5 py-0.5 text-[10px] font-medium bg-red-100 text-red-700 rounded-full leading-none">Low</span>
         <% end %>
       </div>
-
-      <div class="mb-2">
-        <div class="flex justify-between text-xs text-stone-500 mb-1">
-          <span><%= remedy.remaining_granules %> / <%= remedy.total_granules %></span>
-          <span><%= remedy.fill_percentage.to_i %>%</span>
-        </div>
-        <div class="w-full bg-stone-100 rounded-full h-2.5">
-          <% color = case remedy.fill_status
-                     when :green then "bg-emerald-500"
-                     when :amber then "bg-amber-500"
-                     when :red then "bg-red-500"
-                     end %>
-          <div class="<%= color %> h-2.5 rounded-full transition-all duration-500" style="width: <%= remedy.fill_percentage %>%"></div>
-        </div>
-      </div>
+      <p class="text-sm text-stone-500 mb-1"><%= remedy.potency %><%= remedy.scale %></p>
+      <p class="text-xs text-stone-400"><%= remedy.remaining_granules %> / <%= remedy.total_granules %> granules</p>
 
       <% if remedy.brands.present? %>
-        <p class="text-xs text-stone-400"><%= remedy.brands %></p>
+        <p class="text-xs text-stone-400 mt-0.5"><%= remedy.brands %></p>
       <% end %>
 
-      <div class="mt-3 flex gap-2">
+      <div class="mt-3 flex gap-3">
         <%= link_to "View", remedy_path(remedy), class: "text-xs text-emerald-700 hover:text-emerald-800 font-medium" %>
         <%= link_to "Edit", edit_remedy_path(remedy), class: "text-xs text-stone-500 hover:text-stone-700 font-medium" %>
       </div>

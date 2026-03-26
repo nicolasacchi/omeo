@@ -1,0 +1,184 @@
+<%
+  size ||= :sm
+  pct = remedy.fill_percentage
+  status = remedy.fill_status
+  uid = "tube-#{remedy.id}"
+
+  # Colors: cap, cap_highlight, cap_dark, interior_tint
+  cap_color, cap_hi, cap_dk, tint = case status
+    when :green then %w[#059669 #34d399 #047857 #ecfdf5]
+    when :amber then %w[#d97706 #fbbf24 #b45309 #fffbeb]
+    when :red   then %w[#dc2626 #f87171 #b91c1c #fef2f2]
+    end
+
+  # Interior bounds (where globules live)
+  int_top = 38.0
+  int_bottom = 143.0
+  int_left = 15.0
+  int_right = 45.0
+  int_height = int_bottom - int_top
+
+  # Fill level
+  fill_y = int_bottom - (int_height * pct / 100.0)
+
+  # Globule hex grid params
+  glob_r = 2.2
+  h_space = 5.0
+  v_space = 4.3
+  cols = ((int_right - int_left) / h_space).floor
+  grid_w = (cols - 1) * h_space
+  start_x = int_left + ((int_right - int_left) - grid_w) / 2.0
+
+  wrapper_class = size == :lg ? "w-24 h-40" : "w-14 h-24"
+%>
+
+<div class="<%= wrapper_class %> tube-svg flex-shrink-0">
+  <svg viewBox="0 0 60 160" xmlns="http://www.w3.org/2000/svg" class="w-full h-full drop-shadow-sm">
+    <defs>
+      <%# Globule 3D sphere gradient %>
+      <radialGradient id="<%= uid %>-gl" cx="0.38" cy="0.35" r="0.65">
+        <stop offset="0%" stop-color="#ffffff" />
+        <stop offset="60%" stop-color="#fafaf9" />
+        <stop offset="100%" stop-color="#d6d3d1" />
+      </radialGradient>
+
+      <%# Body cylinder shading (left-right 3D) %>
+      <linearGradient id="<%= uid %>-bd" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stop-color="#d6d3d1" />
+        <stop offset="12%" stop-color="#f5f5f4" />
+        <stop offset="35%" stop-color="#ffffff" />
+        <stop offset="65%" stop-color="#ffffff" />
+        <stop offset="88%" stop-color="#f5f5f4" />
+        <stop offset="100%" stop-color="#d6d3d1" />
+      </linearGradient>
+
+      <%# Gloss overlay (translucent plastic sheen) %>
+      <linearGradient id="<%= uid %>-gs" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0" />
+        <stop offset="25%" stop-color="#ffffff" stop-opacity="0.15" />
+        <stop offset="42%" stop-color="#ffffff" stop-opacity="0.45" />
+        <stop offset="58%" stop-color="#ffffff" stop-opacity="0.45" />
+        <stop offset="75%" stop-color="#ffffff" stop-opacity="0.15" />
+        <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+      </linearGradient>
+
+      <%# Cap vertical dome gradient %>
+      <linearGradient id="<%= uid %>-cv" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="<%= cap_hi %>" />
+        <stop offset="35%" stop-color="<%= cap_color %>" />
+        <stop offset="100%" stop-color="<%= cap_dk %>" />
+      </linearGradient>
+
+      <%# Cap horizontal cylinder shading %>
+      <linearGradient id="<%= uid %>-ch" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stop-color="<%= cap_dk %>" stop-opacity="0.4" />
+        <stop offset="20%" stop-color="<%= cap_color %>" stop-opacity="0" />
+        <stop offset="80%" stop-color="<%= cap_color %>" stop-opacity="0" />
+        <stop offset="100%" stop-color="<%= cap_dk %>" stop-opacity="0.4" />
+      </linearGradient>
+
+      <%# Clip path for tube interior %>
+      <clipPath id="<%= uid %>-cl">
+        <rect x="<%= int_left %>" y="<%= int_top %>" width="<%= int_right - int_left %>" height="<%= int_height %>" rx="2"/>
+      </clipPath>
+    </defs>
+
+    <%# ======= CAP (Y 2-32) ======= %>
+    <rect x="12" y="2" width="36" height="30" rx="7" ry="7"
+          fill="url(#<%= uid %>-cv)" />
+    <rect x="12" y="2" width="36" height="30" rx="7" ry="7"
+          fill="url(#<%= uid %>-ch)" />
+    <%# Specular highlight %>
+    <ellipse cx="27" cy="7" rx="10" ry="3"
+             fill="white" opacity="0.3" />
+    <%# Grip ridges (embossed: dark line + light line offset) %>
+    <% [13, 16, 19, 22, 25, 28].each do |ry| %>
+      <line x1="14" y1="<%= ry %>" x2="46" y2="<%= ry %>"
+            stroke="<%= cap_dk %>" stroke-width="0.6" opacity="0.2" />
+      <line x1="14" y1="<%= ry + 0.7 %>" x2="46" y2="<%= ry + 0.7 %>"
+            stroke="<%= cap_hi %>" stroke-width="0.4" opacity="0.25" />
+    <% end %>
+
+    <%# ======= NECK / RIM (Y 32-37) ======= %>
+    <rect x="10" y="32" width="40" height="5" rx="2.5"
+          fill="#d6d3d1" />
+    <rect x="10" y="32" width="40" height="1.5" rx="1"
+          fill="#ffffff" opacity="0.4" />
+    <rect x="11" y="35.5" width="38" height="1.5" rx="1"
+          fill="#a8a29e" opacity="0.3" />
+
+    <%# ======= TUBE BODY (Y 37-145) ======= %>
+    <rect x="13" y="37" width="34" height="108" rx="3"
+          fill="url(#<%= uid %>-bd)" />
+
+    <%# Faint interior tint %>
+    <rect x="<%= int_left %>" y="<%= int_top %>" width="<%= int_right - int_left %>" height="<%= int_height %>" rx="2"
+          fill="<%= tint %>" opacity="0.5" />
+
+    <%# ======= GLOBULES ======= %>
+    <% if pct > 0 %>
+      <g clip-path="url(#<%= uid %>-cl)">
+        <%
+          row = 0
+          gy = int_bottom - glob_r - 0.8
+        %>
+        <% while gy >= (fill_y - glob_r) %>
+          <%
+            odd = row.odd?
+            x_off = odd ? h_space / 2.0 : 0
+            row_cols = odd ? cols - 1 : cols
+          %>
+          <% row_cols.times do |c| %>
+            <%
+              cx = (start_x + c * h_space + x_off).round(1)
+              cy = gy.round(1)
+            %>
+            <circle cx="<%= cx %>" cy="<%= cy %>" r="<%= glob_r %>"
+                    fill="url(#<%= uid %>-gl)" stroke="#c8c4bf" stroke-width="0.3" />
+          <% end %>
+          <%
+            row += 1
+            gy -= v_space
+          %>
+        <% end %>
+      </g>
+    <% end %>
+
+    <%# ======= BODY GLOSS OVERLAY ======= %>
+    <rect x="13" y="37" width="34" height="108" rx="3"
+          fill="url(#<%= uid %>-gs)" />
+
+    <%# ======= BODY OUTLINE ======= %>
+    <rect x="13" y="37" width="34" height="108" rx="3"
+          fill="none" stroke="#c8c4bf" stroke-width="0.8" />
+
+    <%# ======= BOTTOM (Y 145-155) ======= %>
+    <ellipse cx="30" cy="145" rx="17" ry="4"
+             fill="url(#<%= uid %>-bd)" stroke="#c8c4bf" stroke-width="0.8" />
+    <%# Dispensing nub %>
+    <rect x="27" y="148" width="6" height="4" rx="2"
+          fill="#e7e5e4" stroke="#c8c4bf" stroke-width="0.5" />
+    <circle cx="30" cy="153" r="1.5"
+            fill="#d6d3d1" stroke="#a8a29e" stroke-width="0.4" />
+
+    <%# ======= LABEL / PERCENTAGE ======= %>
+    <% if size == :lg %>
+      <rect x="14" y="74" width="32" height="26" rx="2"
+            fill="white" opacity="0.92" stroke="#e7e5e4" stroke-width="0.6" />
+      <text x="30" y="86" text-anchor="middle"
+            font-size="5.5" font-weight="600" fill="#44403c" font-family="system-ui, sans-serif">
+        <%= truncate(remedy.name, length: 12, omission: ".") %>
+      </text>
+      <text x="30" y="94" text-anchor="middle"
+            font-size="4.5" fill="#78716c" font-family="system-ui, sans-serif">
+        <%= remedy.potency %><%= remedy.scale %>
+      </text>
+    <% else %>
+      <text x="30" y="92" text-anchor="middle"
+            font-size="8" font-weight="700" fill="#44403c" font-family="system-ui, sans-serif"
+            opacity="0.8" paint-order="stroke" stroke="white" stroke-width="2.5">
+        <%= pct.to_i %>%
+      </text>
+    <% end %>
+  </svg>
+</div>
