@@ -13,6 +13,10 @@ Live at **https://homeo.scc.im**
 - **AI Telegram Bot** -- Natural language interface powered by GLM LLM. Talk to the bot in plain language: "how much belladonna do I have?", "prescribe arnica for Marco, 3 granules twice a day for 5 days", "what's running low?". Photo scanning also works via Telegram.
 - **Remedy Dictionary** -- 500+ homeopathic remedy names with fuzzy matching (Levenshtein distance) for OCR correction. 120+ abbreviation/spelling variant mappings.
 - **Multi-Tenant** -- Families as tenants. All data scoped via `current_user.family`. No cross-family data leaks.
+- **Inventory Adjustments** -- Track lost, spilled, or damaged tubes with a full audit log. Adjust stock from the web UI or via natural language in Telegram.
+- **Prescription Management** -- Edit, duplicate (represcribe), and cancel prescriptions with automatic inventory reconciliation.
+- **Visual Tube Display** -- SVG homeopathic tube visualization with hex-packed globules showing fill levels at a glance.
+- **Icon-rich UI** -- Heroicon SVG icons across all buttons and navigation for a polished, consistent interface.
 - **PWA** -- Installable on mobile/desktop with manifest and service worker.
 
 ## Stack
@@ -64,7 +68,7 @@ Visit http://localhost:3000. Demo account: `demo@remedium.test` / `password123`
 ## Testing
 
 ```bash
-bin/rails test               # Run all 35 tests
+bin/rails test               # Run all 53 tests
 bin/rails test test/models/  # Model tests only
 bin/rails test test/services/ # Service tests only
 ```
@@ -104,6 +108,7 @@ The bot uses AI-powered natural language understanding. Just talk to it:
 | "prescribe arnica for Marco, 3 granules twice a day for 5 days" | Creates prescription (with confirmation) |
 | "what's running low?" | Shows low stock alerts |
 | "show recent prescriptions" | Prescription history |
+| "I lost half of my Belladonna" | Adjusts inventory with reason logged |
 | (send a photo) | Scans remedy tubes via Vision AI |
 
 Slash commands still work as shortcuts: `/inventory` `/stock` `/history` `/members` `/help`

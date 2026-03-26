@@ -1,1 +1,24 @@
-{}
+active_belladonna:
+  family: rossi
+  remedy: belladonna
+  user: marco
+  family_member: marco_member
+  granules_per_dose: 3
+  doses_per_day: 3
+  days: 3
+  total_deducted: 27
+  status: 0
+  started_at: <%= 3.days.ago.to_fs(:db) %>
+  reminders_enabled: false
+
+completed_nux:
+  family: rossi
+  remedy: nux_vomica
+  user: marco
+  granules_per_dose: 2
+  doses_per_day: 2
+  days: 2
+  total_deducted: 8
+  status: 1
+  started_at: <%= 10.days.ago.to_fs(:db) %>
+  reminders_enabled: false

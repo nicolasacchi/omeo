@@ -1,0 +1,9 @@
+spillage_belladonna:
+  family: rossi
+  remedy: belladonna
+  user: marco
+  adjustment_type: 0
+  previous_granules: 65
+  new_granules: 50
+  delta: -15
+  reason: "Dropped the tube"

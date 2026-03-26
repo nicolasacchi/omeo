@@ -5,7 +5,7 @@
 ```bash
 bundle config set --local path 'vendor/bundle'  # First time only
 bin/dev                    # Start dev server (Puma + Tailwind)
-bin/rails test             # Run all tests (35 tests, Minitest)
+bin/rails test             # Run all tests (53 tests, Minitest)
 bin/rails db:migrate       # Run pending migrations
 bin/rails db:seed          # Seed brand defaults + demo data
 bin/rails console          # Rails console
@@ -23,9 +23,10 @@ bin/rails console          # Rails console
 - `Family` -- tenant root. Has users, remedies, prescriptions, scan sessions
 - `User` -- Devise auth. Belongs to family. Optional `telegram_chat_id`
 - `Remedy` -- pooled by `[family_id, name, potency, scale]` unique index
-- `Prescription` -- deducts `granules_per_dose * doses_per_day * days` from remedy
+- `Prescription` -- deducts `granules_per_dose * doses_per_day * days` from remedy. Supports edit/update with inventory reconciliation, duplicate (represcribe), and cancel.
 - `ScanSession` -- holds image (ActiveStorage), status enum, has many `ScanItem`s
 - `ScanItem` -- raw OCR result per detected tube
+- `InventoryAdjustment` -- audit log for stock corrections (spillage, lost_tube, recount, damage, other). Records previous/new granules, delta, reason, user.
 - `TelegramConversation` -- stores AI chat history + pending actions as JSON, 30-min expiry
 
 ### Vision API (Scan Pipeline)
@@ -44,6 +45,11 @@ bin/rails console          # Rails console
 4. Creates `ScanItem` records -> status -> `pending_review`
 5. User reviews/corrects -> "Confirm All" -> `InventoryMerger` merges into `Remedy` pool
 
+### Inventory Adjustments
+- Web: `InventoryAdjustmentsController` -- form on remedy show page, records adjustment + updates stock
+- Telegram: `adjust_inventory` action in AI router with pending state + `confirm_adjustment` (nonce + 10-min expiry)
+- Audit log: `InventoryAdjustment` records shown on remedy show page
+
 ### Remedy Processing
 - `app/services/remedy_dictionary.rb` -- 500+ remedy names from Boericke's Materia Medica, fuzzy matching (exact, prefix, Levenshtein distance <= 2)
 - `app/services/remedy_normalizer.rb` -- 120+ abbreviation/spelling variant mappings
@@ -51,7 +57,7 @@ bin/rails console          # Rails console
 
 ### Telegram Bot (AI-Powered)
 - **AI Router** (`app/services/telegram/ai_router.rb`) -- natural language processing via GLM-4.6 LLM
-- Users talk in plain language, LLM returns JSON action, router dispatches to handler
+- Users talk in plain language, LLM returns JSON action, router dispatches to handler (including `adjust_inventory`, `confirm_adjustment`)
 - Conversation memory: last 10 messages stored for context continuity
 - Slash commands (`/inventory`, `/help`, etc.) still work as shortcuts
 - Photo uploads go directly to scan flow (no LLM needed)
@@ -94,11 +100,16 @@ app/jobs/process_scan_job.rb                   # Vision API + image preprocessin
 config/recurring.yml                           # Scheduled jobs
 config/database.yml                            # Multi-DB (primary, queue, cache, cable)
 config/initializers/telegram_bot.rb            # telegram-bot-ruby require
+app/controllers/inventory_adjustments_controller.rb # Stock adjustment form
+app/models/inventory_adjustment.rb                  # Adjustment audit log
+app/views/remedies/_tube.html.erb                   # SVG tube visualization
+app/helpers/application_helper.rb                   # Icon helper (17 Heroicons)
+app/views/prescriptions/_form.html.erb              # Shared prescription form
 ```
 
 ## Testing
 
-- Framework: Minitest (Rails default), 35 tests
+- Framework: Minitest (Rails default), 53 tests
 - Fixtures in `test/fixtures/` -- two families (rossi, bianchi) for tenant isolation
 - Key test files:
   - `test/models/remedy_test.rb` -- fill %, pooling, brands
@@ -108,7 +119,9 @@ config/initializers/telegram_bot.rb            # telegram-bot-ruby require
   - `test/services/remedy_normalizer_test.rb` -- abbreviation expansion
   - `test/services/vision/glm_adapter_test.rb` -- response parsing, markdown stripping
   - `test/controllers/remedies_controller_test.rb` -- tenant scoping isolation
-  - `test/controllers/prescriptions_controller_test.rb` -- deduction + insufficient stock
+  - `test/controllers/prescriptions_controller_test.rb` -- deduction + insufficient stock, edit, update (inventory reconciliation), duplicate, cancel
+  - `test/models/inventory_adjustment_test.rb` -- adjustment validation, types, scopes
+  - `test/controllers/inventory_adjustments_controller_test.rb` -- create, delta, tenant isolation
 
 ## Deployment
 
