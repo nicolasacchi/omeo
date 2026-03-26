@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_03_26_145706) do
+ActiveRecord::Schema[8.1].define(version: 2026_03_26_202327) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -121,6 +121,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_03_26_145706) do
     t.datetime "scheduled_at"
     t.datetime "updated_at", null: false
     t.index ["prescription_id"], name: "index_reminders_on_prescription_id"
+    t.index ["scheduled_at", "delivered_at"], name: "index_reminders_on_scheduled_at_and_delivered_at"
   end
 
   create_table "scan_items", force: :cascade do |t|
@@ -156,6 +157,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_03_26_145706) do
     t.json "state"
     t.datetime "updated_at", null: false
     t.integer "user_id", null: false
+    t.index ["expires_at"], name: "index_telegram_conversations_on_expires_at"
     t.index ["user_id"], name: "index_telegram_conversations_on_user_id"
   end
 

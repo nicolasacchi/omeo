@@ -149,8 +149,8 @@ class TelegramWebhookController < ApplicationController
 
   def verify_webhook_secret
     secret = ENV["TELEGRAM_WEBHOOK_SECRET"]
-    return true if secret.blank? # Skip if not configured (dev mode)
-    request.headers["X-Telegram-Bot-Api-Secret-Token"] == secret
+    return true if secret.blank?
+    ActiveSupport::SecurityUtils.secure_compare(secret, request.headers["X-Telegram-Bot-Api-Secret-Token"].to_s)
   end
 
   def webhook_secret

@@ -1,6 +1,7 @@
 class PrescriptionsController < ApplicationController
   before_action :authenticate_user!
   before_action :require_family!
+  before_action :set_prescription, only: [ :show, :edit, :update, :duplicate, :cancel ]
 
   def index
     @prescriptions = current_family.prescriptions.includes(:remedy, :family_member, :user).order(created_at: :desc)
@@ -35,16 +36,13 @@ class PrescriptionsController < ApplicationController
   end
 
   def show
-    @prescription = current_family.prescriptions.includes(:remedy, :family_member, :reminders).find(params[:id])
   end
 
   def edit
-    @prescription = current_family.prescriptions.find(params[:id])
     load_form_data
   end
 
   def update
-    @prescription = current_family.prescriptions.find(params[:id])
     old_remedy = @prescription.remedy
     old_total = @prescription.total_deducted
 
@@ -64,9 +62,11 @@ class PrescriptionsController < ApplicationController
       return
     end
 
-    @prescription.recalculate_and_reconcile_inventory!(old_remedy, old_total)
-    @prescription.reminders.destroy_all
-    @prescription.schedule_reminders!
+    ActiveRecord::Base.transaction do
+      @prescription.recalculate_and_reconcile_inventory!(old_remedy, old_total)
+      @prescription.reminders.destroy_all
+      @prescription.schedule_reminders!
+    end
     LowStockChecker.new(@prescription.remedy).check!
     redirect_to @prescription, notice: "Prescription updated."
   rescue ActiveRecord::RecordInvalid
@@ -75,27 +75,29 @@ class PrescriptionsController < ApplicationController
   end
 
   def duplicate
-    source = current_family.prescriptions.find(params[:id])
     @prescription = Prescription.new(
-      remedy_id: source.remedy_id,
-      family_member_id: source.family_member_id,
-      granules_per_dose: source.granules_per_dose,
-      doses_per_day: source.doses_per_day,
-      days: source.days,
-      reminders_enabled: source.reminders_enabled,
-      reminder_times: source.reminder_times
+      remedy_id: @prescription.remedy_id,
+      family_member_id: @prescription.family_member_id,
+      granules_per_dose: @prescription.granules_per_dose,
+      doses_per_day: @prescription.doses_per_day,
+      days: @prescription.days,
+      reminders_enabled: @prescription.reminders_enabled,
+      reminder_times: @prescription.reminder_times
     )
     load_form_data
     render :new
   end
 
   def cancel
-    @prescription = current_family.prescriptions.find(params[:id])
     @prescription.cancelled!
     redirect_to prescriptions_path, notice: "Prescription cancelled."
   end
 
   private
+
+  def set_prescription
+    @prescription = current_family.prescriptions.includes(:remedy, :family_member, :reminders).find(params[:id])
+  end
 
   def load_form_data
     @remedies = current_family.remedies.order(:name)

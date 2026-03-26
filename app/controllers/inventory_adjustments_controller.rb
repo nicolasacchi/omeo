@@ -15,13 +15,14 @@ class InventoryAdjustmentsController < ApplicationController
     @adjustment.previous_granules = @remedy.remaining_granules
     @adjustment.delta = @adjustment.new_granules - @adjustment.previous_granules
 
-    if @adjustment.save
+    ActiveRecord::Base.transaction do
+      @adjustment.save!
       @remedy.update!(remaining_granules: @adjustment.new_granules)
-      sign = @adjustment.delta >= 0 ? "+" : ""
-      redirect_to remedy_path(@remedy), notice: "Stock adjusted: #{sign}#{@adjustment.delta} granules (#{@adjustment.type_label})."
-    else
-      render :new, status: :unprocessable_entity
     end
+    sign = @adjustment.delta >= 0 ? "+" : ""
+    redirect_to remedy_path(@remedy), notice: "Stock adjusted: #{sign}#{@adjustment.delta} granules (#{@adjustment.type_label})."
+  rescue ActiveRecord::RecordInvalid
+    render :new, status: :unprocessable_entity
   end
 
   private

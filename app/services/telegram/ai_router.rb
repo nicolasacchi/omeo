@@ -272,10 +272,8 @@ module Telegram
 
       # Always ask confirmation via conversation state
       conversation = find_or_create_conversation
-      nonce = SecureRandom.hex(8)
       conversation.update_state!(
         "pending_prescription" => {
-          "nonce" => nonce,
           "remedy_id" => remedy.id,
           "member_id" => member&.id,
           "granules_per_dose" => gpd,
@@ -422,10 +420,8 @@ module Telegram
       delta = new_granules - remedy.remaining_granules
 
       conversation = find_or_create_conversation
-      nonce = SecureRandom.hex(8)
       conversation.update_state!(
         "pending_adjustment" => {
-          "nonce" => nonce,
           "remedy_id" => remedy.id,
           "new_granules" => new_granules,
           "adjustment_type" => adj_type,
