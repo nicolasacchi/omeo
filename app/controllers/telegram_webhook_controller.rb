@@ -23,6 +23,7 @@ class TelegramWebhookController < ApplicationController
     chat_id = message.chat.id.to_s
     user = User.find_by(telegram_chat_id: chat_id)
 
+    # Account linking — no auth needed
     if message.text&.start_with?("/link")
       handle_link(chat_id, message.text)
       return
@@ -34,40 +35,26 @@ class TelegramWebhookController < ApplicationController
     end
 
     unless user
-      reply(chat_id, "Please link your account first.\nUse /link <token> with the token from your Remedium settings page.")
+      reply(chat_id, "Please link your account first.\nUse /link &lt;token&gt; with the token from your Remedium settings page.")
       return
     end
 
     Current.family = user.family
 
+    # Photo uploads go to scan flow directly
     if message.photo && message.photo.any?
       handle_photo(user, chat_id, message)
       return
     end
 
-    conversation = user.telegram_conversations.active.last
-
-    if conversation
-      Telegram::ConversationHandler.new(user, chat_id, conversation).handle(message.text)
+    # Slash commands as shortcuts (still work for power users)
+    if message.text == "/help"
+      handle_help(chat_id)
       return
     end
 
-    case message.text
-    when "/inventory"
-      handle_inventory(user, chat_id)
-    when "/prescribe"
-      handle_prescribe_start(user, chat_id)
-    when "/history"
-      handle_history(user, chat_id)
-    when "/stock"
-      handle_stock(user, chat_id)
-    when "/members"
-      handle_members(user, chat_id)
-    when "/help"
-      handle_help(chat_id)
-    else
-      handle_help(chat_id)
-    end
+    # Everything else goes through AI router
+    Telegram::AiRouter.new(user, chat_id).process(message.text || "")
   end
 
   def handle_callback(callback)
@@ -76,11 +63,8 @@ class TelegramWebhookController < ApplicationController
     return unless user
 
     Current.family = user.family
-    conversation = user.telegram_conversations.active.last
-
-    if conversation
-      Telegram::ConversationHandler.new(user, chat_id, conversation).handle_callback(callback.data)
-    end
+    # Route callback data through AI as text
+    Telegram::AiRouter.new(user, chat_id).process(callback.data)
 
     TelegramNotifier.api.answer_callback_query(callback_query_id: callback.id)
   rescue => e
@@ -88,43 +72,29 @@ class TelegramWebhookController < ApplicationController
   end
 
   def handle_start(chat_id)
-    reply(chat_id, "Welcome to <b>Remedium</b>!\n\nLink your account with /link &lt;token&gt;\nGet your token from the Settings page in the web app.\n\nType /help for available commands.")
+    reply(chat_id, "Welcome to <b>Remedium</b>!\n\nI'm your homeopathy inventory assistant. You can talk to me in natural language!\n\nLink your account: /link &lt;token&gt;\n(Get your token from Settings in the web app)\n\nThen just tell me what you need — check stock, create prescriptions, or send a photo to scan tubes.")
   end
 
   def handle_link(chat_id, text)
     token = text.split(" ", 2).last&.strip
     if token.blank? || token == "/link"
-      reply(chat_id, "Usage: /link <token>\nGet your token from Settings in the web app.")
+      reply(chat_id, "Usage: /link &lt;token&gt;\nGet your token from Settings in the web app.")
       return
     end
 
     user = User.find_by(telegram_link_token: token)
     if user
       user.update!(telegram_chat_id: chat_id, telegram_link_token: nil)
-      reply(chat_id, "Account linked! You're connected as #{user.email}.\nType /help for commands.")
+      reply(chat_id, "Account linked! You're connected as #{user.email}.\n\nJust talk to me — ask about your inventory, create prescriptions, or send a photo to scan remedy tubes.")
     else
       reply(chat_id, "Invalid token. Please generate a new one from Settings.")
     end
   end
 
-  def handle_inventory(user, chat_id)
-    remedies = user.family.remedies.order(:name)
-    if remedies.empty?
-      reply(chat_id, "No remedies in inventory. Scan some tubes to get started!")
-      return
-    end
-
-    lines = remedies.map do |r|
-      pct = r.fill_percentage.to_i
-      bar = fill_bar(pct)
-      status = r.low_stock? ? " ⚠️" : ""
-      "#{r.name} #{r.potency}#{r.scale}\n#{bar} #{r.remaining_granules}/#{r.total_granules}g (#{pct}%)#{status}"
-    end
-
-    reply(chat_id, "📦 <b>Inventory</b>\n\n#{lines.join("\n\n")}")
-  end
-
   def handle_photo(user, chat_id, message)
+    # Clean up old scan conversations
+    user.telegram_conversations.where(flow: "scan_correction").destroy_all
+
     photo = message.photo.last
     file_info = TelegramNotifier.api.get_file(file_id: photo.file_id)
     file_path = file_info.respond_to?(:file_path) ? file_info.file_path : file_info.dig("result", "file_path")
@@ -138,96 +108,37 @@ class TelegramWebhookController < ApplicationController
     )
     scan_session.image.attach(io: StringIO.new(image_data), filename: "telegram_scan.jpg", content_type: "image/jpeg")
 
-    reply(chat_id, "📷 Processing your scan...")
+    reply(chat_id, "Analyzing your photo... This takes a few minutes.")
     ProcessScanJob.perform_later(scan_session.id)
 
-    conversation = user.telegram_conversations.create!(
+    user.telegram_conversations.create!(
       chat_id: chat_id,
       flow: "scan_correction",
-      state: { scan_session_id: scan_session.id, step: "waiting" },
-      expires_at: 10.minutes.from_now
+      state: { "scan_session_id" => scan_session.id, "step" => "waiting", "messages" => [] },
+      expires_at: 30.minutes.from_now
     )
-  end
-
-  def handle_prescribe_start(user, chat_id)
-    user.telegram_conversations.active.destroy_all
-
-    conversation = user.telegram_conversations.create!(
-      chat_id: chat_id,
-      flow: "prescription",
-      state: { step: "select_remedy" },
-      expires_at: 10.minutes.from_now
-    )
-
-    remedies = user.family.remedies.order(:name).limit(20)
-    if remedies.empty?
-      reply(chat_id, "No remedies in inventory. Scan some first!")
-      conversation.destroy
-      return
-    end
-
-    list = remedies.each_with_index.map { |r, i| "#{i + 1}. #{r.display_name} (#{r.remaining_granules}g)" }
-    reply(chat_id, "Which remedy? Type the number or part of the name.\n\n#{list.join("\n")}")
-  end
-
-  def handle_history(user, chat_id)
-    prescriptions = user.family.prescriptions.includes(:remedy, :family_member).order(created_at: :desc).limit(10)
-    if prescriptions.empty?
-      reply(chat_id, "No prescriptions yet.")
-      return
-    end
-
-    lines = prescriptions.map do |rx|
-      person = rx.family_member&.name || "—"
-      "#{rx.created_at.strftime('%b %d')} | #{rx.remedy.display_name} for #{person}\n#{rx.protocol_summary} [#{rx.status}]"
-    end
-
-    reply(chat_id, "📝 <b>Recent Prescriptions</b>\n\n#{lines.join("\n\n")}")
-  end
-
-  def handle_stock(user, chat_id)
-    low = user.family.remedies.low_stock(user.family.low_stock_threshold_percent)
-    if low.empty?
-      reply(chat_id, "All remedies are well stocked!")
-      return
-    end
-
-    lines = low.map { |r| "⚠️ #{r.display_name} — #{r.remaining_granules}g (#{r.fill_percentage.to_i}%)" }
-    reply(chat_id, "🔴 <b>Low Stock</b>\n\n#{lines.join("\n")}")
-  end
-
-  def handle_members(user, chat_id)
-    members = user.family.family_members.order(:name)
-    if members.empty?
-      reply(chat_id, "No family members. Add them from the web app Settings page.")
-      return
-    end
-
-    reply(chat_id, "👨‍👩‍👧‍👦 <b>Family Members</b>\n\n#{members.map(&:name).join("\n")}")
   end
 
   def handle_help(chat_id)
     reply(chat_id, <<~HELP
-      <b>Remedium Bot Commands</b>
+      <b>Remedium — Inventory Assistant</b>
 
-      📷 Send a <b>photo</b> — Scan remedy tubes
-      /inventory — View all remedies
-      /prescribe — Create a prescription
-      /history — Recent prescriptions
-      /stock — Low stock items
-      /members — Family members
-      /link &lt;token&gt; — Link Telegram account
-      /help — This message
+      Just talk to me naturally! Examples:
+      - "show my inventory"
+      - "how much belladonna do I have?"
+      - "prescribe arnica for Marco, 3 granules twice a day for 5 days"
+      - "what's running low?"
+      - "show recent prescriptions"
+
+      Or use shortcuts:
+      /inventory /stock /history /members /help
+
+      Send a <b>photo</b> to scan remedy tubes.
     HELP
     )
   end
 
   def reply(chat_id, text)
     TelegramNotifier.send_message(chat_id: chat_id, text: text)
-  end
-
-  def fill_bar(percent)
-    filled = (percent / 10.0).round
-    "█" * filled + "░" * (10 - filled)
   end
 end
