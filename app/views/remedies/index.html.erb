@@ -5,25 +5,26 @@
   </div>
 </div>
 
-<div class="mb-6" data-controller="search">
-  <input type="text"
-         data-search-target="input"
-         data-action="input->search#filter"
-         placeholder="Search remedies..."
-         class="w-full sm:w-80 rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 text-sm">
-</div>
-
-<% if @low_stock.any? %>
-  <div class="mb-6 p-3 bg-amber-50 border border-amber-200 rounded-lg">
-    <p class="text-sm font-medium text-amber-800 mb-1">Low Stock Alert</p>
-    <p class="text-sm text-amber-700">
-      <%= @low_stock.map(&:display_name).join(", ") %>
-    </p>
+<div data-controller="search">
+  <div class="mb-6">
+    <input type="text"
+           data-search-target="input"
+           data-action="input->search#filter"
+           placeholder="Search remedies..."
+           class="w-full sm:w-80 rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 text-sm">
   </div>
-<% end %>
 
-<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3" data-search-target="list">
-  <% @remedies.each do |remedy| %>
+  <% if @low_stock.any? %>
+    <div class="mb-6 p-3 bg-amber-50 border border-amber-200 rounded-lg">
+      <p class="text-sm font-medium text-amber-800 mb-1">Low Stock Alert</p>
+      <p class="text-sm text-amber-700">
+        <%= @low_stock.map(&:display_name).join(", ") %>
+      </p>
+    </div>
+  <% end %>
+
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3" data-search-target="list">
+    <% @remedies.each do |remedy| %>
     <div class="bg-white rounded-xl border border-stone-200 p-3 hover:shadow-md transition-shadow flex items-center gap-3" data-search-name="<%= remedy.name.downcase %>">
       <%= render "remedies/tube", remedy: remedy, size: :sm %>
 
@@ -46,6 +47,7 @@
       </div>
     </div>
   <% end %>
+  </div>
 </div>
 
 <% if @remedies.empty? %>
