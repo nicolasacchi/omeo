@@ -2,22 +2,26 @@ module Vision
   class GlmAdapter < BaseAdapter
     API_URL = "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions"
 
+    TOTAL_TIMEOUT = 300 # seconds
+
     def analyze(base64_image)
       conn = Faraday.new(url: API_URL) do |f|
         f.request :json
         f.response :json
-        f.options.timeout = 300
+        f.options.timeout = TOTAL_TIMEOUT
         f.options.open_timeout = 15
       end
 
-      response = conn.post do |req|
-        req.headers["Authorization"] = "Bearer #{api_key}"
-        req.body = {
-          model: model_name,
-          messages: build_messages(base64_image),
-          temperature: 0.1,
-          max_tokens: 16000
-        }
+      response = Timeout.timeout(TOTAL_TIMEOUT) do
+        conn.post do |req|
+          req.headers["Authorization"] = "Bearer #{api_key}"
+          req.body = {
+            model: model_name,
+            messages: build_messages(base64_image),
+            temperature: 0.1,
+            max_tokens: 16000
+          }
+        end
       end
 
       if response.success?
@@ -30,8 +34,8 @@ module Vision
         Rails.logger.error("GLM API error: #{response.status} #{response.body}")
         []
       end
-    rescue Faraday::TimeoutError => e
-      Rails.logger.error("GLM API timeout: #{e.message}")
+    rescue Faraday::TimeoutError, Timeout::Error => e
+      Rails.logger.error("GLM API timeout: #{e.class} #{e.message}")
       []
     rescue Faraday::ConnectionFailed => e
       Rails.logger.error("GLM API connection failed: #{e.message}")
