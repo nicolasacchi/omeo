@@ -38,8 +38,14 @@
       </div>
     </dl>
 
-    <% if @prescription.active? %>
-      <%= button_to cancel_prescription_path(@prescription), method: :patch, class: "text-sm text-red-600 hover:text-red-700 font-medium inline-flex items-center gap-1", data: { turbo_confirm: "Cancel this prescription?" } do %><%= icon(:x_mark) %>Cancel Prescription<% end %>
-    <% end %>
+    <div class="flex items-center gap-3 mt-2">
+      <% if @prescription.active? %>
+        <%= link_to edit_prescription_path(@prescription), class: "px-3 py-1.5 text-sm border border-stone-300 rounded-lg hover:bg-stone-50 inline-flex items-center gap-1" do %><%= icon(:pencil) %>Edit<% end %>
+      <% end %>
+      <%= link_to duplicate_prescription_path(@prescription), class: "px-3 py-1.5 text-sm border border-stone-300 rounded-lg hover:bg-stone-50 inline-flex items-center gap-1" do %><%= icon(:duplicate) %>Represcribe<% end %>
+      <% if @prescription.active? %>
+        <%= button_to cancel_prescription_path(@prescription), method: :patch, class: "text-sm text-red-600 hover:text-red-700 font-medium inline-flex items-center gap-1 ml-auto", data: { turbo_confirm: "Cancel this prescription?" } do %><%= icon(:x_mark) %>Cancel<% end %>
+      <% end %>
+    </div>
   </div>
 </div>

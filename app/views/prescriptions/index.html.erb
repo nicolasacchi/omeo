@@ -6,7 +6,8 @@
 <% if @prescriptions.any? %>
   <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
     <% @prescriptions.each do |rx| %>
-      <%= link_to prescription_path(rx), class: "bg-white rounded-xl border border-stone-200 p-4 hover:shadow-md transition-shadow block" do %>
+      <div class="bg-white rounded-xl border border-stone-200 hover:shadow-md transition-shadow relative group">
+      <%= link_to prescription_path(rx), class: "block p-4" do %>
         <div class="flex justify-between items-start mb-2">
           <div class="min-w-0">
             <h3 class="font-semibold text-stone-800 truncate"><%= rx.remedy.display_name %></h3>
@@ -27,6 +28,8 @@
           <p class="text-xs text-stone-400"><%= rx.total_deducted %>g deducted</p>
         </div>
       <% end %>
+      <%= link_to duplicate_prescription_path(rx), title: "Represcribe", class: "absolute top-2 right-10 p-1.5 text-stone-400 hover:text-stone-600 hover:bg-stone-100 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity" do %><%= icon(:duplicate, css_class: "w-3.5 h-3.5") %><% end %>
+      </div>
     <% end %>
   </div>
 <% else %>

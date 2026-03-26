@@ -45,6 +45,25 @@ class Prescription < ApplicationRecord
     end
   end
 
+  def recalculate_and_reconcile_inventory!(old_remedy, old_total)
+    self.total_deducted = granules_per_dose * doses_per_day * days
+    save!
+
+    if remedy_id == old_remedy.id
+      delta = total_deducted - old_total
+      remedy.with_lock do
+        remedy.update!(remaining_granules: remedy.remaining_granules - delta)
+      end
+    else
+      old_remedy.with_lock do
+        old_remedy.update!(remaining_granules: old_remedy.remaining_granules + old_total)
+      end
+      remedy.with_lock do
+        remedy.update!(remaining_granules: remedy.remaining_granules - total_deducted)
+      end
+    end
+  end
+
   def protocol_summary
     "#{granules_per_dose}g x #{doses_per_day}/day x #{days}d = #{total_deducted}g"
   end

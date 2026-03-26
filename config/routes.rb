@@ -21,9 +21,10 @@ Rails.application.routes.draw do
     end
     resources :scan_items, only: [ :update ], shallow: true
   end
-  resources :prescriptions, only: [ :index, :new, :create, :show ] do
+  resources :prescriptions, only: [ :index, :new, :create, :show, :edit, :update ] do
     member do
       patch :cancel
+      get :duplicate
     end
   end
   resources :family_members, only: [ :create, :destroy ]
