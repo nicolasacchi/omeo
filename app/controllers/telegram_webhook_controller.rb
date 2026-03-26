@@ -3,6 +3,11 @@ class TelegramWebhookController < ApplicationController
   skip_before_action :set_current_family
 
   def receive
+    unless verify_webhook_secret
+      head :forbidden
+      return
+    end
+
     update = Telegram::Bot::Types::Update.new(params.permit!.to_h)
 
     if update.message
@@ -140,5 +145,15 @@ class TelegramWebhookController < ApplicationController
 
   def reply(chat_id, text)
     TelegramNotifier.send_message(chat_id: chat_id, text: text)
+  end
+
+  def verify_webhook_secret
+    secret = ENV["TELEGRAM_WEBHOOK_SECRET"]
+    return true if secret.blank? # Skip if not configured (dev mode)
+    request.headers["X-Telegram-Bot-Api-Secret-Token"] == secret
+  end
+
+  def webhook_secret
+    ENV["TELEGRAM_WEBHOOK_SECRET"]
   end
 end

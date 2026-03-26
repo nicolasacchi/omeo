@@ -3,10 +3,14 @@ namespace :telegram do
   task set_webhook: :environment do
     domain = ENV.fetch("APP_DOMAIN", "homeo.scc.im")
     url = "https://#{domain}/telegram/webhook"
+    secret = ENV["TELEGRAM_WEBHOOK_SECRET"]
+
+    params = { url: url }
+    params[:secret_token] = secret if secret.present?
 
     api = TelegramNotifier.api
-    result = api.set_webhook(url: url)
-    puts "Webhook set to #{url}: #{result}"
+    result = api.set_webhook(**params)
+    puts "Webhook set to #{url}#{secret.present? ? ' (with secret)' : ''}: #{result}"
   end
 
   desc "Get Telegram webhook info"
