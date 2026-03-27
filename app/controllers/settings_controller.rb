@@ -6,6 +6,7 @@ class SettingsController < ApplicationController
     @family = current_family
     @family_members = current_family.family_members.order(:name)
     @users = current_family.users
+    @pending_invites = current_family.family_invites.pending.order(:created_at)
   end
 
   def update
@@ -15,6 +16,7 @@ class SettingsController < ApplicationController
     else
       @family_members = current_family.family_members.order(:name)
       @users = current_family.users
+      @pending_invites = current_family.family_invites.pending.order(:created_at)
       render :show, status: :unprocessable_entity
     end
   end

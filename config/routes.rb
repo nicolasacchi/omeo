@@ -30,6 +30,7 @@ Rails.application.routes.draw do
     end
   end
   resources :family_members, only: [ :create, :destroy ]
+  resources :family_invites, only: [ :create, :destroy ]
   resource :settings, only: [ :show, :update ] do
     post :generate_telegram_token
   end

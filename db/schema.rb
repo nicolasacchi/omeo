@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_03_26_202327) do
+ActiveRecord::Schema[8.1].define(version: 2026_03_27_131337) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -52,6 +52,20 @@ ActiveRecord::Schema[8.1].define(version: 2026_03_26_202327) do
     t.integer "low_stock_threshold_percent", default: 20, null: false
     t.string "name", null: false
     t.datetime "updated_at", null: false
+  end
+
+  create_table "family_invites", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.string "email", null: false
+    t.datetime "expires_at", null: false
+    t.integer "family_id", null: false
+    t.integer "invited_by_id", null: false
+    t.string "token", null: false
+    t.datetime "updated_at", null: false
+    t.index ["email"], name: "index_family_invites_on_email"
+    t.index ["family_id"], name: "index_family_invites_on_family_id"
+    t.index ["invited_by_id"], name: "index_family_invites_on_invited_by_id"
+    t.index ["token"], name: "index_family_invites_on_token", unique: true
   end
 
   create_table "family_members", force: :cascade do |t|
@@ -179,6 +193,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_03_26_202327) do
 
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
   add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
+  add_foreign_key "family_invites", "families"
+  add_foreign_key "family_invites", "users", column: "invited_by_id"
   add_foreign_key "family_members", "families"
   add_foreign_key "inventory_adjustments", "families"
   add_foreign_key "inventory_adjustments", "remedies"
