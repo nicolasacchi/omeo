@@ -1,7 +1,7 @@
 class ProcessScanJob < ApplicationJob
   queue_as :default
 
-  MAX_IMAGE_DIMENSION = 768
+  MAX_IMAGE_DIMENSION = 1024
   JPEG_QUALITY = 80
 
   def perform(scan_session_id)
