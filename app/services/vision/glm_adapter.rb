@@ -2,7 +2,7 @@ module Vision
   class GlmAdapter < BaseAdapter
     API_URL = "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions"
 
-    TOTAL_TIMEOUT = 300 # seconds
+    TOTAL_TIMEOUT = 600 # seconds — reasoning model needs 3-8 min for complex images
 
     def analyze(base64_image)
       conn = Faraday.new(url: API_URL) do |f|
