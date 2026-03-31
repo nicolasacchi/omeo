@@ -13,8 +13,7 @@ class ProcessScanJob < ApplicationJob
 
     Rails.logger.info("ProcessScanJob: calling Vision API (#{image_data.bytesize} bytes image, #{base64_image.length} chars base64)")
 
-    adapter = Vision::Adapter.instance
-    results = adapter.analyze(base64_image)
+    results = call_vision_with_typing(scan_session, base64_image)
 
     Rails.logger.info("ProcessScanJob: Vision API returned #{results.length} results")
 
@@ -45,6 +44,27 @@ class ProcessScanJob < ApplicationJob
   end
 
   private
+
+  def call_vision_with_typing(scan_session, base64_image)
+    chat_id = if scan_session.telegram?
+                find_scan_conversation(scan_session)&.chat_id
+              end
+
+    stop_typing = false
+    typing_thread = if chat_id
+      Thread.new do
+        until stop_typing
+          TelegramNotifier.send_chat_action(chat_id: chat_id, action: "typing")
+          sleep 5
+        end
+      end
+    end
+
+    Vision::Adapter.instance.analyze(base64_image)
+  ensure
+    stop_typing = true
+    typing_thread&.join(2)
+  end
 
   def preprocess_image(raw_data)
     img = Vips::Image.new_from_buffer(raw_data, "")

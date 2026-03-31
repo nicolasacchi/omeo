@@ -11,6 +11,12 @@ class TelegramNotifier
     Rails.logger.error("Telegram send_message failed: #{e.message}")
   end
 
+  def self.send_chat_action(chat_id:, action: "typing")
+    api.send_chat_action(chat_id: chat_id, action: action)
+  rescue => e
+    Rails.logger.debug("Telegram send_chat_action failed: #{e.message}")
+  end
+
   def self.bot_token
     ENV.fetch("TELEGRAM_BOT_TOKEN", "")
   end

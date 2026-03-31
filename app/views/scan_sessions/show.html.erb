@@ -6,10 +6,11 @@
   <h1 class="text-xl font-bold text-stone-800 mb-4">Scan Results</h1>
 
   <% if @scan_session.processing? %>
-    <div class="bg-white rounded-xl border border-stone-200 p-8 text-center" data-controller="poll" data-poll-url-value="<%= scan_session_path(@scan_session) %>" data-poll-interval-value="3000">
+    <div class="bg-white rounded-xl border border-stone-200 p-8 text-center" data-controller="poll" data-poll-url-value="<%= scan_session_path(@scan_session) %>" data-poll-interval-value="10000">
       <div class="animate-spin w-8 h-8 border-2 border-emerald-700 border-t-transparent rounded-full mx-auto mb-4"></div>
       <p class="text-stone-600">Analyzing your photo...</p>
-      <p class="text-sm text-stone-400 mt-1">This may take a moment.</p>
+      <p class="text-sm text-stone-400 mt-1">This usually takes 2-5 minutes for the AI to identify all tubes.</p>
+      <p class="text-sm text-stone-400 mt-2">Elapsed: <span data-poll-target="elapsed">0:00</span></p>
     </div>
   <% elsif @scan_session.pending_review? %>
     <% if @scan_items.any? %>
