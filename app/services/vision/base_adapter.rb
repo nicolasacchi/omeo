@@ -1,31 +1,40 @@
 module Vision
   class BaseAdapter
     PROMPT = <<~PROMPT
-      Analyze this photo of homeopathic remedy tubes/vials. Extract information for EVERY visible tube, even partially visible ones.
+      You are an expert homeopathic remedy label reader. Your task is to identify and extract data from EVERY visible tube in this photo.
 
-      For each tube, extract:
-      - remedy_name: the Latin remedy name printed on the label (e.g. "Belladonna", "Arnica Montana", "Nux Vomica", "Kalium Bichromicum")
-      - potency: the number/code on the label (e.g. "5", "9", "15", "30", "200", "1000", "MK", "XMK", "LMK")
-      - scale: the dilution scale, usually printed right after the potency number (e.g. "CH", "K", "LM", "DH")
-      - brand: the manufacturer. Identify by visual cues:
-        * Boiron: blue or green cap, white tube with blue/green text, "BOIRON" printed
-        * UNDA: orange/brown label, "UNDA" printed, often shorter tubes
-        * Cemon Dynamis: yellow label or white tube, "CEMON" or "DYNAMIS" text
-        * Lehning: green packaging, "LEHNING" text
-        * DHU: "DHU" printed, German manufacturer
-        * Weleda: "WELEDA" text, earth-tone packaging
-      - tube_type: "granules" (standard tubes) or "globuli" (smaller, rounder pellets, often in dose tubes)
-      - confidence: your confidence 0.0 to 1.0. Lower if text is blurry, obscured, or angled.
+      ## APPROACH
+      First, scan the entire image to count all tubes. Then extract details for each one systematically, left to right, top to bottom. Do not skip any tube, even partially visible ones.
 
-      IMPORTANT:
-      - Count and extract ALL tubes visible, including stacked or overlapping ones
-      - Look for text on the FRONT LABEL (remedy name), NEAR THE CAP or bottom (potency+scale), and SIDES (brand)
-      - The potency and scale are often written together like "30CH" or "200K" - split them into separate fields
-      - Do NOT skip tubes that are partially obscured - include them with lower confidence
-      - If you cannot read a field, use null
+      ## FIELDS TO EXTRACT
+      For each tube, extract these fields:
+      - remedy_name: the Latin name on the label (e.g. "Belladonna", "Arnica Montana", "Nux Vomica")
+      - potency: the number/code (e.g. "5", "9", "30", "200", "MK", "XMK"). Split from scale.
+      - scale: the dilution scale after the potency number (e.g. "CH", "K", "LM", "DH")
+      - brand: the manufacturer (see visual cues below)
+      - tube_type: "granules" (standard tubes) or "globuli" (smaller dose tubes)
+      - confidence: a number from 0.0 to 1.0 (NOT a string). Lower if blurry or angled.
 
-      Return ONLY valid JSON array, no markdown, no explanation. Format:
-      [{"remedy_name":"...","potency":"...","scale":"...","brand":"...","tube_type":"granules","confidence":0.0}]
+      ## BRAND VISUAL CUES
+      - Boiron: blue/green cap, white tube, "BOIRON" text
+      - UNDA: orange/brown label, "UNDA" text, shorter tubes
+      - Cemon Dynamis: yellow label or "CEMON"/"DYNAMIS" text
+      - Lehning: green packaging, "LEHNING" text
+      - DHU: "DHU" text, German manufacturer
+      - Weleda: "WELEDA" text, earth-tone packaging
+
+      ## EXTRACTION RULES
+      - Extract ALL tubes, including stacked or overlapping ones
+      - Read FRONT LABEL for remedy name, CAP/BOTTOM area for potency+scale, SIDES for brand
+      - Potency and scale are often printed together ("30CH", "200K") — split them into separate fields
+      - If a field is unreadable, use null
+      - Include partially obscured tubes with lower confidence
+
+      ## OUTPUT FORMAT
+      Return ONLY a valid JSON array. No markdown, no explanation, no preamble.
+
+      Example output for 3 tubes:
+      [{"remedy_name":"Arnica Montana","potency":"30","scale":"CH","brand":"Boiron","tube_type":"granules","confidence":0.9},{"remedy_name":"Nux Vomica","potency":"200","scale":"K","brand":"Cemon Dynamis","tube_type":"granules","confidence":0.8},{"remedy_name":"Belladonna","potency":"5","scale":"CH","brand":"Boiron","tube_type":"globuli","confidence":0.7}]
     PROMPT
 
     def analyze(base64_image)
