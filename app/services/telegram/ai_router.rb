@@ -127,7 +127,7 @@ module Telegram
           model: MODEL,
           messages: messages,
           temperature: 0.1,
-          max_tokens: 1000
+          max_tokens: 2000
         }
       end
 
