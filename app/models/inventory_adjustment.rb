@@ -3,11 +3,12 @@ class InventoryAdjustment < ApplicationRecord
   belongs_to :remedy
   belongs_to :user
 
-  enum :adjustment_type, { spillage: 0, lost_tube: 1, recount: 2, damage: 3, other: 4 }
+  enum :adjustment_type, { spillage: 0, lost_tube: 1, recount: 2, damage: 3, other: 4, prescription_cancelled: 5 }
 
   validates :previous_granules, :new_granules, presence: true
   validates :new_granules, numericality: { greater_than_or_equal_to: 0 }
   validates :adjustment_type, presence: true
+  validate :new_granules_within_capacity
 
   before_validation :calculate_delta
 
@@ -22,5 +23,12 @@ class InventoryAdjustment < ApplicationRecord
 
   def calculate_delta
     self.delta = new_granules - previous_granules if new_granules && previous_granules
+  end
+
+  def new_granules_within_capacity
+    return unless remedy && new_granules
+    if new_granules > remedy.total_granules
+      errors.add(:new_granules, "cannot exceed tube capacity (#{remedy.total_granules})")
+    end
   end
 end

@@ -12,13 +12,16 @@ class InventoryAdjustmentsController < ApplicationController
     @adjustment = @remedy.inventory_adjustments.build(adjustment_params)
     @adjustment.family = current_family
     @adjustment.user = current_user
-    @adjustment.previous_granules = @remedy.remaining_granules
-    @adjustment.delta = @adjustment.new_granules - @adjustment.previous_granules
 
-    ActiveRecord::Base.transaction do
+    Remedy.transaction do
+      @remedy.lock!
+      @adjustment.previous_granules = @remedy.remaining_granules
+      @adjustment.delta = @adjustment.new_granules.to_i - @adjustment.previous_granules
       @adjustment.save!
       @remedy.update!(remaining_granules: @adjustment.new_granules)
     end
+    LowStockChecker.new(@remedy.reload).check!
+
     sign = @adjustment.delta >= 0 ? "+" : ""
     redirect_to remedy_path(@remedy), notice: "Stock adjusted: #{sign}#{@adjustment.delta} granules (#{@adjustment.type_label})."
   rescue ActiveRecord::RecordInvalid

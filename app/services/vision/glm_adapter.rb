@@ -2,36 +2,37 @@ module Vision
   class GlmAdapter < BaseAdapter
     API_URL = "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions"
 
-    TOTAL_TIMEOUT = 600 # seconds — reasoning model needs 3-8 min for complex images
+    # The GLM-4.6V reasoning model needs 3-8 min for complex images. Faraday's
+    # read_timeout is authoritative — the previous outer Timeout.timeout wrapper
+    # could interrupt non-reentrant code and leak connections.
+    READ_TIMEOUT = 600
+    OPEN_TIMEOUT = 15
+    MAX_LOGGED_CONTENT = 200
 
     def analyze(base64_image)
       conn = Faraday.new(url: API_URL) do |f|
         f.request :json
         f.response :json
-        f.options.timeout = TOTAL_TIMEOUT
-        f.options.open_timeout = 15
+        f.options.timeout = READ_TIMEOUT
+        f.options.open_timeout = OPEN_TIMEOUT
       end
 
-      response = Timeout.timeout(TOTAL_TIMEOUT) do
-        conn.post do |req|
-          req.headers["Authorization"] = "Bearer #{api_key}"
-          req.body = {
-            model: model_name,
-            messages: build_messages(base64_image),
-            temperature: 0.1,
-            max_tokens: 16000
-          }
-        end
+      response = conn.post do |req|
+        req.headers["Authorization"] = "Bearer #{api_key}"
+        req.body = {
+          model: model_name,
+          messages: build_messages(base64_image),
+          temperature: 0.1,
+          max_tokens: 16000
+        }
       end
 
       if response.success?
-        message = response.body.dig("choices", 0, "message")
-        content = message&.dig("content")
-
-        Rails.logger.info("GLM API response content (first 500 chars): #{content&.first(500)}")
+        content = response.body.dig("choices", 0, "message", "content")
+        Rails.logger.info("GLM API returned #{content.to_s.bytesize} bytes (first #{MAX_LOGGED_CONTENT} chars): #{content&.first(MAX_LOGGED_CONTENT)&.gsub(/[[:cntrl:]]/, ' ')}")
         parse_response(content || "[]")
       else
-        Rails.logger.error("GLM API error: #{response.status} #{response.body}")
+        Rails.logger.error("GLM API error: #{response.status}")
         []
       end
     rescue Faraday::TimeoutError, Timeout::Error => e

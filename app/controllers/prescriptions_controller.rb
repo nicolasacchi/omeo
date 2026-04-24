@@ -15,24 +15,18 @@ class PrescriptionsController < ApplicationController
   def create
     @prescription = current_family.prescriptions.build(prescription_params)
     @prescription.user = current_user
-    @prescription.calculate_total_deducted
 
-    unless @prescription.sufficient_stock?
-      load_form_data
-      flash.now[:alert] = "Insufficient stock. #{@prescription.remedy.display_name} has #{@prescription.remedy.remaining_granules} granules, but #{@prescription.total_deducted} needed."
-      render :new, status: :unprocessable_entity
-      return
-    end
-
-    if @prescription.save
-      @prescription.deduct_from_inventory!
-      @prescription.schedule_reminders!
-      LowStockChecker.new(@prescription.remedy).check!
-      redirect_to @prescription, notice: "Prescription created. #{@prescription.total_deducted} granules deducted."
-    else
-      load_form_data
-      render :new, status: :unprocessable_entity
-    end
+    @prescription.save_and_deduct!
+    @prescription.schedule_reminders!
+    LowStockChecker.new(@prescription.remedy.reload).check!
+    redirect_to @prescription, notice: "Prescription created. #{@prescription.total_deducted} granules deducted."
+  rescue Prescription::InsufficientStock
+    load_form_data
+    flash.now[:alert] = "Insufficient stock. #{@prescription.remedy.display_name} has #{@prescription.remedy.remaining_granules} granules, but #{@prescription.total_deducted} needed."
+    render :new, status: :unprocessable_entity
+  rescue ActiveRecord::RecordInvalid
+    load_form_data
+    render :new, status: :unprocessable_entity
   end
 
   def show
@@ -47,28 +41,18 @@ class PrescriptionsController < ApplicationController
     old_total = @prescription.total_deducted
 
     @prescription.assign_attributes(prescription_params)
-    new_total = @prescription.granules_per_dose * @prescription.doses_per_day * @prescription.days
 
-    needed = if @prescription.remedy_id_changed?
-               new_total
-             else
-               [ new_total - old_total, 0 ].max
-             end
-
-    if needed > 0 && @prescription.remedy.remaining_granules < needed
-      load_form_data
-      flash.now[:alert] = "Insufficient stock. #{@prescription.remedy.display_name} has #{@prescription.remedy.remaining_granules} granules, but #{needed} more needed."
-      render :edit, status: :unprocessable_entity
-      return
-    end
-
-    ActiveRecord::Base.transaction do
+    Prescription.transaction do
       @prescription.recalculate_and_reconcile_inventory!(old_remedy, old_total)
       @prescription.reminders.destroy_all
       @prescription.schedule_reminders!
     end
-    LowStockChecker.new(@prescription.remedy).check!
+    LowStockChecker.new(@prescription.remedy.reload).check!
     redirect_to @prescription, notice: "Prescription updated."
+  rescue Prescription::InsufficientStock
+    load_form_data
+    flash.now[:alert] = "Insufficient stock on #{@prescription.remedy.display_name}."
+    render :edit, status: :unprocessable_entity
   rescue ActiveRecord::RecordInvalid
     load_form_data
     render :edit, status: :unprocessable_entity
@@ -89,8 +73,11 @@ class PrescriptionsController < ApplicationController
   end
 
   def cancel
-    @prescription.cancelled!
-    redirect_to prescriptions_path, notice: "Prescription cancelled."
+    if @prescription.cancel_and_restore!(acting_user: current_user)
+      redirect_to prescriptions_path, notice: "Prescription cancelled. Unused granules returned to inventory."
+    else
+      redirect_to prescriptions_path, alert: "Prescription could not be cancelled."
+    end
   end
 
   private

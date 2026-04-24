@@ -13,6 +13,9 @@ Rails.application.routes.draw do
   get "setup", to: "setup#new"
   post "setup", to: "setup#create"
 
+  get "invites/:token", to: "family_invites#show", as: :accept_family_invite
+  post "invites/:token/accept", to: "family_invites#accept", as: :do_accept_family_invite
+
   resources :remedies, only: [ :index, :show, :edit, :update ], path: "inventory" do
     resources :inventory_adjustments, only: [ :new, :create ], as: :adjustments, path: "adjustments"
   end

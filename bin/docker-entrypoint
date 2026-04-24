@@ -7,7 +7,11 @@ if [ "${1}" == "./bin/rails" ] && [ "${2}" == "server" ]; then
   ./bin/rails db:schema:load:queue 2>/dev/null || true
   ./bin/rails db:schema:load:cache 2>/dev/null || true
   ./bin/rails db:schema:load:cable 2>/dev/null || true
-  ./bin/rails db:seed
+  # Seeds are idempotent, but only run once per image boot unless forced.
+  if [ "${FORCE_SEED:-false}" = "true" ] || [ ! -f tmp/.seeded ]; then
+    ./bin/rails db:seed
+    mkdir -p tmp && touch tmp/.seeded
+  fi
 fi
 
 exec "${@}"

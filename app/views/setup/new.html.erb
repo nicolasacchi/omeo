@@ -1,19 +1,12 @@
 <div class="max-w-md mx-auto mt-12">
   <h1 class="text-2xl font-bold text-stone-800 mb-6">Welcome to Remedium</h1>
 
-  <% if @invite %>
-    <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-5 mb-6">
-      <h2 class="font-semibold text-emerald-800 mb-1">You've been invited!</h2>
-      <p class="text-sm text-emerald-700 mb-3">
-        <strong><%= @invite.invited_by.email %></strong> invited you to join
-        <strong><%= @invite.family.name %></strong>.
+  <% if @pending_invite_token.present? %>
+    <div class="bg-amber-50 border border-amber-200 rounded-xl p-5 mb-6">
+      <p class="text-sm text-amber-800 mb-3">
+        You have a pending invitation. Open the invitation link to join that family.
       </p>
-      <%= form_with url: setup_path, method: :post do %>
-        <input type="hidden" name="accept_invite" value="1">
-        <button type="submit" class="px-4 py-2 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 text-sm font-medium inline-flex items-center gap-1.5">
-          <%= icon(:check) %>Join <%= @invite.family.name %>
-        </button>
-      <% end %>
+      <%= link_to "Open invitation", accept_family_invite_path(@pending_invite_token), class: "px-4 py-2 bg-amber-700 text-white rounded-lg hover:bg-amber-800 text-sm font-medium inline-flex items-center gap-1.5" %>
     </div>
 
     <div class="text-center text-sm text-stone-400 mb-6">or create your own family</div>

@@ -22,8 +22,11 @@ class SettingsController < ApplicationController
   end
 
   def generate_telegram_token
-    token = current_user.generate_telegram_link_token!
-    redirect_to settings_path, notice: "Your Telegram link token: #{token}"
+    # Token is NOT put into the flash — it is displayed once in the settings
+    # view by reading User#telegram_link_token directly, and cleared once the
+    # user links their chat in the Telegram webhook controller.
+    current_user.generate_telegram_link_token!
+    redirect_to settings_path, notice: "Telegram link token generated. Send it to the bot to connect."
   end
 
   private

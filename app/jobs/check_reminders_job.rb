@@ -9,7 +9,13 @@ class CheckRemindersJob < ApplicationJob
 
   private
 
+  # At-most-once semantics: atomically mark as delivered first, then attempt
+  # send. If the send fails we log but do not re-fire (better than looping
+  # forever hitting the same Telegram outage).
   def deliver_reminder(reminder)
+    claimed = Reminder.where(id: reminder.id, delivered_at: nil).update_all(delivered_at: Time.current)
+    return if claimed.zero?
+
     prescription = reminder.prescription
     user = prescription.user
     remedy = prescription.remedy
@@ -22,9 +28,7 @@ class CheckRemindersJob < ApplicationJob
 
       TelegramNotifier.send_message(chat_id: user.telegram_chat_id, text: text)
     end
-
-    reminder.deliver!
   rescue => e
-    Rails.logger.error("Reminder delivery failed for #{reminder.id}: #{e.message}")
+    Rails.logger.error("Reminder delivery failed for #{reminder.id}: #{e.class} #{e.message}")
   end
 end

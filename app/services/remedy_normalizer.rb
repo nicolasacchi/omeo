@@ -136,16 +136,16 @@ class RemedyNormalizer
     "Zinc." => "Zincum Metallicum", "Zincum" => "Zincum Metallicum"
   }.freeze
 
+  # Pre-built case-insensitive lookup table — O(1) lookup instead of O(n)
+  # iteration on every call.
+  DOWNCASE_LOOKUP = ABBREVIATIONS.each_with_object({}) { |(k, v), h| h[k.downcase] = v }.freeze
+
   def self.normalize(name)
     return nil if name.blank?
     normalized = name.strip
 
-    # Check abbreviation mapping (case-insensitive)
-    ABBREVIATIONS.each do |abbrev, full|
-      if normalized.casecmp(abbrev).zero?
-        return full
-      end
-    end
+    mapped = DOWNCASE_LOOKUP[normalized.downcase]
+    return mapped if mapped
 
     # Titlecase
     normalized = normalized.split(/\s+/).map(&:capitalize).join(" ")

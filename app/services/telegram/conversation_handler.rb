@@ -91,7 +91,8 @@ module Telegram
       match = if text.match?(/^\d+$/)
         remedies.offset(text.to_i - 1).first
       else
-        remedies.where("name LIKE ?", "%#{text}%").first
+        q = ActiveRecord::Base.sanitize_sql_like(text.to_s.strip.first(50))
+        remedies.where("name LIKE ? ESCAPE '\\'", "%#{q}%").first
       end
 
       if match
@@ -117,7 +118,8 @@ module Telegram
         @conversation.update_state!("family_member_id" => nil, "step" => "set_granules")
         reply("Granules per dose? (default: 3)")
       else
-        member = @user.family.family_members.where("name LIKE ?", "%#{text}%").first
+        q = ActiveRecord::Base.sanitize_sql_like(text.to_s.strip.first(50))
+        member = @user.family.family_members.where("name LIKE ? ESCAPE '\\'", "%#{q}%").first
         @conversation.update_state!("family_member_id" => member&.id, "step" => "set_granules")
         reply("Granules per dose? (default: 3)")
       end
@@ -177,7 +179,7 @@ module Telegram
       data = @conversation.state_data
       remedy = @user.family.remedies.find(data["remedy_id"])
 
-      prescription = @user.family.prescriptions.create!(
+      prescription = @user.family.prescriptions.build(
         remedy: remedy,
         user: @user,
         family_member_id: data["family_member_id"],
@@ -186,13 +188,17 @@ module Telegram
         days: data["days"] || 3,
         reminders_enabled: false
       )
-      prescription.deduct_from_inventory!
+      prescription.save_and_deduct!
       LowStockChecker.new(remedy.reload).check!
 
       reply("✅ Prescription created!\n#{prescription.protocol_summary}\n#{remedy.display_name}: #{remedy.remaining_granules}g remaining")
       @conversation.destroy
+    rescue Prescription::InsufficientStock
+      reply("Insufficient stock — someone else may have just used some. Please try again.")
+      @conversation.destroy
     rescue => e
-      reply("Error creating prescription: #{e.message}")
+      Rails.logger.error("ConversationHandler create_prescription failed: #{e.class} #{e.message}")
+      reply("Could not create prescription right now. Please try again.")
       @conversation.destroy
     end
 

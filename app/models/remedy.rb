@@ -1,7 +1,7 @@
 class Remedy < ApplicationRecord
   belongs_to :family
   has_many :prescriptions, dependent: :restrict_with_error
-  has_many :inventory_adjustments, dependent: :destroy
+  has_many :inventory_adjustments, dependent: :restrict_with_error
 
   validates :name, presence: true
   validates :potency, presence: true
@@ -41,11 +41,20 @@ class Remedy < ApplicationRecord
     brands&.split(",")&.map(&:strip)&.reject(&:blank?) || []
   end
 
+  # Atomic addition — avoids read-modify-write lost updates under concurrency.
   def add_brand(brand)
     return if brand.blank?
-    current = brands_list
-    return if current.map(&:downcase).include?(brand.strip.downcase)
-    update!(brands: (current + [ brand.strip ]).join(", "))
+    clean = brand.strip.gsub(/[<>&]/, "").first(80)
+    return if clean.blank?
+
+    Remedy.transaction do
+      fresh = self.class.lock.find(id)
+      current = fresh.brands_list
+      unless current.map(&:downcase).include?(clean.downcase)
+        fresh.update!(brands: (current + [ clean ]).join(", "))
+      end
+    end
+    reload
   end
 
   def display_name

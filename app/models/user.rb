@@ -15,4 +15,8 @@ class User < ApplicationRecord
     update!(telegram_link_token: SecureRandom.hex(16))
     telegram_link_token
   end
+
+  def clear_telegram_link_token!
+    update!(telegram_link_token: nil) if telegram_link_token.present?
+  end
 end

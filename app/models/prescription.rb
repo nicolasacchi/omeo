@@ -1,4 +1,6 @@
 class Prescription < ApplicationRecord
+  class InsufficientStock < StandardError; end
+
   belongs_to :family
   belongs_to :remedy
   belongs_to :family_member, optional: true
@@ -26,6 +28,24 @@ class Prescription < ApplicationRecord
     remedy.remaining_granules >= total_deducted
   end
 
+  # Atomic create-and-deduct: wrap the stock check + save + deduction in one
+  # transaction under a remedy row lock. Prevents concurrent requests from
+  # passing the stock check independently and over-deducting.
+  def save_and_deduct!
+    raise ArgumentError, "already persisted" unless new_record?
+    calculate_total_deducted
+
+    Prescription.transaction do
+      remedy.lock!
+      if remedy.remaining_granules < total_deducted
+        raise InsufficientStock, "have #{remedy.remaining_granules}, need #{total_deducted}"
+      end
+      save!
+      remedy.update!(remaining_granules: remedy.remaining_granules - total_deducted)
+    end
+    self
+  end
+
   def deduct_from_inventory!
     remedy.with_lock do
       remedy.update!(remaining_granules: remedy.remaining_granules - total_deducted)
@@ -46,26 +66,69 @@ class Prescription < ApplicationRecord
   end
 
   def recalculate_and_reconcile_inventory!(old_remedy, old_total)
-    self.total_deducted = granules_per_dose * doses_per_day * days
-    save!
+    Prescription.transaction do
+      self.total_deducted = granules_per_dose * doses_per_day * days
 
-    if remedy_id == old_remedy.id
-      delta = total_deducted - old_total
-      remedy.with_lock do
+      if remedy_id == old_remedy.id
+        remedy.lock!
+        delta = total_deducted - old_total
+        if delta > 0 && remedy.remaining_granules < delta
+          raise InsufficientStock, "have #{remedy.remaining_granules}, need #{delta} more"
+        end
+        save!
         remedy.update!(remaining_granules: remedy.remaining_granules - delta)
-      end
-    else
-      old_remedy.with_lock do
+      else
+        # Lock in consistent id order to avoid deadlocks.
+        ordered = [ old_remedy, remedy ].sort_by(&:id)
+        ordered.each(&:lock!)
+        if remedy.remaining_granules < total_deducted
+          raise InsufficientStock, "have #{remedy.remaining_granules}, need #{total_deducted}"
+        end
+        save!
         old_remedy.update!(remaining_granules: old_remedy.remaining_granules + old_total)
-      end
-      remedy.with_lock do
         remedy.update!(remaining_granules: remedy.remaining_granules - total_deducted)
       end
     end
+    self
   end
 
   def protocol_summary
     "#{granules_per_dose}g x #{doses_per_day}/day x #{days}d = #{total_deducted}g"
+  end
+
+  # Cancels an active prescription and credits any not-yet-consumed granules
+  # back to the remedy, recording an audit entry.
+  def cancel_and_restore!(acting_user: user)
+    return false unless active?
+
+    Prescription.transaction do
+      unused = unused_granules_estimate
+      update!(status: :cancelled)
+      next if unused <= 0
+
+      remedy.lock!
+      remaining_before = remedy.remaining_granules
+      new_remaining = [ remaining_before + unused, remedy.total_granules ].min
+
+      remedy.inventory_adjustments.create!(
+        family: family,
+        user: acting_user,
+        adjustment_type: :prescription_cancelled,
+        previous_granules: remaining_before,
+        new_granules: new_remaining,
+        delta: new_remaining - remaining_before,
+        reason: "Cancelled prescription ##{id}"
+      )
+      remedy.update!(remaining_granules: new_remaining)
+    end
+    true
+  end
+
+  def unused_granules_estimate
+    return 0 unless started_at && days.to_i > 0
+    elapsed_days = ((Time.current - started_at) / 1.day).floor.clamp(0, days)
+    remaining_days = days - elapsed_days
+    [ granules_per_dose.to_i * doses_per_day.to_i * remaining_days, total_deducted.to_i ].min
   end
 
   private

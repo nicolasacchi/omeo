@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_03_27_131337) do
+ActiveRecord::Schema[8.1].define(version: 2026_04_23_000001) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -90,6 +90,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_03_27_131337) do
     t.index ["family_id"], name: "index_inventory_adjustments_on_family_id"
     t.index ["remedy_id"], name: "index_inventory_adjustments_on_remedy_id"
     t.index ["user_id"], name: "index_inventory_adjustments_on_user_id"
+    t.check_constraint "new_granules >= 0", name: "adjustment_new_granules_non_negative"
   end
 
   create_table "prescriptions", force: :cascade do |t|
@@ -125,10 +126,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_03_27_131337) do
     t.datetime "updated_at", null: false
     t.index ["family_id", "name", "potency", "scale"], name: "index_remedies_on_family_id_and_name_and_potency_and_scale", unique: true
     t.index ["family_id"], name: "index_remedies_on_family_id"
+    t.check_constraint "remaining_granules >= 0", name: "remaining_granules_non_negative"
+    t.check_constraint "total_granules >= 0", name: "total_granules_non_negative"
   end
 
   create_table "reminders", force: :cascade do |t|
-    t.integer "channel"
+    t.integer "channel", default: 0, null: false
     t.datetime "created_at", null: false
     t.datetime "delivered_at"
     t.integer "prescription_id", null: false
@@ -155,11 +158,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_03_27_131337) do
   create_table "scan_sessions", force: :cascade do |t|
     t.datetime "created_at", null: false
     t.integer "family_id", null: false
-    t.integer "source"
-    t.integer "status"
+    t.integer "source", default: 0, null: false
+    t.integer "status", default: 0, null: false
     t.datetime "updated_at", null: false
     t.integer "user_id", null: false
     t.index ["family_id"], name: "index_scan_sessions_on_family_id"
+    t.index ["status"], name: "index_scan_sessions_on_status"
     t.index ["user_id"], name: "index_scan_sessions_on_user_id"
   end
 
@@ -168,10 +172,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_03_27_131337) do
     t.datetime "created_at", null: false
     t.datetime "expires_at"
     t.string "flow"
+    t.integer "scan_session_id"
     t.json "state"
     t.datetime "updated_at", null: false
     t.integer "user_id", null: false
     t.index ["expires_at"], name: "index_telegram_conversations_on_expires_at"
+    t.index ["scan_session_id"], name: "index_telegram_conversations_on_scan_session_id"
+    t.index ["user_id", "flow"], name: "index_telegram_conversations_on_user_id_and_flow"
     t.index ["user_id"], name: "index_telegram_conversations_on_user_id"
   end
 
@@ -208,6 +215,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_03_27_131337) do
   add_foreign_key "scan_items", "scan_sessions"
   add_foreign_key "scan_sessions", "families"
   add_foreign_key "scan_sessions", "users"
+  add_foreign_key "telegram_conversations", "scan_sessions"
   add_foreign_key "telegram_conversations", "users"
   add_foreign_key "users", "families"
 end

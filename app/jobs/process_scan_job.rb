@@ -3,10 +3,27 @@ class ProcessScanJob < ApplicationJob
 
   MAX_IMAGE_DIMENSION = 1024
   JPEG_QUALITY = 80
+  MAX_DOWNLOAD_BYTES = 15.megabytes
+  DOWNLOAD_TIMEOUT = 30
+  DOWNLOAD_OPEN_TIMEOUT = 5
 
-  def perform(scan_session_id)
+  retry_on Faraday::TimeoutError, Faraday::ConnectionFailed, wait: :polynomially_longer, attempts: 3
+  discard_on ActiveJob::DeserializationError
+
+  def perform(scan_session_id, telegram_file_id: nil)
     scan_session = ScanSession.find(scan_session_id)
     return unless scan_session.processing?
+
+    if telegram_file_id.present? && !scan_session.image.attached?
+      attach_from_telegram(scan_session, telegram_file_id)
+    end
+
+    unless scan_session.image.attached?
+      Rails.logger.error("ProcessScanJob: scan_session #{scan_session_id} has no image, marking failed")
+      scan_session.update!(status: :failed)
+      notify_telegram_failed(scan_session)
+      return
+    end
 
     image_data = preprocess_image(scan_session.image.download)
     base64_image = Base64.strict_encode64(image_data)
@@ -17,38 +34,74 @@ class ProcessScanJob < ApplicationJob
 
     Rails.logger.info("ProcessScanJob: Vision API returned #{results.length} results")
 
-    if results.empty?
+    # Atomic swap: destroy any partial items from prior attempts, rebuild, flip
+    # status — all inside a single transaction so retry can never leave the
+    # session with a mix of stale and fresh items.
+    ScanSession.transaction do
+      scan_session.scan_items.destroy_all
+      results.each do |result|
+        item = scan_session.scan_items.build(
+          remedy_name: RemedyNormalizer.normalize(result[:remedy_name]) || result[:remedy_name],
+          potency: result[:potency],
+          scale: result[:scale],
+          brand: result[:brand],
+          confidence: result[:confidence]
+        )
+        item.auto_fill_granules!
+        item.save!
+      end
       scan_session.update!(status: :pending_review)
+    end
+
+    if results.empty?
       notify_telegram_empty(scan_session) if scan_session.telegram?
-      return
+    else
+      notify_telegram(scan_session) if scan_session.telegram?
     end
-
-    results.each do |result|
-      item = scan_session.scan_items.build(
-        remedy_name: RemedyNormalizer.normalize(result[:remedy_name]) || result[:remedy_name],
-        potency: result[:potency],
-        scale: result[:scale],
-        brand: result[:brand],
-        confidence: result[:confidence]
-      )
-      item.auto_fill_granules!
-      item.save!
-    end
-
-    scan_session.pending_review!
-    notify_telegram(scan_session) if scan_session.telegram?
   rescue => e
     Rails.logger.error("ProcessScanJob failed for session #{scan_session_id}: #{e.class} #{e.message}")
-    scan_session&.update(status: :pending_review) if scan_session&.processing?
+    scan_session&.update(status: :failed)
     raise
   end
 
   private
 
+  def attach_from_telegram(scan_session, file_id)
+    file_info = TelegramNotifier.api.get_file(file_id: file_id)
+    file_path = file_info.respond_to?(:file_path) ? file_info.file_path : file_info.dig("result", "file_path")
+    raise "Telegram get_file returned no file_path" if file_path.blank?
+
+    file_url = "https://api.telegram.org/file/bot#{TelegramNotifier.bot_token}/#{file_path}"
+    image_data = download_limited(file_url)
+
+    scan_session.image.attach(
+      io: StringIO.new(image_data),
+      filename: "telegram_scan.jpg",
+      content_type: "image/jpeg"
+    )
+  end
+
+  def download_limited(url)
+    conn = Faraday.new do |f|
+      f.options.timeout = DOWNLOAD_TIMEOUT
+      f.options.open_timeout = DOWNLOAD_OPEN_TIMEOUT
+    end
+    response = conn.get(url)
+
+    content_length = response.headers["content-length"].to_i
+    if content_length > MAX_DOWNLOAD_BYTES
+      raise "Telegram file too large (#{content_length} bytes)"
+    end
+
+    body = response.body.to_s
+    if body.bytesize > MAX_DOWNLOAD_BYTES
+      raise "Telegram file body exceeded #{MAX_DOWNLOAD_BYTES} bytes"
+    end
+    body
+  end
+
   def call_vision_with_typing(scan_session, base64_image)
-    chat_id = if scan_session.telegram?
-                find_scan_conversation(scan_session)&.chat_id
-              end
+    chat_id = scan_session.telegram? ? find_scan_conversation(scan_session)&.chat_id : nil
 
     stop_typing = false
     typing_thread = if chat_id
@@ -78,9 +131,9 @@ class ProcessScanJob < ApplicationJob
   end
 
   def find_scan_conversation(scan_session)
-    TelegramConversation.where(user: scan_session.user, flow: "scan_correction")
-      .select { |c| c.state_data["scan_session_id"] == scan_session.id }
-      .first
+    TelegramConversation.find_by(user: scan_session.user, flow: "scan_correction", scan_session_id: scan_session.id) ||
+      TelegramConversation.where(user: scan_session.user, flow: "scan_correction")
+        .find { |c| c.state_data["scan_session_id"] == scan_session.id }
   end
 
   def notify_telegram_empty(scan_session)
@@ -93,12 +146,23 @@ class ProcessScanJob < ApplicationJob
     conversation.destroy
   end
 
+  def notify_telegram_failed(scan_session)
+    conversation = find_scan_conversation(scan_session)
+    return unless conversation
+    TelegramNotifier.send_message(
+      chat_id: conversation.chat_id,
+      text: "Scan failed. Please try again."
+    )
+    conversation.destroy
+  end
+
   def notify_telegram(scan_session)
     conversation = find_scan_conversation(scan_session)
     return unless conversation
 
-    Current.family = scan_session.family
-    handler = Telegram::ConversationHandler.new(scan_session.user, conversation.chat_id, conversation)
-    handler.send(:send_scan_results, scan_session)
+    Current.set(family: scan_session.family) do
+      handler = Telegram::ConversationHandler.new(scan_session.user, conversation.chat_id, conversation)
+      handler.send(:send_scan_results, scan_session)
+    end
   end
 end
