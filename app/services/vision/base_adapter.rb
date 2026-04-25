@@ -100,11 +100,16 @@ module Vision
         {
           role: "user",
           content: [
-            { type: "text", text: PROMPT },
+            { type: "text", text: prompt },
             { type: "image_url", image_url: { url: "data:#{mime_type};base64,#{base64_image}" } }
           ]
         }
       ]
+    end
+
+    # Adapters can override to append provider-specific guidance.
+    def prompt
+      PROMPT
     end
   end
 end

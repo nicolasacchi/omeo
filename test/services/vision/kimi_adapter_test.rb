@@ -25,6 +25,15 @@ class Vision::KimiAdapterTest < ActiveSupport::TestCase
     assert_equal "https://api.moonshot.ai/v1/chat/completions", Vision::KimiAdapter.new.send(:api_url)
   end
 
+  test "prompt appends strict-field rules and scale-code recap" do
+    p = Vision::KimiAdapter.new.send(:prompt)
+    assert_includes p, "STRICT FIELD RULES"
+    assert_includes p, "NEVER emit a tube entry without BOTH"
+    assert_includes p, "Scale codes recap"
+    # Base prompt still present
+    assert_includes p, "remedy_name"
+  end
+
   test "request body includes thinking disabled at top level when VISION_THINKING=disabled" do
     ENV["VISION_THINKING"] = "disabled"
     captured = capture_request { |adapter| adapter.analyze("BASE64IMG") }
