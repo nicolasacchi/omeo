@@ -142,11 +142,23 @@ docker logs remedium -f                                       # view logs
 docker compose exec remedium bin/rails console               # rails console
 ```
 
-## GLM API Notes
+## LLM Providers
 
-- **Subscription**: Coding Pro Monthly Plan
+Both vision OCR and Telegram intent routing run through pluggable adapters.
+Primary provider is **Moonshot Kimi K2.6**; **GLM-4.6** is kept wired as fallback.
+
+### Kimi K2.6 (primary, since 2026-04-25)
+- **Endpoint**: `https://api.moonshot.ai/v1/chat/completions` (OpenAI-compatible)
+- **Model**: `kimi-k2.6` for both vision + text (native multimodal)
+- **Mode**: instant (`extra_body.thinking.type=disabled`) — fast, deterministic, perfect for our JSON dispatch
+- **Vision tuning**: `max_tokens=4000`, `read_timeout=120s`, `temperature=0.3`
+- **Text tuning**: `max_tokens=1500`, `timeout=30s`, `temperature=0.3`
+- **Image preprocessing unchanged**: 1024px + sharpen sigma 1.0 + JPEG q80 (validated for GLM, revalidate after Kimi rollout)
+
+Switch to Kimi via env (`VISION_PROVIDER=kimi`, `AI_ROUTER_API_URL=…/v1/chat/completions`, `AI_ROUTER_MODEL=kimi-k2.6`).
+
+### GLM (fallback, ZhipuAI Coding Pro Monthly)
 - **Coding endpoint**: `https://open.bigmodel.cn/api/coding/paas/v4/chat/completions` (NOT `/api/paas/v4/`)
-- **Vision model**: `glm-4.6v` (reasoning model -- needs max_tokens=16000 for reasoning + output)
-- **Text model**: `glm-4.6` (used by AI router for intent classification, ~2-5s response)
-- **Image preprocessing matters**: 1024px + sharpen gives 35 detections vs 19 at 512px
-- **Timeout**: 300s for vision (can take 2-5 min), 30s for text routing
+- **Vision model**: `glm-4.6v` (reasoning, 16000 max_tokens, 600s timeout — slow but high recall)
+- **Text model**: `glm-4.6`
+- **Rollback**: set `VISION_PROVIDER=glm`, unset `AI_ROUTER_*` env vars, redeploy

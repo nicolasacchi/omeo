@@ -1,4 +1,5 @@
 require "test_helper"
+require "ostruct"
 
 module Telegram
   class AiRouterTest < ActiveSupport::TestCase
@@ -59,6 +60,39 @@ module Telegram
       @router.process("take testremedy")
       msg = Thread.current[:_sent].last[:text]
       assert_match(/specify potency and scale|Multiple matches/i, msg)
+    end
+
+    test "call_llm sends extra_body thinking disabled when AI_ROUTER_THINKING=disabled" do
+      original = ENV["AI_ROUTER_THINKING"]
+      ENV["AI_ROUTER_THINKING"] = "disabled"
+      ENV["AI_ROUTER_API_KEY"] = "test-key"
+
+      captured_body = nil
+      fake_response = OpenStruct.new(
+        success?: true,
+        body: { "choices" => [ { "message" => { "content" => '{"action":"reply","params":{"text":"ok"}}' } } ] }
+      )
+      fake_conn = Object.new
+      fake_conn.define_singleton_method(:post) do |&block|
+        req = OpenStruct.new(headers: {}, body: nil)
+        block.call(req)
+        captured_body = req.body
+        fake_response
+      end
+
+      Faraday.singleton_class.alias_method :_real_new, :new
+      Faraday.singleton_class.define_method(:new) { |*_args, **_kwargs, &_blk| fake_conn }
+      begin
+        @router.process("hello")
+      ensure
+        Faraday.singleton_class.alias_method :new, :_real_new
+      end
+
+      assert_equal "disabled", captured_body.dig(:extra_body, :thinking, :type)
+      assert_equal AiRouter::DEFAULT_MODEL, captured_body[:model]
+    ensure
+      ENV["AI_ROUTER_THINKING"] = original
+      ENV.delete("AI_ROUTER_API_KEY")
     end
 
     test "build_messages drops assistant role to avoid inventory leakage" do

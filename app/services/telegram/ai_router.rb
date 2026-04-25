@@ -1,7 +1,13 @@
 module Telegram
   class AiRouter
-    API_URL = "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions"
-    MODEL = "glm-4.6"
+    # Defaults preserve GLM-4.6 behaviour so unset env keeps routing via the
+    # original Zhipu endpoint. Override these via env to point at Kimi/Moonshot
+    # or any other OpenAI-compatible chat-completions API.
+    DEFAULT_API_URL = "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions"
+    DEFAULT_MODEL = "glm-4.6"
+    DEFAULT_MAX_TOKENS = 2000
+    DEFAULT_TEMPERATURE = 0.1
+
     MAX_HISTORY = 10
     MAX_MESSAGE_LENGTH = 500
     MAX_QUERY_LENGTH = 50
@@ -114,7 +120,7 @@ module Telegram
     def call_llm(conversation)
       messages = build_messages(conversation)
 
-      conn = Faraday.new(url: API_URL) do |f|
+      conn = Faraday.new(url: api_url) do |f|
         f.request :json
         f.response :json
         f.options.timeout = 30
@@ -122,13 +128,15 @@ module Telegram
       end
 
       response = conn.post do |req|
-        req.headers["Authorization"] = "Bearer #{ENV.fetch('GLM_API_KEY')}"
-        req.body = {
-          model: MODEL,
+        req.headers["Authorization"] = "Bearer #{router_api_key}"
+        body = {
+          model: model_name,
           messages: messages,
-          temperature: 0.1,
-          max_tokens: 2000
+          temperature: temperature,
+          max_tokens: max_tokens
         }
+        body[:extra_body] = { thinking: { type: "disabled" } } if thinking_disabled?
+        req.body = body
       end
 
       if response.success?
@@ -141,6 +149,30 @@ module Telegram
       end
     rescue Faraday::TimeoutError
       fallback_reply("I'm a bit slow right now. Try /help.")
+    end
+
+    def router_api_key
+      ENV["AI_ROUTER_API_KEY"].presence || ENV.fetch("GLM_API_KEY")
+    end
+
+    def api_url
+      ENV.fetch("AI_ROUTER_API_URL", DEFAULT_API_URL)
+    end
+
+    def model_name
+      ENV.fetch("AI_ROUTER_MODEL", DEFAULT_MODEL)
+    end
+
+    def max_tokens
+      ENV.fetch("AI_ROUTER_MAX_TOKENS", DEFAULT_MAX_TOKENS.to_s).to_i
+    end
+
+    def temperature
+      ENV.fetch("AI_ROUTER_TEMPERATURE", DEFAULT_TEMPERATURE.to_s).to_f
+    end
+
+    def thinking_disabled?
+      ENV["AI_ROUTER_THINKING"] == "disabled"
     end
 
     def build_messages(conversation)
