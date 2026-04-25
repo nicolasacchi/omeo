@@ -88,7 +88,7 @@ module Telegram
         Faraday.singleton_class.alias_method :new, :_real_new
       end
 
-      assert_equal "disabled", captured_body.dig(:extra_body, :thinking, :type)
+      assert_equal "disabled", captured_body.dig(:thinking, :type)
       assert_equal AiRouter::DEFAULT_MODEL, captured_body[:model]
     ensure
       ENV["AI_ROUTER_THINKING"] = original

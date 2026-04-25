@@ -22,7 +22,11 @@ module Vision
           temperature: temperature,
           max_tokens: max_tokens
         }
-        body[:extra_body] = { thinking: { type: "disabled" } } if thinking_disabled?
+        # Moonshot's REST API expects `thinking` at top level (the `extra_body`
+        # convention is a Python-SDK construct). Kimi K2.6 also constrains
+        # temperature: 1.0 with thinking enabled, 0.6 with thinking disabled —
+        # we set 0.6 in env to match the disabled mode used here.
+        body[:thinking] = { type: "disabled" } if thinking_disabled?
         req.body = body
       end
 

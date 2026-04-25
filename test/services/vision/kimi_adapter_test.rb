@@ -25,15 +25,15 @@ class Vision::KimiAdapterTest < ActiveSupport::TestCase
     assert_equal "https://api.moonshot.ai/v1/chat/completions", Vision::KimiAdapter.new.send(:api_url)
   end
 
-  test "request body includes extra_body thinking disabled when VISION_THINKING=disabled" do
+  test "request body includes thinking disabled at top level when VISION_THINKING=disabled" do
     ENV["VISION_THINKING"] = "disabled"
     captured = capture_request { |adapter| adapter.analyze("BASE64IMG") }
-    assert_equal "disabled", captured.dig(:extra_body, :thinking, :type)
+    assert_equal "disabled", captured.dig(:thinking, :type)
   end
 
-  test "request body omits extra_body when VISION_THINKING is unset" do
+  test "request body omits thinking field when VISION_THINKING is unset" do
     captured = capture_request { |adapter| adapter.analyze("BASE64IMG") }
-    refute captured.key?(:extra_body)
+    refute captured.key?(:thinking)
   end
 
   test "request body uses kimi-k2.6 model" do

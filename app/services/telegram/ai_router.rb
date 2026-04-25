@@ -135,7 +135,7 @@ module Telegram
           temperature: temperature,
           max_tokens: max_tokens
         }
-        body[:extra_body] = { thinking: { type: "disabled" } } if thinking_disabled?
+        body[:thinking] = { type: "disabled" } if thinking_disabled?
         req.body = body
       end
 
