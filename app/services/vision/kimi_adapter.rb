@@ -21,6 +21,13 @@ module Vision
       - If you cannot read either field, OMIT the entire tube. Do not guess; do not return null.
 
       Scale codes recap: CH K LM DH D X MK XMK LMK 1M 10M CM MM
+
+      ## CALIBRATION EXAMPLES (do NOT include these in your output — they are reference only)
+        {"remedy_name":"Arnica Montana","potency":"30","scale":"CH","brand":"Boiron","tube_type":"granules","confidence":0.95}
+        {"remedy_name":"Lycopodium Clavatum","potency":"XMK","scale":"XMK","brand":"Cemon Dynamis","tube_type":"granules","confidence":0.85}
+        {"remedy_name":"Ignatia Amara","potency":"30","scale":"CH","brand":"UNDA","tube_type":"granules","confidence":0.85}
+
+      Use canonical Latin remedy names ("Calcarea Carbonica", not "Calcium Carb. Hahn." nor "Calcarea Carb").
     ADD
 
     def prompt
