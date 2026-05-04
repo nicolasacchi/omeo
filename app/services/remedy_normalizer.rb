@@ -96,6 +96,9 @@ class RemedyNormalizer
     "Nit-ac." => "Nitricum Acidum", "Nitric Acid" => "Nitricum Acidum",
     "Nux-m." => "Nux Moschata",
     "Nux-v." => "Nux Vomica", "Nux Vom." => "Nux Vomica", "Nux Vom" => "Nux Vomica",
+    # Telegram autocorrect victims (iOS / Italian keyboard turns "Nux" into "Mix"/"Mux")
+    "Mix" => "Nux Vomica", "Mix Vomica" => "Nux Vomica",
+    "Mux" => "Nux Vomica", "Mux Vomica" => "Nux Vomica",
     "Op." => "Opium",
     "Petr." => "Petroleum",
     "Ph-ac." => "Phosphoricum Acidum", "Phos. Ac." => "Phosphoricum Acidum",
@@ -145,13 +148,19 @@ class RemedyNormalizer
     normalized = name.strip
 
     mapped = DOWNCASE_LOOKUP[normalized.downcase]
-    return mapped if mapped
+    if mapped
+      Rails.logger.info("RemedyNormalizer: #{normalized.inspect} → #{mapped.inspect}") if mapped != normalized
+      return mapped
+    end
 
     # Titlecase
     normalized = normalized.split(/\s+/).map(&:capitalize).join(" ")
 
     # Try fuzzy match against dictionary
     matched = RemedyDictionary.find_match(normalized)
+    if matched && matched != normalized
+      Rails.logger.info("RemedyNormalizer: fuzzy #{normalized.inspect} → #{matched.inspect}")
+    end
     matched || normalized
   end
 end

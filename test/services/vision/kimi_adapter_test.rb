@@ -25,11 +25,13 @@ class Vision::KimiAdapterTest < ActiveSupport::TestCase
     assert_equal "https://api.moonshot.ai/v1/chat/completions", Vision::KimiAdapter.new.send(:api_url)
   end
 
-  test "prompt appends strict-field rules and scale-code recap" do
+  test "prompt appends canonical-scale parsing rules and examples" do
     p = Vision::KimiAdapter.new.send(:prompt)
-    assert_includes p, "STRICT FIELD RULES"
-    assert_includes p, "NEVER emit a tube entry without BOTH"
-    assert_includes p, "Scale codes recap"
+    assert_includes p, "FIELD PARSING RULES"
+    assert_includes p, "scale` MUST be one of these canonical letters"
+    assert_includes p, "CH, K, LM, DH, D, X"
+    assert_includes p, "Nux Vomica 1M K"
+    assert_includes p, %("potency":"1M",  "scale":"K")
     # Base prompt still present
     assert_includes p, "remedy_name"
   end

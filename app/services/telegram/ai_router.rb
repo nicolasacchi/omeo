@@ -13,6 +13,7 @@ module Telegram
     MAX_QUERY_LENGTH = 50
     RATE_LIMIT_PER_MINUTE = 10
     MAX_PRESCRIPTION_GRANULES = 500
+    MAX_MEMBERS_PER_PRESCRIPTION = 4
 
     ALLOWED_ACTIONS = %w[
       show_inventory show_remedy create_prescription confirm_prescription
@@ -72,8 +73,8 @@ module Telegram
 
         ## PRESCRIPTION ACTIONS
 
-        {"action":"create_prescription","params":{"remedy_name":"remedy name","potency":"30","scale":"CH","member":"person name or null","granules_per_dose":3,"doses_per_day":3,"days":3}}
-        User wants to prescribe, take, or use a remedy. Member is optional (null if not mentioned). Include potency and scale when known.
+        {"action":"create_prescription","params":{"remedy_name":"remedy name","potency":"30","scale":"CH","members":["person 1","person 2"],"granules_per_dose":3,"doses_per_day":3,"days":3}}
+        User wants to prescribe, take, or use a remedy. `members` is an array — empty `[]` if no person specified, one entry for one person, multiple entries for multi-person prescriptions ("per due persone", "for marco and giulia"). Include potency and scale when known.
 
         {"action":"confirm_prescription","params":{}}
         User confirms a pending prescription.
@@ -109,7 +110,8 @@ module Telegram
 
         User: "mostrami l'inventario" → {"action":"show_inventory","params":{}}
         User: "ho perso meta della belladonna 30ch" → {"action":"adjust_inventory","params":{"remedy_name":"Belladonna","potency":"30","scale":"CH","new_granules":40,"adjustment_type":"lost_tube","reason":"perso meta tubo"}}
-        User: "prendi 3 granuli di arnica 30ch per marco, 3 volte al giorno per 5 giorni" → {"action":"create_prescription","params":{"remedy_name":"Arnica Montana","potency":"30","scale":"CH","member":"Marco","granules_per_dose":3,"doses_per_day":3,"days":5}}
+        User: "prendi 3 granuli di arnica 30ch per marco, 3 volte al giorno per 5 giorni" → {"action":"create_prescription","params":{"remedy_name":"Arnica Montana","potency":"30","scale":"CH","members":["Marco"],"granules_per_dose":3,"doses_per_day":3,"days":5}}
+        User: "prescribi belladonna 30ch per marco e giulia, 3 granuli 3 volte al giorno per 3 giorni" → {"action":"create_prescription","params":{"remedy_name":"Belladonna","potency":"30","scale":"CH","members":["Marco","Giulia"],"granules_per_dose":3,"doses_per_day":3,"days":3}}
         User: "cosa sta finendo?" → {"action":"show_stock_alerts","params":{}}
       SYSTEM
     end
@@ -215,6 +217,8 @@ module Telegram
         params.each do |key, value|
           if value.is_a?(String)
             params[key] = value.first(200).gsub(/[<>&]/, "")
+          elsif value.is_a?(Array)
+            params[key] = value.map { |v| v.is_a?(String) ? v.first(200).gsub(/[<>&]/, "") : v }
           end
         end
         %w[granules_per_dose doses_per_day days limit].each do |key|
@@ -227,6 +231,7 @@ module Telegram
     end
 
     def dispatch(action)
+      @last_action = action["action"]
       case action["action"]
       when "show_inventory"
         dispatch_inventory(action["params"])
@@ -281,12 +286,23 @@ module Telegram
       name = normalize_query(params&.dig("name"))
       return reply("Which remedy?") unless name.present?
 
-      scope = @family.remedies.where("name LIKE ? ESCAPE '\\'", "%#{sanitize_like(name)}%")
+      base_scope = @family.remedies.where("name LIKE ? ESCAPE '\\'", "%#{sanitize_like(name)}%")
+      scope = base_scope
       scope = scope.where(potency: params["potency"].to_s.first(20)) if params["potency"].present?
       scope = scope.where(scale: params["scale"].to_s.first(5)) if params["scale"].present?
 
       remedies = scope.order(:name)
-      return reply("No '#{name}' found in inventory.") if remedies.empty?
+      if remedies.empty?
+        if base_scope.exists?
+          tip = suggest_alternative_potencies(base_scope)
+          return reply("No '#{name} #{params["potency"]}#{params["scale"]}' in inventory. #{tip}".strip)
+        else
+          tip = suggest_for_unmatched_name(name)
+          msg = "No '#{name}' found in inventory."
+          msg += " #{tip}" if tip
+          return reply(msg)
+        end
+      end
 
       lines = remedies.map do |r|
         brand = r.brands.present? ? " (#{r.brands})" : ""
@@ -300,35 +316,57 @@ module Telegram
       name = normalize_query(params&.dig("remedy_name") || params&.dig("remedy"))
       return reply("Which remedy should I prescribe?") unless name.present?
 
-      remedy = resolve_single_remedy(name, params["potency"], params["scale"])
-      return reply(remedy) if remedy.is_a?(String)
-      return reply("'#{name}' not found in inventory.") unless remedy.is_a?(Remedy)
+      resolved = resolve_remedy_for(name, params["potency"], params["scale"])
+      case resolved[:kind]
+      when :ambiguous   then return reply(resolved[:message])
+      when :wrong_potency
+        return reply("'#{name} #{params["potency"]}#{params["scale"]}' not in inventory. #{resolved[:suggestion]}")
+      when :unknown_name
+        msg = "'#{name}' not found in inventory."
+        msg += " #{resolved[:suggestion]}" if resolved[:suggestion]
+        return reply(msg)
+      end
+      remedy = resolved[:remedy]
 
-      member = nil
-      if params["member"].present?
-        member_name = normalize_query(params["member"])
-        member = @family.family_members.where("LOWER(name) = ?", member_name.downcase).first
-        member ||= @family.family_members.where("name LIKE ? ESCAPE '\\'", "#{sanitize_like(member_name)}%").first
+      # Members: accept array `members:[]`; fall back to legacy string `member`
+      raw = params["members"] || (params["member"] ? [ params["member"] ] : [])
+      raw = Array(raw).compact.map(&:to_s).map(&:strip).reject(&:blank?).first(MAX_MEMBERS_PER_PRESCRIPTION)
+      members = []
+      unresolved = []
+      raw.each do |n|
+        q = sanitize_like(normalize_query(n).to_s)
+        m = @family.family_members.where("LOWER(name) = ?", n.downcase).first
+        m ||= @family.family_members.where("name LIKE ? ESCAPE '\\'", "#{q}%").first
+        m ? members << m : unresolved << n
+      end
+      members.uniq!(&:id)
+
+      if unresolved.any?
+        available = @family.family_members.pluck(:name)
+        avail_str = available.empty? ? "no members in family yet" : "available: #{available.join(', ')}"
+        return reply("I couldn't find: #{unresolved.join(', ')}. #{avail_str}.")
       end
 
       gpd = (params["granules_per_dose"] || 3).to_i.clamp(1, 50)
       dpd = (params["doses_per_day"] || 3).to_i.clamp(1, 10)
       days = (params["days"] || 3).to_i.clamp(1, 90)
-      total = gpd * dpd * days
+      per_person = gpd * dpd * days
+      member_count = [ members.length, 1 ].max
+      total = per_person * member_count
 
-      if total > MAX_PRESCRIPTION_GRANULES
-        return reply("That's #{total} granules — too many for a single prescription (max #{MAX_PRESCRIPTION_GRANULES}).")
+      if per_person > MAX_PRESCRIPTION_GRANULES
+        return reply("That's #{per_person} granules per person — too many for a single prescription (max #{MAX_PRESCRIPTION_GRANULES}).")
       end
 
       if remedy.remaining_granules < total
-        return reply("Insufficient stock! #{remedy.display_name} has #{remedy.remaining_granules}g but #{total}g needed.")
+        return reply("Insufficient stock! #{remedy.display_name} has #{remedy.remaining_granules}g but #{total}g needed (#{per_person}g × #{member_count}).")
       end
 
       conversation = find_or_create_conversation
       conversation.update_state!(
         "pending_prescription" => {
           "remedy_id" => remedy.id,
-          "member_id" => member&.id,
+          "member_ids" => members.map(&:id),
           "granules_per_dose" => gpd,
           "doses_per_day" => dpd,
           "days" => days,
@@ -339,9 +377,13 @@ module Telegram
 
       remaining_after = remedy.remaining_granules - total
       summary = "Prescription Summary\n\n"
-      summary += "#{remedy.display_name}"
-      summary += " for #{member.name}" if member
-      summary += "\n#{gpd}g x #{dpd}/day x #{days} days = #{total}g"
+      summary += remedy.display_name
+      summary += " for #{members.map(&:name).join(', ')}" if members.any?
+      if members.length > 1
+        summary += "\n#{gpd}g × #{dpd}/day × #{days} days = #{per_person}g per person × #{member_count} = #{total}g total"
+      else
+        summary += "\n#{gpd}g x #{dpd}/day x #{days} days = #{total}g"
+      end
       summary += "\nRemaining after: #{remaining_after}/#{remedy.total_granules}g"
       summary += "\n\nConfirm? (yes/no)"
 
@@ -363,27 +405,49 @@ module Telegram
       remedy = @family.remedies.find_by(id: pending["remedy_id"])
       return reply("Remedy no longer available.") unless remedy
 
-      member = pending["member_id"] ? @family.family_members.find_by(id: pending["member_id"]) : nil
+      # Backward-compat: old pending payloads may carry `member_id` (singular).
+      member_ids = pending["member_ids"] || (pending["member_id"] ? [ pending["member_id"] ] : [])
+      members = member_ids.map { |id| @family.family_members.find_by(id: id) }.compact
+      if member_ids.any? && members.empty?
+        conversation.update_state!("pending_prescription" => nil)
+        return reply("Members no longer in family. Please create a new prescription.")
+      end
 
+      created_rx = []
+      target_records = members.empty? ? [ nil ] : members
       begin
-        rx = @family.prescriptions.build(
-          remedy: remedy,
-          user: @user,
-          family_member: member,
-          granules_per_dose: pending["granules_per_dose"],
-          doses_per_day: pending["doses_per_day"],
-          days: pending["days"],
-          reminders_enabled: false
-        )
-        rx.save_and_deduct!
-        LowStockChecker.new(remedy.reload).check!
+        Prescription.transaction do
+          target_records.each do |m|
+            rx = @family.prescriptions.build(
+              remedy: remedy,
+              user: @user,
+              family_member: m,
+              granules_per_dose: pending["granules_per_dose"],
+              doses_per_day: pending["doses_per_day"],
+              days: pending["days"],
+              reminders_enabled: false
+            )
+            rx.save_and_deduct!
+            created_rx << rx
+          end
+        end
       rescue Prescription::InsufficientStock
         conversation.update_state!("pending_prescription" => nil)
         return reply("Stock changed — only #{remedy.reload.remaining_granules}g available now. Please try again.")
       end
 
+      # Single low-stock check after the whole batch (not per-Rx).
+      LowStockChecker.new(remedy.reload).check!
       conversation.update_state!("pending_prescription" => nil)
-      reply("Prescription created!\n#{rx.remedy.display_name}#{member ? " for #{member.name}" : ""}\n#{rx.protocol_summary}\nRemaining: #{remedy.remaining_granules}/#{remedy.total_granules}g")
+
+      first = created_rx.first
+      summary = if created_rx.length > 1
+        "Prescriptions created (#{created_rx.length}):\n#{first.remedy.display_name} for #{members.map(&:name).join(', ')}\n#{first.protocol_summary} per person\nRemaining: #{remedy.remaining_granules}/#{remedy.total_granules}g"
+      else
+        target = members.first
+        "Prescription created!\n#{first.remedy.display_name}#{target ? " for #{target.name}" : ""}\n#{first.protocol_summary}\nRemaining: #{remedy.remaining_granules}/#{remedy.total_granules}g"
+      end
+      reply(summary)
     end
 
     def dispatch_history(params)
@@ -465,9 +529,17 @@ module Telegram
       name = normalize_query(params&.dig("remedy_name"))
       return reply("Which remedy needs adjusting?") unless name.present?
 
-      remedy = resolve_single_remedy(name, params["potency"], params["scale"])
-      return reply(remedy) if remedy.is_a?(String)
-      return reply("'#{name}' not found in inventory.") unless remedy.is_a?(Remedy)
+      resolved = resolve_remedy_for(name, params["potency"], params["scale"])
+      case resolved[:kind]
+      when :ambiguous   then return reply(resolved[:message])
+      when :wrong_potency
+        return reply("'#{name} #{params["potency"]}#{params["scale"]}' not in inventory. #{resolved[:suggestion]}".strip)
+      when :unknown_name
+        msg = "'#{name}' not found in inventory."
+        msg += " #{resolved[:suggestion]}" if resolved[:suggestion]
+        return reply(msg)
+      end
+      remedy = resolved[:remedy]
 
       new_granules = params["new_granules"].to_i
       if new_granules > remedy.total_granules
@@ -538,20 +610,52 @@ module Telegram
       reply("Stock adjusted!\n#{remedy.display_name}: #{remedy.remaining_granules}/#{remedy.total_granules}g (#{sign}#{adjustment.delta}g)")
     end
 
-    # Returns a Remedy, or a String message to echo back, or nil if no matches.
-    def resolve_single_remedy(name, potency = nil, scale = nil)
-      scope = @family.remedies.where("name LIKE ? ESCAPE '\\'", "%#{sanitize_like(name)}%")
-      scope = scope.where(potency: potency.to_s.first(20)) if potency.present?
-      scope = scope.where(scale: scale.to_s.first(5)) if scale.present?
+    # Structured resolution result. Returns one of:
+    #   { kind: :found, remedy: <Remedy> }
+    #   { kind: :ambiguous, message: "Multiple matches...\n- ..." }
+    #   { kind: :wrong_potency, suggestion: "Available Belladonna: 200K." }   (name matches but potency/scale filter excludes)
+    #   { kind: :unknown_name, suggestion: "Did you mean Belladonna / Arnica Montana?" }  (no name match in family; suggestion may be nil if empty inventory)
+    def resolve_remedy_for(name, potency = nil, scale = nil)
+      base_scope = @family.remedies.where("name LIKE ? ESCAPE '\\'", "%#{sanitize_like(name)}%")
+      filtered = base_scope
+      filtered = filtered.where(potency: potency.to_s.first(20)) if potency.present?
+      filtered = filtered.where(scale: scale.to_s.first(5)) if scale.present?
 
-      results = scope.limit(2).to_a
+      results = filtered.limit(2).to_a
       case results.length
-      when 0 then nil
-      when 1 then results.first
+      when 1
+        { kind: :found, remedy: results.first }
+      when 0
+        if base_scope.exists?
+          # Name matches but potency/scale filter excluded all → list available potencies
+          { kind: :wrong_potency, suggestion: suggest_alternative_potencies(base_scope) }
+        else
+          { kind: :unknown_name, suggestion: suggest_for_unmatched_name(name) }
+        end
       else
-        lines = scope.limit(5).map { |r| "- #{r.display_name}" }
-        "Multiple matches for '#{name}'. Please specify potency and scale:\n#{lines.join("\n")}"
+        lines = filtered.limit(5).map { |r| "- #{r.display_name}" }
+        { kind: :ambiguous, message: "Multiple matches for '#{name}'. Please specify potency and scale:\n#{lines.join("\n")}" }
       end
+    end
+
+    def suggest_for_unmatched_name(name)
+      return nil if @family.remedies.empty?
+      candidates = @family.remedies.pluck(:name).uniq
+      ranked = candidates
+        .map { |c| [ c, RemedyDictionary.levenshtein(name.to_s.downcase, c.downcase) ] }
+        .select { |_, d| d <= 4 }
+        .sort_by { |_, d| d }
+        .first(3)
+        .map(&:first)
+      return nil if ranked.empty?
+      "Did you mean #{ranked.join(' / ')}?"
+    end
+
+    def suggest_alternative_potencies(scope)
+      variants = scope.map { |r| "#{r.potency}#{r.scale}" }.uniq
+      sample_name = scope.first&.name
+      return nil if variants.empty? || sample_name.blank?
+      "Available #{sample_name}: #{variants.join(', ')}."
     end
 
     # --- Security: rate limiting ---
@@ -599,6 +703,7 @@ module Telegram
     end
 
     def reply(text)
+      Rails.logger.info("AiRouter reply user=#{@user.id} action=#{@last_action || 'pre-dispatch'} bytes=#{text.to_s.bytesize}")
       TelegramNotifier.send_message(chat_id: @chat_id, text: text)
       text
     end

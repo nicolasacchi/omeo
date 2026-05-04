@@ -1,5 +1,7 @@
 module Vision
   class BaseAdapter
+    CANONICAL_SCALES = %w[CH K LM DH D X].freeze
+    POTENCY_PATTERN = /\A(?:\d{1,4}|MK|XMK|LMK|1M|10M|CM|MM)\z/.freeze
     PROMPT = <<~PROMPT
       You are an expert homeopathic remedy label reader. Your task is to identify and extract data from EVERY visible tube in this photo.
 
@@ -60,13 +62,26 @@ module Vision
         next unless item.is_a?(Hash) && item["remedy_name"].present?
 
         remedy_name = item["remedy_name"]
+
+        raw_scale = item["scale"].to_s.upcase.strip
+        unless CANONICAL_SCALES.include?(raw_scale)
+          Rails.logger.warn("Vision: rejecting #{remedy_name.inspect} non-canonical scale=#{raw_scale.inspect} potency=#{item["potency"].inspect}")
+          next
+        end
+
+        raw_potency = item["potency"].to_s.strip
+        unless raw_potency.match?(POTENCY_PATTERN)
+          Rails.logger.warn("Vision: rejecting #{remedy_name.inspect} non-canonical potency=#{raw_potency.inspect} scale=#{raw_scale}")
+          next
+        end
+
         matched = RemedyDictionary.find_match(remedy_name)
         remedy_name = matched if matched
 
         {
           remedy_name: remedy_name,
-          potency: item["potency"],
-          scale: item["scale"],
+          potency: raw_potency,
+          scale: raw_scale,
           brand: item["brand"],
           tube_type: item["tube_type"] || "granules",
           confidence: (item["confidence"] || 0.5).to_f

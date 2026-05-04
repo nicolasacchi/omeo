@@ -95,6 +95,115 @@ module Telegram
       ENV.delete("AI_ROUTER_API_KEY")
     end
 
+    test "create_prescription with members:[a,b] resolves both and stores member_ids array" do
+      member_a = @family.family_members.create!(name: "Alice")
+      member_b = @family.family_members.create!(name: "Bob")
+      remedy = @family.remedies.create!(name: "MultiTestRx", potency: "30", scale: "CH", total_granules: 200, remaining_granules: 200)
+
+      stub_llm({ "action" => "create_prescription", "params" => {
+        "remedy_name" => "MultiTestRx", "potency" => "30", "scale" => "CH",
+        "members" => [ "Alice", "Bob" ], "granules_per_dose" => 3, "doses_per_day" => 3, "days" => 3
+      } })
+      @router.process("prescribe MultiTestRx for alice and bob")
+
+      conv = @user.telegram_conversations.active.last
+      pending = conv.state_data["pending_prescription"]
+      assert_equal [ member_a.id, member_b.id ].sort, pending["member_ids"].sort
+      assert_match(/per person × 2 = 54g total/, Thread.current[:_sent].last[:text])
+    end
+
+    test "create_prescription falls back to legacy member string" do
+      member = @family.family_members.create!(name: "Carla")
+      @family.remedies.create!(name: "TestRemedyA", potency: "30", scale: "CH", total_granules: 100, remaining_granules: 100)
+
+      stub_llm({ "action" => "create_prescription", "params" => {
+        "remedy_name" => "TestRemedyA", "potency" => "30", "scale" => "CH",
+        "member" => "Carla", "granules_per_dose" => 3, "doses_per_day" => 3, "days" => 3
+      } })
+      @router.process("prescribe for carla")
+
+      conv = @user.telegram_conversations.active.last
+      pending = conv.state_data["pending_prescription"]
+      assert_equal [ member.id ], pending["member_ids"]
+    end
+
+    test "create_prescription replies with available members when one is unresolved" do
+      @family.family_members.create!(name: "Davide")
+      @family.remedies.create!(name: "TestRemedyB", potency: "30", scale: "CH", total_granules: 100, remaining_granules: 100)
+
+      stub_llm({ "action" => "create_prescription", "params" => {
+        "remedy_name" => "TestRemedyB", "potency" => "30", "scale" => "CH",
+        "members" => [ "Davide", "Eleonora" ], "granules_per_dose" => 3, "doses_per_day" => 3, "days" => 3
+      } })
+      @router.process("prescribe for davide and eleonora")
+
+      msg = Thread.current[:_sent].last[:text]
+      assert_match(/couldn't find: Eleonora/, msg)
+      assert_match(/Davide/, msg)
+    end
+
+    test "confirm_prescription rolls back ALL prescriptions when stock insufficient mid-loop" do
+      m1 = @family.family_members.create!(name: "Persona1")
+      m2 = @family.family_members.create!(name: "Persona2")
+      remedy = @family.remedies.create!(name: "TestRemedyC", potency: "30", scale: "CH", total_granules: 200, remaining_granules: 50)
+
+      conv = @user.telegram_conversations.create!(
+        chat_id: @chat_id, flow: "ai_chat",
+        state: { "messages" => [], "pending_prescription" => {
+          "remedy_id" => remedy.id, "member_ids" => [ m1.id, m2.id ],
+          "granules_per_dose" => 5, "doses_per_day" => 3, "days" => 4,
+          "total" => 120, "created_at" => Time.current.iso8601
+        } },
+        expires_at: 30.minutes.from_now
+      )
+
+      before = @family.prescriptions.count
+      stub_llm({ "action" => "confirm_prescription", "params" => {} })
+      @router.process("confirm")
+
+      assert_equal before, @family.prescriptions.count, "no Rx should persist on rollback"
+      remedy.reload
+      assert_equal 50, remedy.remaining_granules, "stock must not be partially deducted"
+    end
+
+    test "show_remedy with wrong potency lists available potencies" do
+      @family.remedies.create!(name: "Wronkofreum", potency: "200", scale: "K", total_granules: 80, remaining_granules: 80)
+      stub_llm({ "action" => "show_remedy", "params" => { "name" => "Wronkofreum", "potency" => "30", "scale" => "CH" } })
+      @router.process("show Wronkofreum 30CH")
+      msg = Thread.current[:_sent].last[:text]
+      assert_match(/Available Wronkofreum: 200K/, msg)
+    end
+
+    test "show_remedy on unknown name suggests near-matches from family inventory" do
+      # Family already has Belladonna via fixtures; ensure it's there for the suggestion path
+      assert @family.remedies.where(name: "Belladonna").exists?
+      stub_llm({ "action" => "show_remedy", "params" => { "name" => "Belladona" } })
+      @router.process("show belladona")
+      msg = Thread.current[:_sent].last[:text]
+      assert_match(/Did you mean/, msg)
+      assert_match(/Belladonna/, msg)
+    end
+
+    test "validate_action sanitizes string entries inside arrays" do
+      action = { "action" => "create_prescription", "params" => { "members" => [ "Alice<script>", "B" * 300 ] } }
+      out = @router.send(:validate_action, action)
+      # Sanitization strips < > & but keeps the content between (matching the Hash-string path).
+      assert_equal "Alicescript", out["params"]["members"][0]
+      refute_includes out["params"]["members"][0], "<"
+      assert_equal 200, out["params"]["members"][1].length
+    end
+
+    test "reply logs user/action/bytes" do
+      io = StringIO.new
+      original = Rails.logger
+      Rails.logger = ActiveSupport::Logger.new(io)
+      stub_llm({ "action" => "reply", "params" => { "text" => "hi" } })
+      @router.process("hello")
+      assert_match(/AiRouter reply user=#{@user.id} action=reply bytes=\d+/, io.string)
+    ensure
+      Rails.logger = original
+    end
+
     test "build_messages drops assistant role to avoid inventory leakage" do
       conv = @user.telegram_conversations.create!(
         chat_id: @chat_id,

@@ -14,13 +14,19 @@ module Vision
   class KimiAdapter < OpenaiCompatibleAdapter
     PROMPT_SUFFIX = <<~ADD
 
-      ## STRICT FIELD RULES
-      - NEVER emit a tube entry without BOTH `potency` AND `scale` populated.
-      - If a tube shows only a high-potency code like "MK", "XMK", "LMK", "1M", "10M", "CM", "MM": set BOTH `potency` and `scale` to that same code.
-      - `scale` MUST be one of: CH, K, LM, DH, D, X, MK, XMK, LMK, 1M, 10M, CM, MM, M (uppercase).
-      - If you cannot read either field, OMIT the entire tube. Do not guess; do not return null.
+      ## FIELD PARSING RULES
+      - `scale` MUST be one of these canonical letters (uppercase): CH, K, LM, DH, D, X.
+      - `potency` is the dilution number/code: integers (5, 9, 30, 200), or high-potency codes (1M, 10M, CM, MM, MK, XMK, LMK).
+      - A tube label like "Nux Vomica 1M K Boiron" parses as `potency="1M", scale="K"` — never concatenate potency and scale into a single field.
+      - A tube label with only a high-potency code and no separate scale letter (e.g. just "MK", "XMK", "LMK") defaults to `scale="K"` (Korsakov is the convention for these codes); set `potency` to the code itself.
+      - NEVER emit a tube entry without BOTH `potency` AND `scale`. If you cannot read either, OMIT the entire tube — do not guess, do not return null.
 
-      Scale codes recap: CH K LM DH D X MK XMK LMK 1M 10M CM MM
+      ## EXAMPLES
+        "Nux Vomica 1M K"      → {"potency":"1M",  "scale":"K"}
+        "Belladonna 30 CH"     → {"potency":"30",  "scale":"CH"}
+        "Sulphur MK"           → {"potency":"MK",  "scale":"K"}
+        "Lycopodium XMK"       → {"potency":"XMK", "scale":"K"}
+        "Arnica 200 K"         → {"potency":"200", "scale":"K"}
     ADD
 
     def prompt
