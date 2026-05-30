@@ -109,7 +109,14 @@ app/views/prescriptions/_form.html.erb              # Shared prescription form
 
 ## Testing
 
-- Framework: Minitest (Rails default), 53 tests
+- Framework: Minitest (Rails default), 175 tests. `config.i18n.raise_on_missing_translations = true`
+  in test + development, so any missing i18n key fails the build / 500s in dev.
+- **E2E**: Playwright (`e2e/*.spec.js`, `playwright.config.js`). Run with `npx playwright test`
+  (first time: `npm install && npx playwright install chromium`). The Playwright `webServer`
+  boots Puma directly (bypassing Thruster) in development on port 3009 with Tailwind built and
+  the demo user seeded (`demo@remedium.test` / `password123`). Covers sign-in, i18n nav,
+  Turbo navigation (asserts no CSP violations), CSP nonce enforcement, and the prescription form.
+  Runs in CI via the `e2e` job in `.github/workflows/ci.yml`.
 - Fixtures in `test/fixtures/` -- two families (rossi, bianchi) for tenant isolation
 - Key test files:
   - `test/models/remedy_test.rb` -- fill %, pooling, brands

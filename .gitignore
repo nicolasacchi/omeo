@@ -37,3 +37,14 @@
 /app/assets/builds/*
 !/app/assets/builds/.keep
 vendor/bundle/
+
+# Node / Playwright E2E
+/node_modules/
+/playwright-report/
+/test-results/
+/blob-report/
+/playwright/.cache/
+
+# Playwright MCP scratch output + ad-hoc review screenshots (not part of the repo)
+/.playwright-mcp/
+/*.png

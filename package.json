@@ -1,0 +1,25 @@
+{
+  "name": "omeo",
+  "version": "1.0.0",
+  "description": "Multi-tenant homeopathy remedy inventory & prescription tracker with AI-powered photo scanning, natural language Telegram bot, and PWA support.",
+  "main": "index.js",
+  "directories": {
+    "doc": "doc",
+    "lib": "lib",
+    "test": "test"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "(private remote)"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "@playwright/test": "^1.60.0"
+  }
+}
