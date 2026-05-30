@@ -1,31 +1,217 @@
-# Files in the config/locales directory are used for internationalization and
-# are automatically loaded by Rails. If you want to use locales other than
-# English, add the necessary files in this directory.
-#
-# To use the locales, use `I18n.t`:
-#
-#     I18n.t "hello"
-#
-# In views, this is aliased to just `t`:
-#
-#     <%= t("hello") %>
-#
-# To use a different locale, set it with `I18n.locale`:
-#
-#     I18n.locale = :es
-#
-# This would use the information in config/locales/es.yml.
-#
-# To learn more about the API, please read the Rails Internationalization guide
-# at https://guides.rubyonrails.org/i18n.html.
-#
-# Be aware that YAML interprets the following case-insensitive strings as
-# booleans: `true`, `false`, `on`, `off`, `yes`, `no`. Therefore, these strings
-# must be quoted to be interpreted as strings. For example:
-#
-#     en:
-#       "yes": yup
-#       enabled: "ON"
-
+# Internationalization for Remedium. Controller flash messages live under
+# `flash.*`; view copy uses Rails lazy lookup (`t(".key")`) keyed by view path
+# (e.g. en.remedies.index.title). See https://guides.rubyonrails.org/i18n.html
 en:
-  hello: "Hello world"
+  flash:
+    tenant:
+      no_family: "Please create or join a family first."
+    family_members:
+      added: "%{name} added."
+      removed: "Member removed."
+    remedies:
+      updated: "Remedy updated."
+    scan_sessions:
+      processing: "Processing your scan..."
+      confirmed: "%{added} remedies added to inventory."
+      already_processed: "This scan has already been processed."
+      cancelled: "Scan cancelled."
+    inventory_adjustments:
+      adjusted: "Stock adjusted: %{sign}%{delta} granules (%{type})."
+    settings:
+      updated: "Settings updated."
+      telegram_token_generated: "Telegram link token generated. Send it to the bot to connect."
+    setup:
+      welcome: "Welcome to %{family}!"
+      already_in_family: "You already belong to a family."
+    prescriptions:
+      created: "Prescription created. %{granules} granules deducted."
+      insufficient_stock_create: "Insufficient stock. %{remedy} has %{available} granules, but %{needed} needed."
+      updated: "Prescription updated."
+      insufficient_stock_update: "Insufficient stock on %{remedy}."
+      cancelled: "Prescription cancelled. Unused granules returned to inventory."
+      cancel_failed: "Prescription could not be cancelled."
+    family_invites:
+      signup_prompt: "Sign up with %{email} to accept this invitation."
+      invalid: "Invalid or expired invitation."
+      already_in_family: "You are already in a family."
+      email_mismatch: "This invitation is for a different email address."
+      welcome: "Welcome to %{family}!"
+      cannot_invite_self: "You can't invite yourself."
+      already_member: "%{email} is already in your family."
+      sent: "Invitation sent to %{email}. Share this link: %{link}"
+      cancelled: "Invitation cancelled."
+
+  nav:
+    brand: "Remedium"
+    inventory: "Inventory"
+    prescriptions: "Prescriptions"
+    scan: "Scan"
+    settings: "Settings"
+    sign_out: "Sign out"
+    open_menu: "Open menu"
+
+  # ---- View copy (lazy lookup: t(".key")) ----
+  pages:
+    home:
+      title: "Remedium"
+      tagline: "Homeopathy remedy inventory & prescription tracker for your family."
+      sign_in: "Sign In"
+      sign_up: "Sign Up"
+  setup:
+    new:
+      title: "Welcome to Remedium"
+      pending_invite: "You have a pending invitation. Open the invitation link to join that family."
+      open_invitation: "Open invitation"
+      or_create: "or create your own family"
+      create_intro: "Create a new family to get started."
+      name_label: "Family Name"
+      name_placeholder: "e.g. Rossi Family"
+      submit: "Create Family"
+  remedies:
+    index:
+      title: "Inventory"
+      scan_button: "Scan New Tubes"
+      search_placeholder: "Search remedies..."
+      low_stock_alert: "Low Stock Alert"
+      low_badge: "Low"
+      edit: "Edit"
+      edit_aria: "Edit %{name}"
+      empty_title: "No remedies yet"
+      empty_body: "Scan your first remedy tubes to get started."
+    show:
+      back: "Inventory"
+      adjust: "Adjust"
+      edit: "Edit"
+      granules: "granules"
+      brands: "Brands:"
+      new_prescription: "New Prescription"
+      adjustment_history: "Adjustment History"
+    edit:
+      title: "Edit %{name}"
+      remaining_label: "Remaining Granules"
+      brands_label: "Brands"
+      brands_placeholder: "Boiron, Cemon Dynamis"
+      save: "Save"
+      cancel: "Cancel"
+  inventory_adjustments:
+    new:
+      title: "Adjust Stock"
+      current_stock: "Current stock:"
+      granules: "granules"
+      new_level: "New stock level"
+      reason: "Reason"
+      notes: "Notes (optional)"
+      notes_placeholder: "What happened?"
+      save: "Save Adjustment"
+      cancel: "Cancel"
+  prescriptions:
+    index:
+      title: "Prescriptions"
+      new: "New Prescription"
+      for: "For %{name}"
+      started: "Started %{date}"
+      deducted: "%{granules}g deducted"
+      represcribe: "Represcribe"
+      represcribe_aria: "Represcribe %{name}"
+      empty_title: "No prescriptions yet"
+      empty_body: "Create your first prescription to start tracking doses."
+    show:
+      back: "Prescriptions"
+      for: "For %{name}"
+      protocol: "Protocol"
+      started: "Started"
+      created_by: "Created by"
+      reminders: "Reminders"
+      reminders_on: "On (%{times})"
+      reminders_off: "Off"
+      edit: "Edit"
+      represcribe: "Represcribe"
+      cancel: "Cancel"
+      cancel_confirm: "Cancel this prescription?"
+    new:
+      title: "New Prescription"
+      submit: "Create Prescription"
+    edit:
+      title: "Edit Prescription"
+      submit: "Update Prescription"
+    form:
+      remedy: "Remedy"
+      remedy_prompt: "Select remedy..."
+      member: "For (optional)"
+      member_prompt: "Anyone / skip"
+      granules_per_dose: "Granules/dose"
+      doses_per_day: "Doses/day"
+      days: "Days"
+      total: "Total"
+      total_unit: "granules"
+      reminders_label: "Enable dose reminders (Telegram)"
+      reminder_times: "Reminder times"
+      add_time: "+ Add time"
+      remove_time: "Remove this reminder time"
+  scan_sessions:
+    new:
+      title: "Scan Remedy Tubes"
+      intro: "Take a photo of your remedy tubes and we'll extract the details automatically."
+      photo_label: "Photo of tubes"
+      submit: "Upload & Scan"
+    show:
+      title: "Scan Results"
+      back: "Inventory"
+      analyzing: "Analyzing your photo..."
+      analyzing_hint: "This usually takes 2-5 minutes for the AI to identify all tubes."
+      elapsed: "Elapsed:"
+      photo_alt: "Uploaded remedy tubes"
+      photo_hint: "Cross-check the extracted rows against the photo before confirming."
+      col_remedy: "Remedy"
+      col_potency: "Potency"
+      col_scale: "Scale"
+      col_type: "Type"
+      col_brand: "Brand"
+      col_granules: "Granules"
+      col_confidence: "Conf."
+      confirmed: "Scan confirmed. %{count} remedies added to inventory."
+      confirm_all: "Confirm All"
+      cancel: "Cancel"
+      cancel_confirm: "Cancel this scan?"
+      empty: "No remedies detected in this image."
+      try_again: "Try again"
+      view_inventory: "View Inventory"
+      failed_title: "Something went wrong analyzing this photo."
+      failed_hint: "The Vision API may be unavailable or the image was unreadable. Please try again with a clear, well-lit photo."
+      cancelled: "This scan was cancelled."
+      start_new: "Start a new scan"
+  settings:
+    show:
+      title: "Settings"
+      family_section: "Family"
+      name_label: "Name"
+      threshold_label: "Low Stock Threshold (%)"
+      save: "Save"
+      members_section: "Family Members"
+      remove: "Remove"
+      remove_confirm: "Remove %{name}?"
+      add_member_placeholder: "Add member..."
+      add: "Add"
+      telegram_section: "Telegram"
+      telegram_connected: "Connected (Chat ID: %{id})"
+      telegram_intro: "Link your Telegram account to receive reminders and manage inventory via bot."
+      generate_token: "Generate Link Token"
+      send_to_bot: "Send this to the bot:"
+      users_section: "Users"
+      telegram_linked: "Telegram linked"
+      invited_badge: "Invited"
+      cancel: "Cancel"
+      invite_placeholder: "Invite by email..."
+      invite: "Invite"
+  family_invites:
+    show:
+      title: "Family Invitation"
+      already_in_family: "You are already part of a family. Sign out to accept this invitation with a different account."
+      email_mismatch_html: "This invitation is for a different email address. Sign out and sign in as <strong>%{email}</strong> to accept it."
+      invited_title: "You've been invited!"
+      invited_body_html: "<strong>%{inviter}</strong> invited you to join <strong>%{family}</strong>."
+      join: "Join %{family}"
+    invalid:
+      title: "Invitation not found"
+      body: "This invitation link is invalid or has expired. Ask the person who invited you to send a new one."
+      back: "Back to home"

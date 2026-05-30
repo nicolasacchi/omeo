@@ -12,7 +12,7 @@ class FamilyInvitesController < ApplicationController
 
     unless user_signed_in?
       session[:pending_invite_token] = @invite.token
-      redirect_to new_user_registration_path, notice: "Sign up with #{@invite.email} to accept this invitation."
+      redirect_to new_user_registration_path, notice: t("flash.family_invites.signup_prompt", email: @invite.email)
       return
     end
 
@@ -30,17 +30,17 @@ class FamilyInvitesController < ApplicationController
   def accept
     invite = FamilyInvite.pending.find_by(token: params[:token])
     unless invite
-      redirect_to root_path, alert: "Invalid or expired invitation."
+      redirect_to root_path, alert: t("flash.family_invites.invalid")
       return
     end
 
     if current_user.family.present?
-      redirect_to root_path, alert: "You are already in a family."
+      redirect_to root_path, alert: t("flash.family_invites.already_in_family")
       return
     end
 
     unless invite.matches_email?(current_user.email)
-      redirect_to root_path, alert: "This invitation is for a different email address."
+      redirect_to root_path, alert: t("flash.family_invites.email_mismatch")
       return
     end
 
@@ -50,26 +50,26 @@ class FamilyInvitesController < ApplicationController
     end
 
     session.delete(:pending_invite_token)
-    redirect_to root_path, notice: "Welcome to #{invite.family.name}!"
+    redirect_to root_path, notice: t("flash.family_invites.welcome", family: invite.family.name)
   end
 
   def create
     email = params[:family_invite][:email]&.strip&.downcase
 
     if email == current_user.email.downcase
-      redirect_to settings_path, alert: "You can't invite yourself."
+      redirect_to settings_path, alert: t("flash.family_invites.cannot_invite_self")
       return
     end
 
     if current_family.users.where("LOWER(email) = ?", email).exists?
-      redirect_to settings_path, alert: "#{email} is already in your family."
+      redirect_to settings_path, alert: t("flash.family_invites.already_member", email: email)
       return
     end
 
     invite = current_family.family_invites.build(email: email, invited_by: current_user)
 
     if invite.save
-      redirect_to settings_path, notice: "Invitation sent to #{email}. Share this link: #{accept_family_invite_url(invite.token)}"
+      redirect_to settings_path, notice: t("flash.family_invites.sent", email: email, link: accept_family_invite_url(invite.token))
     else
       redirect_to settings_path, alert: invite.errors.full_messages.join(", ")
     end
@@ -78,6 +78,6 @@ class FamilyInvitesController < ApplicationController
   def destroy
     invite = current_family.family_invites.find(params[:id])
     invite.destroy
-    redirect_to settings_path, notice: "Invitation cancelled."
+    redirect_to settings_path, notice: t("flash.family_invites.cancelled")
   end
 end

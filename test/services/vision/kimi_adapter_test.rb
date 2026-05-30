@@ -36,13 +36,21 @@ class Vision::KimiAdapterTest < ActiveSupport::TestCase
     assert_includes p, "remedy_name"
   end
 
-  test "request body includes thinking disabled at top level when VISION_THINKING=disabled" do
+  test "request body includes thinking disabled by default (Kimi instant mode is mandatory)" do
+    # VISION_THINKING unset → instant mode must still be the default, otherwise
+    # Kimi burns its token budget on reasoning_content and returns no JSON.
+    captured = capture_request { |adapter| adapter.analyze("BASE64IMG") }
+    assert_equal "disabled", captured.dig(:thinking, :type)
+  end
+
+  test "request body includes thinking disabled when VISION_THINKING=disabled" do
     ENV["VISION_THINKING"] = "disabled"
     captured = capture_request { |adapter| adapter.analyze("BASE64IMG") }
     assert_equal "disabled", captured.dig(:thinking, :type)
   end
 
-  test "request body omits thinking field when VISION_THINKING is unset" do
+  test "request body omits thinking only with explicit VISION_THINKING=enabled opt-in" do
+    ENV["VISION_THINKING"] = "enabled"
     captured = capture_request { |adapter| adapter.analyze("BASE64IMG") }
     refute captured.key?(:thinking)
   end

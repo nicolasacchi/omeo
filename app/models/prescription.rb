@@ -14,6 +14,12 @@ class Prescription < ApplicationRecord
   validates :doses_per_day, numericality: { greater_than: 0 }
   validates :days, numericality: { greater_than: 0 }
 
+  # Tenant integrity: a prescription must reference a remedy (and member, when
+  # set) from its own family. Defense-in-depth behind the controller scoping —
+  # also covers the Telegram AI router and any future caller.
+  validate :remedy_belongs_to_family
+  validate :family_member_belongs_to_family
+
   before_create :calculate_total_deducted
   before_create :set_started_at
 
@@ -29,8 +35,11 @@ class Prescription < ApplicationRecord
   end
 
   # Atomic create-and-deduct: wrap the stock check + save + deduction in one
-  # transaction under a remedy row lock. Prevents concurrent requests from
-  # passing the stock check independently and over-deducting.
+  # transaction, re-reading the remedy after lock!. On Postgres/MySQL lock!
+  # takes a SELECT ... FOR UPDATE row lock; on SQLite (current deployment) it is
+  # the surrounding transaction's BEGIN IMMEDIATE write lock that serializes
+  # writers. Either way concurrent requests cannot pass the stock check
+  # independently and over-deduct.
   def save_and_deduct!
     raise ArgumentError, "already persisted" unless new_record?
     calculate_total_deducted
@@ -76,7 +85,9 @@ class Prescription < ApplicationRecord
           raise InsufficientStock, "have #{remedy.remaining_granules}, need #{delta} more"
         end
         save!
-        remedy.update!(remaining_granules: remedy.remaining_granules - delta)
+        # delta < 0 returns granules; cap at tube capacity so remaining can
+        # never exceed total_granules (mirrors cancel_and_restore!).
+        remedy.update!(remaining_granules: [ remedy.remaining_granules - delta, remedy.total_granules ].min)
       else
         # Lock in consistent id order to avoid deadlocks.
         ordered = [ old_remedy, remedy ].sort_by(&:id)
@@ -85,7 +96,8 @@ class Prescription < ApplicationRecord
           raise InsufficientStock, "have #{remedy.remaining_granules}, need #{total_deducted}"
         end
         save!
-        old_remedy.update!(remaining_granules: old_remedy.remaining_granules + old_total)
+        # Credit the full prior deduction back to the old remedy, capped at its capacity.
+        old_remedy.update!(remaining_granules: [ old_remedy.remaining_granules + old_total, old_remedy.total_granules ].min)
         remedy.update!(remaining_granules: remedy.remaining_granules - total_deducted)
       end
     end
@@ -132,6 +144,16 @@ class Prescription < ApplicationRecord
   end
 
   private
+
+  def remedy_belongs_to_family
+    return if remedy.nil? || family_id.nil?
+    errors.add(:remedy, "must belong to your family") if remedy.family_id != family_id
+  end
+
+  def family_member_belongs_to_family
+    return if family_member.nil? || family_id.nil?
+    errors.add(:family_member, "must belong to your family") if family_member.family_id != family_id
+  end
 
   def set_started_at
     self.started_at ||= Time.current

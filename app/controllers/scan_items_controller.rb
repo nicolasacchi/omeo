@@ -14,6 +14,6 @@ class ScanItemsController < ApplicationController
   private
 
   def scan_item_params
-    params.require(:scan_item).permit(:remedy_name, :potency, :scale, :brand, :estimated_granules)
+    params.require(:scan_item).permit(:remedy_name, :potency, :scale, :brand, :estimated_granules, :tube_type)
   end
 end

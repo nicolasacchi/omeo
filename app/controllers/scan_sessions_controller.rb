@@ -16,7 +16,7 @@ class ScanSessionsController < ApplicationController
 
     if @scan_session.save
       ProcessScanJob.perform_later(@scan_session.id)
-      redirect_to scan_session_path(@scan_session), notice: "Processing your scan..."
+      redirect_to scan_session_path(@scan_session), notice: t("flash.scan_sessions.processing")
     else
       render :new, status: :unprocessable_entity
     end
@@ -29,15 +29,16 @@ class ScanSessionsController < ApplicationController
 
   def confirm
     @scan_session = current_family.scan_sessions.find(params[:id])
-    merger = InventoryMerger.new(current_family)
-    merger.merge_scan_items(@scan_session.scan_items)
-    @scan_session.confirmed!
-    redirect_to remedies_path, notice: "#{@scan_session.scan_items.count} remedies added to inventory."
+    if @scan_session.confirm_and_merge!
+      redirect_to remedies_path, notice: t("flash.scan_sessions.confirmed", added: @scan_session.scan_items.count)
+    else
+      redirect_to scan_session_path(@scan_session), alert: t("flash.scan_sessions.already_processed")
+    end
   end
 
   def cancel
     @scan_session = current_family.scan_sessions.find(params[:id])
     @scan_session.cancelled!
-    redirect_to remedies_path, notice: "Scan cancelled."
+    redirect_to remedies_path, notice: t("flash.scan_sessions.cancelled")
   end
 end

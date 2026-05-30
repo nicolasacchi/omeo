@@ -1,18 +1,18 @@
 <div class="max-w-md">
-  <h1 class="text-xl font-bold text-stone-800 mb-6">Edit <%= @remedy.display_name %></h1>
+  <h1 class="text-xl font-bold text-stone-800 mb-6"><%= t(".title", name: @remedy.display_name) %></h1>
 
   <%= form_with model: @remedy, url: remedy_path(@remedy), method: :patch, class: "space-y-4" do |f| %>
     <div>
-      <label class="block text-sm font-medium text-stone-700 mb-1">Remaining Granules</label>
+      <label class="block text-sm font-medium text-stone-700 mb-1"><%= t(".remaining_label") %></label>
       <%= f.number_field :remaining_granules, min: 0, class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" %>
     </div>
     <div>
-      <label class="block text-sm font-medium text-stone-700 mb-1">Brands</label>
-      <%= f.text_field :brands, class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500", placeholder: "Boiron, Cemon Dynamis" %>
+      <label class="block text-sm font-medium text-stone-700 mb-1"><%= t(".brands_label") %></label>
+      <%= f.text_field :brands, class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500", placeholder: t(".brands_placeholder") %>
     </div>
     <div class="flex gap-3">
-      <button type="submit" class="px-4 py-2 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 text-sm font-medium cursor-pointer inline-flex items-center gap-1.5"><%= icon(:check) %>Save</button>
-      <%= link_to remedy_path(@remedy), class: "px-4 py-2 border border-stone-300 rounded-lg hover:bg-stone-50 text-sm inline-flex items-center gap-1" do %><%= icon(:x_mark) %>Cancel<% end %>
+      <button type="submit" class="px-4 py-2 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 text-sm font-medium cursor-pointer inline-flex items-center gap-1.5"><%= icon(:check) %><%= t(".save") %></button>
+      <%= link_to remedy_path(@remedy), class: "px-4 py-2 border border-stone-300 rounded-lg hover:bg-stone-50 text-sm inline-flex items-center gap-1" do %><%= icon(:x_mark) %><%= t(".cancel") %><% end %>
     </div>
   <% end %>
 </div>

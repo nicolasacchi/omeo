@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html class="h-full">
+<html lang="en" class="h-full">
   <head>
     <title><%= content_for(:title) || "Remedium" %></title>
     <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -24,28 +24,28 @@
         <div class="max-w-7xl mx-auto px-4">
           <div class="flex justify-between h-14">
             <div class="flex items-center gap-6">
-              <a href="<%= root_path %>" class="text-lg font-semibold text-emerald-800">Remedium</a>
+              <a href="<%= root_path %>" class="text-lg font-semibold text-emerald-800"><%= t("nav.brand") %></a>
               <div class="hidden md:flex items-center gap-4">
-                <%= link_to remedies_path, class: "text-sm font-medium inline-flex items-center gap-1 #{request.path.start_with?('/inventory') ? 'text-emerald-700' : 'text-stone-500 hover:text-stone-700'}" do %><%= icon(:archive_box, css_class: "w-4 h-4") %>Inventory<% end %>
-                <%= link_to prescriptions_path, class: "text-sm font-medium inline-flex items-center gap-1 #{request.path.start_with?('/prescriptions') ? 'text-emerald-700' : 'text-stone-500 hover:text-stone-700'}" do %><%= icon(:document_text, css_class: "w-4 h-4") %>Prescriptions<% end %>
-                <%= link_to new_scan_session_path, class: "text-sm font-medium inline-flex items-center gap-1 #{request.path.start_with?('/scans') ? 'text-emerald-700' : 'text-stone-500 hover:text-stone-700'}" do %><%= icon(:camera, css_class: "w-4 h-4") %>Scan<% end %>
-                <%= link_to settings_path, class: "text-sm font-medium inline-flex items-center gap-1 #{request.path == '/settings' ? 'text-emerald-700' : 'text-stone-500 hover:text-stone-700'}" do %><%= icon(:cog, css_class: "w-4 h-4") %>Settings<% end %>
+                <%= link_to remedies_path, class: "text-sm font-medium inline-flex items-center gap-1 #{request.path.start_with?('/inventory') ? 'text-emerald-700' : 'text-stone-500 hover:text-stone-700'}" do %><%= icon(:archive_box, css_class: "w-4 h-4") %><%= t("nav.inventory") %><% end %>
+                <%= link_to prescriptions_path, class: "text-sm font-medium inline-flex items-center gap-1 #{request.path.start_with?('/prescriptions') ? 'text-emerald-700' : 'text-stone-500 hover:text-stone-700'}" do %><%= icon(:document_text, css_class: "w-4 h-4") %><%= t("nav.prescriptions") %><% end %>
+                <%= link_to new_scan_session_path, class: "text-sm font-medium inline-flex items-center gap-1 #{request.path.start_with?('/scans') ? 'text-emerald-700' : 'text-stone-500 hover:text-stone-700'}" do %><%= icon(:camera, css_class: "w-4 h-4") %><%= t("nav.scan") %><% end %>
+                <%= link_to settings_path, class: "text-sm font-medium inline-flex items-center gap-1 #{request.path == '/settings' ? 'text-emerald-700' : 'text-stone-500 hover:text-stone-700'}" do %><%= icon(:cog, css_class: "w-4 h-4") %><%= t("nav.settings") %><% end %>
               </div>
             </div>
             <div class="flex items-center gap-3">
               <span class="text-xs text-stone-400 hidden sm:inline"><%= current_user.email %></span>
-              <%= button_to destroy_user_session_path, method: :delete, class: "text-sm text-stone-500 hover:text-stone-700 inline-flex items-center gap-1" do %><%= icon(:sign_out, css_class: "w-4 h-4") %>Sign out<% end %>
+              <%= button_to destroy_user_session_path, method: :delete, class: "text-sm text-stone-500 hover:text-stone-700 inline-flex items-center gap-1" do %><%= icon(:sign_out, css_class: "w-4 h-4") %><%= t("nav.sign_out") %><% end %>
             </div>
-            <button class="md:hidden flex items-center" data-action="nav#toggle">
-              <svg class="w-6 h-6 text-stone-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
+            <button type="button" class="md:hidden flex items-center" data-action="nav#toggle" data-nav-target="toggle" aria-label="<%= t("nav.open_menu") %>" aria-expanded="false" aria-controls="mobile-menu">
+              <svg class="w-6 h-6 text-stone-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
             </button>
           </div>
-          <div class="md:hidden pb-3 hidden" data-nav-target="menu">
+          <div id="mobile-menu" class="md:hidden pb-3 hidden" data-nav-target="menu">
             <div class="flex flex-col gap-2">
-              <%= link_to remedies_path, class: "text-sm font-medium py-1 inline-flex items-center gap-1.5 #{request.path.start_with?('/inventory') ? 'text-emerald-700' : 'text-stone-500'}" do %><%= icon(:archive_box, css_class: "w-4 h-4") %>Inventory<% end %>
-              <%= link_to prescriptions_path, class: "text-sm font-medium py-1 inline-flex items-center gap-1.5 #{request.path.start_with?('/prescriptions') ? 'text-emerald-700' : 'text-stone-500'}" do %><%= icon(:document_text, css_class: "w-4 h-4") %>Prescriptions<% end %>
-              <%= link_to new_scan_session_path, class: "text-sm font-medium py-1 inline-flex items-center gap-1.5 #{request.path.start_with?('/scans') ? 'text-emerald-700' : 'text-stone-500'}" do %><%= icon(:camera, css_class: "w-4 h-4") %>Scan<% end %>
-              <%= link_to settings_path, class: "text-sm font-medium py-1 inline-flex items-center gap-1.5 #{request.path == '/settings' ? 'text-emerald-700' : 'text-stone-500'}" do %><%= icon(:cog, css_class: "w-4 h-4") %>Settings<% end %>
+              <%= link_to remedies_path, class: "text-sm font-medium py-1 inline-flex items-center gap-1.5 #{request.path.start_with?('/inventory') ? 'text-emerald-700' : 'text-stone-500'}" do %><%= icon(:archive_box, css_class: "w-4 h-4") %><%= t("nav.inventory") %><% end %>
+              <%= link_to prescriptions_path, class: "text-sm font-medium py-1 inline-flex items-center gap-1.5 #{request.path.start_with?('/prescriptions') ? 'text-emerald-700' : 'text-stone-500'}" do %><%= icon(:document_text, css_class: "w-4 h-4") %><%= t("nav.prescriptions") %><% end %>
+              <%= link_to new_scan_session_path, class: "text-sm font-medium py-1 inline-flex items-center gap-1.5 #{request.path.start_with?('/scans') ? 'text-emerald-700' : 'text-stone-500'}" do %><%= icon(:camera, css_class: "w-4 h-4") %><%= t("nav.scan") %><% end %>
+              <%= link_to settings_path, class: "text-sm font-medium py-1 inline-flex items-center gap-1.5 #{request.path == '/settings' ? 'text-emerald-700' : 'text-stone-500'}" do %><%= icon(:cog, css_class: "w-4 h-4") %><%= t("nav.settings") %><% end %>
             </div>
           </div>
         </div>

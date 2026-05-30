@@ -43,6 +43,31 @@ class Vision::BaseAdapterTest < ActiveSupport::TestCase
     assert_equal "CH", out[0][:scale]
   end
 
+  test "parse_response salvages a truncated array, recovering the complete objects" do
+    # Two complete tubes, then a third object cut off mid-write (no closing brace/bracket).
+    raw = '[{"remedy_name":"Belladonna","potency":"30","scale":"CH","brand":"Boiron","confidence":0.9},' \
+          '{"remedy_name":"Nux Vomica","potency":"200","scale":"K","brand":"Boiron","confidence":0.8},' \
+          '{"remedy_name":"Arnica","potency":"9","sca'
+    out = @adapter.send(:parse_response, raw)
+    assert_equal 2, out.length, "should recover the two complete tubes from the truncated array"
+    assert_equal %w[Belladonna], [ out[0][:remedy_name] ].map { |n| n }.first(1)
+    assert_equal "200", out[1][:potency]
+  end
+
+  test "parse_response coerces a single tube object into a one-element array" do
+    raw = '{"remedy_name":"Belladonna","potency":"30","scale":"CH","brand":"Boiron","confidence":0.9}'
+    out = @adapter.send(:parse_response, raw)
+    assert_equal 1, out.length
+    assert_equal "CH", out[0][:scale]
+  end
+
+  test "parse_response unwraps a {tubes:[...]} wrapper object" do
+    raw = '{"tubes":[{"remedy_name":"Belladonna","potency":"30","scale":"CH","brand":"Boiron","confidence":0.9}]}'
+    out = @adapter.send(:parse_response, raw)
+    assert_equal 1, out.length
+    assert_equal "Belladonna", out[0][:remedy_name]
+  end
+
   test "parse_response logs warnings on rejection" do
     io = StringIO.new
     original = Rails.logger

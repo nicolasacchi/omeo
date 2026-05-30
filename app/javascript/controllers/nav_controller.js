@@ -1,9 +1,12 @@
 import { Controller } from "@hotwired/stimulus"
 
 export default class extends Controller {
-  static targets = ["menu"]
+  static targets = ["menu", "toggle"]
 
   toggle() {
-    this.menuTarget.classList.toggle("hidden")
+    const hidden = this.menuTarget.classList.toggle("hidden")
+    if (this.hasToggleTarget) {
+      this.toggleTarget.setAttribute("aria-expanded", (!hidden).toString())
+    }
   }
 }

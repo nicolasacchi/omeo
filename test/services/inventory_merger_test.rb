@@ -21,7 +21,7 @@ class InventoryMergerTest < ActiveSupport::TestCase
     remedy_before = remedies(:belladonna)
     original_total = remedy_before.total_granules
 
-    @merger.merge_scan_items([item])
+    @merger.merge_scan_items([ item ])
     remedy_before.reload
 
     assert_equal original_total + 80, remedy_before.total_granules
@@ -39,7 +39,7 @@ class InventoryMergerTest < ActiveSupport::TestCase
     )
 
     assert_difference "Remedy.count", 1 do
-      @merger.merge_scan_items([item])
+      @merger.merge_scan_items([ item ])
     end
 
     new_remedy = @family.remedies.find_by(name: "Sulphur", potency: "200", scale: "CH")
@@ -59,7 +59,7 @@ class InventoryMergerTest < ActiveSupport::TestCase
       estimated_granules: 80
     )
 
-    @merger.merge_scan_items([item])
+    @merger.merge_scan_items([ item ])
     remedies(:belladonna).reload
 
     assert_includes remedies(:belladonna).brands, "UNDA"

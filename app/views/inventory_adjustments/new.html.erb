@@ -3,34 +3,34 @@
     <%= link_to remedy_path(@remedy), class: "text-sm text-stone-500 hover:text-stone-700 inline-flex items-center gap-1" do %><%= icon(:arrow_left, css_class: "w-4 h-4") %><%= @remedy.display_name %><% end %>
   </div>
 
-  <h1 class="text-xl font-bold text-stone-800 mb-6">Adjust Stock</h1>
+  <h1 class="text-xl font-bold text-stone-800 mb-6"><%= t(".title") %></h1>
 
   <%= form_with model: @adjustment, url: remedy_adjustments_path(@remedy), class: "space-y-4" do |f| %>
     <div class="bg-stone-50 rounded-lg p-3">
-      <p class="text-sm text-stone-600">Current stock: <strong><%= @remedy.remaining_granules %></strong> / <%= @remedy.total_granules %> granules</p>
+      <p class="text-sm text-stone-600"><%= t(".current_stock") %> <strong><%= @remedy.remaining_granules %></strong> / <%= @remedy.total_granules %> <%= t(".granules") %></p>
     </div>
 
     <div>
-      <label class="block text-sm font-medium text-stone-700 mb-1">New stock level</label>
+      <label class="block text-sm font-medium text-stone-700 mb-1"><%= t(".new_level") %></label>
       <%= f.number_field :new_granules, min: 0, max: @remedy.total_granules, class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" %>
     </div>
 
     <div>
-      <label class="block text-sm font-medium text-stone-700 mb-1">Reason</label>
+      <label class="block text-sm font-medium text-stone-700 mb-1"><%= t(".reason") %></label>
       <%= f.select :adjustment_type,
-        InventoryAdjustment.adjustment_types.keys.map { |k| [k.humanize, k] },
+        InventoryAdjustment.adjustment_types.keys.map { |k| [ k.humanize, k ] },
         {},
         class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" %>
     </div>
 
     <div>
-      <label class="block text-sm font-medium text-stone-700 mb-1">Notes (optional)</label>
-      <%= f.text_field :reason, placeholder: "What happened?", class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" %>
+      <label class="block text-sm font-medium text-stone-700 mb-1"><%= t(".notes") %></label>
+      <%= f.text_field :reason, placeholder: t(".notes_placeholder"), class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" %>
     </div>
 
     <div class="flex gap-3">
-      <button type="submit" class="px-4 py-2 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 text-sm font-medium cursor-pointer inline-flex items-center gap-1.5"><%= icon(:check) %>Save Adjustment</button>
-      <%= link_to remedy_path(@remedy), class: "px-4 py-2 border border-stone-300 rounded-lg hover:bg-stone-50 text-sm inline-flex items-center gap-1" do %><%= icon(:x_mark) %>Cancel<% end %>
+      <button type="submit" class="px-4 py-2 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 text-sm font-medium cursor-pointer inline-flex items-center gap-1.5"><%= icon(:check) %><%= t(".save") %></button>
+      <%= link_to remedy_path(@remedy), class: "px-4 py-2 border border-stone-300 rounded-lg hover:bg-stone-50 text-sm inline-flex items-center gap-1" do %><%= icon(:x_mark) %><%= t(".cancel") %><% end %>
     </div>
   <% end %>
 </div>

@@ -8,6 +8,6 @@ class ScanItem < ApplicationRecord
   end
 
   def auto_fill_granules!
-    self.estimated_granules ||= BrandDefault.estimate_granules(brand)
+    self.estimated_granules ||= BrandDefault.estimate_granules(brand, tube_type.presence || "granules")
   end
 end

@@ -1,24 +1,24 @@
 <div class="max-w-md mx-auto mt-12">
-  <h1 class="text-2xl font-bold text-stone-800 mb-6">Welcome to Remedium</h1>
+  <h1 class="text-2xl font-bold text-stone-800 mb-6"><%= t(".title") %></h1>
 
   <% if @pending_invite_token.present? %>
     <div class="bg-amber-50 border border-amber-200 rounded-xl p-5 mb-6">
       <p class="text-sm text-amber-800 mb-3">
-        You have a pending invitation. Open the invitation link to join that family.
+        <%= t(".pending_invite") %>
       </p>
-      <%= link_to "Open invitation", accept_family_invite_path(@pending_invite_token), class: "px-4 py-2 bg-amber-700 text-white rounded-lg hover:bg-amber-800 text-sm font-medium inline-flex items-center gap-1.5" %>
+      <%= link_to t(".open_invitation"), accept_family_invite_path(@pending_invite_token), class: "px-4 py-2 bg-amber-700 text-white rounded-lg hover:bg-amber-800 text-sm font-medium inline-flex items-center gap-1.5" %>
     </div>
 
-    <div class="text-center text-sm text-stone-400 mb-6">or create your own family</div>
+    <div class="text-center text-sm text-stone-400 mb-6"><%= t(".or_create") %></div>
   <% else %>
-    <p class="text-stone-600 mb-6">Create a new family to get started.</p>
+    <p class="text-stone-600 mb-6"><%= t(".create_intro") %></p>
   <% end %>
 
   <%= form_with url: setup_path, method: :post, class: "space-y-4" do |f| %>
     <div>
-      <label class="block text-sm font-medium text-stone-700 mb-1">Family Name</label>
-      <input type="text" name="family_name" placeholder="e.g. Rossi Family" class="w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" required>
+      <label class="block text-sm font-medium text-stone-700 mb-1"><%= t(".name_label") %></label>
+      <input type="text" name="family_name" placeholder="<%= t(".name_placeholder") %>" class="w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" required>
     </div>
-    <button type="submit" class="w-full py-2.5 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 font-medium">Create Family</button>
+    <button type="submit" class="w-full py-2.5 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 font-medium"><%= t(".submit") %></button>
   <% end %>
 </div>

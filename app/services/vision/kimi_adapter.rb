@@ -46,5 +46,12 @@ module Vision
     def model_name
       ENV.fetch("KIMI_MODEL", "kimi-k2.6")
     end
+
+    # Instant mode is mandatory for Kimi (thinking mode burns the token budget
+    # on reasoning_content and returns no JSON → every scan silently empty).
+    # Default to disabled; only an explicit VISION_THINKING=enabled opts in.
+    def thinking_disabled?
+      ENV["VISION_THINKING"] != "enabled"
+    end
   end
 end

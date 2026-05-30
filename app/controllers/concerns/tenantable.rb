@@ -17,6 +17,6 @@ module Tenantable
   end
 
   def require_family!
-    redirect_to setup_path, alert: "Please create or join a family first." unless current_family
+    redirect_to setup_path, alert: t("flash.tenant.no_family") unless current_family
   end
 end

@@ -25,6 +25,28 @@ class PrescriptionConcurrencyTest < ActiveSupport::TestCase
     refute over.persisted?, "prescription must not persist when stock is insufficient"
   end
 
+  test "save_and_deduct! checks stock AFTER acquiring the row lock, so a drain at lock time is respected" do
+    @remedy.update!(remaining_granules: 10, total_granules: 80)
+    rx = @family.prescriptions.build(remedy: @remedy, user: @user, granules_per_dose: 10, doses_per_day: 1, days: 1)
+
+    # Drain the stock at the moment the row is locked. lock! reloads the record,
+    # so the stock check that follows must see the drained value and refuse —
+    # proving the check reads post-lock state, not a stale pre-lock snapshot.
+    # (The drain and the refusal both live in save_and_deduct!'s transaction,
+    # which rolls back on raise; the invariant under test is the refusal, and
+    # that stock is never driven negative or the Rx persisted.)
+    def @remedy.lock!(*)
+      self.class.where(id: id).update_all(remaining_granules: 0)
+      super
+    end
+
+    assert_raises(Prescription::InsufficientStock) { rx.save_and_deduct! }
+
+    @remedy.reload
+    assert_operator @remedy.remaining_granules, :>=, 0, "stock must never go negative"
+    refute rx.persisted?, "prescription must not persist when the locked stock check fails"
+  end
+
   test "cancel_and_restore credits unused granules and writes audit" do
     @remedy.update!(remaining_granules: 80, total_granules: 80)
 

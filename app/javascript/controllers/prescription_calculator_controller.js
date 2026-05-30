@@ -17,4 +17,32 @@ export default class extends Controller {
       this.reminderTimesTarget.classList.add("hidden")
     }
   }
+
+  addTime() {
+    const row = document.createElement("div")
+    row.className = "flex items-center gap-2"
+    row.setAttribute("data-reminder-row", "")
+
+    const input = document.createElement("input")
+    input.type = "time"
+    input.name = "prescription[reminder_times][]"
+    input.value = "08:00"
+    input.className = "rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 text-sm"
+
+    const button = document.createElement("button")
+    button.type = "button"
+    button.setAttribute("data-action", "prescription-calculator#removeTime")
+    button.setAttribute("aria-label", "Remove this reminder time")
+    button.className = "text-stone-400 hover:text-red-600 text-lg leading-none px-1"
+    button.textContent = "×"
+
+    row.appendChild(input)
+    row.appendChild(button)
+    this.timeInputsTarget.appendChild(row)
+  }
+
+  removeTime(event) {
+    const row = event.target.closest("[data-reminder-row]")
+    if (row) row.remove()
+  }
 }

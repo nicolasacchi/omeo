@@ -12,7 +12,7 @@ class RemediesController < ApplicationController
 
     case params[:sort]
     when "fill"
-      @remedies = @remedies.sort_by(&:fill_percentage)
+      @remedies = @remedies.by_fill
     when "recent"
       @remedies = @remedies.order(updated_at: :desc)
     end
@@ -28,7 +28,7 @@ class RemediesController < ApplicationController
 
   def update
     if @remedy.update(remedy_params)
-      redirect_to inventory_path(@remedy), notice: "Remedy updated."
+      redirect_to inventory_path(@remedy), notice: t("flash.remedies.updated")
     else
       render :edit, status: :unprocessable_entity
     end

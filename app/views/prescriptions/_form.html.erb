@@ -1,35 +1,35 @@
 <%= form_with model: prescription, url: url, method: method, class: "space-y-4", data: { controller: "prescription-calculator" } do |f| %>
   <div>
-    <label class="block text-sm font-medium text-stone-700 mb-1">Remedy</label>
+    <label class="block text-sm font-medium text-stone-700 mb-1"><%= t(".remedy") %></label>
     <%= f.select :remedy_id,
       options_from_collection_for_select(remedies, :id, :display_name, params[:remedy_id]&.to_i || prescription.remedy_id),
-      { prompt: "Select remedy..." },
+      { prompt: t(".remedy_prompt") },
       class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" %>
   </div>
 
   <div>
-    <label class="block text-sm font-medium text-stone-700 mb-1">For (optional)</label>
+    <label class="block text-sm font-medium text-stone-700 mb-1"><%= t(".member") %></label>
     <%= f.select :family_member_id,
       options_from_collection_for_select(family_members, :id, :name, prescription.family_member_id),
-      { prompt: "Anyone / skip" },
+      { prompt: t(".member_prompt") },
       class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" %>
   </div>
 
   <div class="grid grid-cols-3 gap-3">
     <div>
-      <label class="block text-sm font-medium text-stone-700 mb-1">Granules/dose</label>
+      <label class="block text-sm font-medium text-stone-700 mb-1"><%= t(".granules_per_dose") %></label>
       <%= f.number_field :granules_per_dose, min: 1, value: prescription.granules_per_dose,
           data: { prescription_calculator_target: "granules", action: "input->prescription-calculator#calculate" },
           class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" %>
     </div>
     <div>
-      <label class="block text-sm font-medium text-stone-700 mb-1">Doses/day</label>
+      <label class="block text-sm font-medium text-stone-700 mb-1"><%= t(".doses_per_day") %></label>
       <%= f.number_field :doses_per_day, min: 1, value: prescription.doses_per_day,
           data: { prescription_calculator_target: "doses", action: "input->prescription-calculator#calculate" },
           class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" %>
     </div>
     <div>
-      <label class="block text-sm font-medium text-stone-700 mb-1">Days</label>
+      <label class="block text-sm font-medium text-stone-700 mb-1"><%= t(".days") %></label>
       <%= f.number_field :days, min: 1, value: prescription.days,
           data: { prescription_calculator_target: "days", action: "input->prescription-calculator#calculate" },
           class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" %>
@@ -38,25 +38,29 @@
 
   <div class="bg-stone-50 rounded-lg p-3">
     <p class="text-sm text-stone-600">
-      Total: <strong data-prescription-calculator-target="total"><%= prescription.granules_per_dose * prescription.doses_per_day * prescription.days %></strong> granules
+      <%= t(".total") %>: <strong data-prescription-calculator-target="total"><%= prescription.granules_per_dose * prescription.doses_per_day * prescription.days %></strong> <%= t(".total_unit") %>
     </p>
   </div>
 
   <div>
     <label class="flex items-center gap-2">
       <%= f.check_box :reminders_enabled, checked: prescription.reminders_enabled?, data: { action: "change->prescription-calculator#toggleReminders", prescription_calculator_target: "remindersToggle" }, class: "rounded border-stone-300 text-emerald-600 focus:ring-emerald-500" %>
-      <span class="text-sm text-stone-700">Enable dose reminders (Telegram)</span>
+      <span class="text-sm text-stone-700"><%= t(".reminders_label") %></span>
     </label>
   </div>
 
-  <% times = prescription.reminder_times.presence || ["08:00", "14:00", "20:00"] %>
+  <% times = prescription.reminder_times.presence || [ "08:00", "14:00", "20:00" ] %>
   <div data-prescription-calculator-target="reminderTimes" class="<%= 'hidden' unless prescription.reminders_enabled? %> space-y-2">
-    <label class="block text-sm font-medium text-stone-700">Reminder times</label>
-    <div data-prescription-calculator-target="timeInputs">
-      <% times.each do |t| %>
-        <input type="time" name="prescription[reminder_times][]" value="<%= t %>" class="rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 text-sm">
+    <label class="block text-sm font-medium text-stone-700"><%= t(".reminder_times") %></label>
+    <div data-prescription-calculator-target="timeInputs" class="space-y-2">
+      <% times.each do |time| %>
+        <div class="flex items-center gap-2" data-reminder-row>
+          <input type="time" name="prescription[reminder_times][]" value="<%= time %>" class="rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 text-sm">
+          <button type="button" data-action="prescription-calculator#removeTime" aria-label="<%= t(".remove_time") %>" class="text-stone-400 hover:text-red-600 text-lg leading-none px-1">&times;</button>
+        </div>
       <% end %>
     </div>
+    <button type="button" data-action="prescription-calculator#addTime" class="text-emerald-700 hover:text-emerald-800 text-sm font-medium"><%= t(".add_time") %></button>
   </div>
 
   <button type="submit" class="w-full py-2.5 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 font-medium cursor-pointer inline-flex items-center justify-center gap-1.5">

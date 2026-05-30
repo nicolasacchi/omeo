@@ -9,6 +9,9 @@ production:
     command: "SolidQueue::Job.clear_finished_in_batches(sleep_between_batches: 0.3)"
     schedule: every hour at minute 12
 
+# NOTE: in development these entries do NOT actually fire — dev uses the :async
+# Active Job adapter with no Solid Queue supervisor/dispatcher running. They are
+# kept for parity with production; run jobs manually in the console if needed.
 development:
   check_reminders:
     class: CheckRemindersJob

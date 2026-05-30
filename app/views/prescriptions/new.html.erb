@@ -1,5 +1,5 @@
 <div class="max-w-md mx-auto">
-  <h1 class="text-xl font-bold text-stone-800 mb-6">New Prescription</h1>
+  <h1 class="text-xl font-bold text-stone-800 mb-6"><%= t(".title") %></h1>
   <%= render "form", prescription: @prescription, remedies: @remedies, family_members: @family_members,
-      url: prescriptions_path, method: :post, submit_label: "Create Prescription" %>
+      url: prescriptions_path, method: :post, submit_label: t(".submit") %>
 </div>

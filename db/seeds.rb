@@ -16,7 +16,10 @@
   { brand: "Similia", tube_type: "granules", estimated_granules: 80 },
   { brand: "Reckeweg", tube_type: "granules", estimated_granules: 80 },
   { brand: "Schwabe", tube_type: "granules", estimated_granules: 80 },
-  { brand: "Default", tube_type: "granules", estimated_granules: 80 }
+  { brand: "Default", tube_type: "granules", estimated_granules: 80 },
+  # Globuli fallback so brands without a brand-specific globuli row still
+  # estimate ~200 (globuli tubes) rather than dropping to the 80g granules default.
+  { brand: "Default", tube_type: "globuli", estimated_granules: 200 }
 ].each do |attrs|
   BrandDefault.find_or_create_by!(brand: attrs[:brand], tube_type: attrs[:tube_type]) do |bd|
     bd.estimated_granules = attrs[:estimated_granules]

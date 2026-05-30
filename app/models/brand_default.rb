@@ -5,6 +5,7 @@ class BrandDefault < ApplicationRecord
 
   def self.lookup(brand, tube_type = "granules")
     find_by(brand: brand, tube_type: tube_type) ||
+      find_by(brand: "Default", tube_type: tube_type) ||
       find_by(brand: "Default", tube_type: "granules")
   end
 

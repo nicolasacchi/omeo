@@ -14,6 +14,21 @@ class ScanSession < ApplicationRecord
 
   scope :for_family, ->(family) { where(family: family) }
 
+  # Idempotent confirm: merge the reviewed items into the family inventory and
+  # flip status, atomically. Re-entry (double-click, retried request, stale
+  # callback) finds a non-pending_review status and no-ops, so inventory is
+  # never double-counted. Single source of truth for all three callers (web
+  # controller, AI router, conversation handler).
+  def confirm_and_merge!
+    return false unless pending_review?
+
+    transaction do
+      InventoryMerger.new(family).merge_scan_items(scan_items)
+      confirmed!
+    end
+    true
+  end
+
   private
 
   def acceptable_image

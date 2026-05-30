@@ -1,6 +1,6 @@
 <div class="max-w-2xl">
   <div class="flex items-center gap-2 mb-6">
-    <%= link_to prescriptions_path, class: "text-sm text-stone-500 hover:text-stone-700 inline-flex items-center gap-1" do %><%= icon(:arrow_left, css_class: "w-4 h-4") %>Prescriptions<% end %>
+    <%= link_to prescriptions_path, class: "text-sm text-stone-500 hover:text-stone-700 inline-flex items-center gap-1" do %><%= icon(:arrow_left, css_class: "w-4 h-4") %><%= t(".back") %><% end %>
   </div>
 
   <div class="bg-white rounded-xl border border-stone-200 p-6">
@@ -8,7 +8,7 @@
       <div>
         <h1 class="text-xl font-bold text-stone-800"><%= @prescription.remedy.display_name %></h1>
         <% if @prescription.family_member %>
-          <p class="text-stone-500">For <%= @prescription.family_member.name %></p>
+          <p class="text-stone-500"><%= t(".for", name: @prescription.family_member.name) %></p>
         <% end %>
       </div>
       <% status_class = case @prescription.status
@@ -21,30 +21,30 @@
 
     <dl class="grid grid-cols-2 gap-4 text-sm mb-4">
       <div>
-        <dt class="text-stone-500">Protocol</dt>
+        <dt class="text-stone-500"><%= t(".protocol") %></dt>
         <dd class="font-medium"><%= @prescription.protocol_summary %></dd>
       </div>
       <div>
-        <dt class="text-stone-500">Started</dt>
+        <dt class="text-stone-500"><%= t(".started") %></dt>
         <dd class="font-medium"><%= @prescription.started_at&.strftime("%b %d, %Y") %></dd>
       </div>
       <div>
-        <dt class="text-stone-500">Created by</dt>
+        <dt class="text-stone-500"><%= t(".created_by") %></dt>
         <dd class="font-medium"><%= @prescription.user.email %></dd>
       </div>
       <div>
-        <dt class="text-stone-500">Reminders</dt>
-        <dd class="font-medium"><%= @prescription.reminders_enabled? ? "On (#{@prescription.reminder_times&.join(', ')})" : "Off" %></dd>
+        <dt class="text-stone-500"><%= t(".reminders") %></dt>
+        <dd class="font-medium"><%= @prescription.reminders_enabled? ? t(".reminders_on", times: @prescription.reminder_times&.join(", ")) : t(".reminders_off") %></dd>
       </div>
     </dl>
 
     <div class="flex items-center gap-3 mt-2">
       <% if @prescription.active? %>
-        <%= link_to edit_prescription_path(@prescription), class: "px-3 py-1.5 text-sm border border-stone-300 rounded-lg hover:bg-stone-50 inline-flex items-center gap-1" do %><%= icon(:pencil) %>Edit<% end %>
+        <%= link_to edit_prescription_path(@prescription), class: "px-3 py-1.5 text-sm border border-stone-300 rounded-lg hover:bg-stone-50 inline-flex items-center gap-1" do %><%= icon(:pencil) %><%= t(".edit") %><% end %>
       <% end %>
-      <%= link_to duplicate_prescription_path(@prescription), class: "px-3 py-1.5 text-sm border border-stone-300 rounded-lg hover:bg-stone-50 inline-flex items-center gap-1" do %><%= icon(:duplicate) %>Represcribe<% end %>
+      <%= link_to duplicate_prescription_path(@prescription), class: "px-3 py-1.5 text-sm border border-stone-300 rounded-lg hover:bg-stone-50 inline-flex items-center gap-1" do %><%= icon(:duplicate) %><%= t(".represcribe") %><% end %>
       <% if @prescription.active? %>
-        <%= button_to cancel_prescription_path(@prescription), method: :patch, class: "text-sm text-red-600 hover:text-red-700 font-medium inline-flex items-center gap-1 ml-auto", data: { turbo_confirm: "Cancel this prescription?" } do %><%= icon(:x_mark) %>Cancel<% end %>
+        <%= button_to cancel_prescription_path(@prescription), method: :patch, class: "text-sm text-red-600 hover:text-red-700 font-medium inline-flex items-center gap-1 ml-auto", data: { turbo_confirm: t(".cancel_confirm") } do %><%= icon(:x_mark) %><%= t(".cancel") %><% end %>
       <% end %>
     </div>
   </div>

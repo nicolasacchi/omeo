@@ -11,10 +11,15 @@ Rails.application.configure do
     policy.object_src  :none
     policy.frame_ancestors :none
     policy.script_src  :self
-    policy.style_src   :self, :unsafe_inline
+    # No 'unsafe_inline': Tailwind is an external stylesheet (covered by :self),
+    # the app uses no inline style="" attributes, and Turbo Drive's injected
+    # progress-bar <style> picks up the per-request nonce below (Turbo reads the
+    # csp-nonce <meta> emitted by csp_meta_tag). CSSOM writes like
+    # element.style.display are not CSP-governed, so JS toggling still works.
+    policy.style_src   :self
     policy.connect_src :self
   end
 
   config.content_security_policy_nonce_generator = ->(request) { SecureRandom.base64(16) }
-  config.content_security_policy_nonce_directives = %w(script-src)
+  config.content_security_policy_nonce_directives = %w[script-src style-src]
 end

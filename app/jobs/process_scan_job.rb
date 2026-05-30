@@ -45,6 +45,7 @@ class ProcessScanJob < ApplicationJob
           potency: result[:potency],
           scale: result[:scale],
           brand: result[:brand],
+          tube_type: result[:tube_type],
           confidence: result[:confidence]
         )
         item.auto_fill_granules!
@@ -160,9 +161,25 @@ class ProcessScanJob < ApplicationJob
     conversation = find_scan_conversation(scan_session)
     return unless conversation
 
-    Current.set(family: scan_session.family) do
-      handler = Telegram::ConversationHandler.new(scan_session.user, conversation.chat_id, conversation)
-      handler.send(:send_scan_results, scan_session)
+    send_scan_results(scan_session, conversation)
+  end
+
+  # Sends the scan results to the Telegram chat and moves the conversation into
+  # the "review" step (where AiRouter handles corrections / confirmation).
+  # Dynamic OCR values are HTML-escaped for Telegram's HTML parse mode.
+  def send_scan_results(scan_session, conversation)
+    items = scan_session.scan_items.order(:id)
+    lines = items.each_with_index.map do |item, i|
+      confidence = item.low_confidence? ? " ⚠️" : " ✅"
+      name = TelegramNotifier.escape_html(item.remedy_name)
+      brand = item.brand.present? ? " (#{TelegramNotifier.escape_html(item.brand)})" : ""
+      "#{i + 1}. #{name} #{item.potency}#{item.scale}#{brand} — #{item.estimated_granules}g#{confidence}"
     end
+
+    conversation.update_state!("step" => "review")
+    TelegramNotifier.send_message(
+      chat_id: conversation.chat_id,
+      text: "📋 Found #{items.count} remedies:\n\n#{lines.join("\n")}\n\nReply with corrections (e.g. \"3 Nux Vomica 200 K\") or \"OK\" to confirm."
+    )
   end
 end

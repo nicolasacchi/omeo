@@ -9,7 +9,7 @@ class InventoryMerger
       name = RemedyNormalizer.normalize(item.remedy_name)
       next if name.blank?
 
-      granules = item.estimated_granules || BrandDefault.estimate_granules(item.brand)
+      granules = item.estimated_granules || BrandDefault.estimate_granules(item.brand, item.tube_type.presence || "granules")
       next if granules.nil? || granules <= 0
 
       remedy = upsert_remedy(name: name, potency: item.potency || "30", scale: item.scale || "CH", granules: granules)

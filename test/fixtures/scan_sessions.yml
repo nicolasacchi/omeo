@@ -3,3 +3,9 @@ pending_scan:
   user: marco
   source: 0
   status: 1
+
+bianchi_scan:
+  family: bianchi
+  user: luigi
+  source: 0
+  status: 1

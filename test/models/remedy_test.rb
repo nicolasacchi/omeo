@@ -30,13 +30,13 @@ class RemedyTest < ActiveSupport::TestCase
 
   test "brands_list splits comma-separated brands" do
     remedy = Remedy.new(brands: "Boiron, Cemon Dynamis")
-    assert_equal ["Boiron", "Cemon Dynamis"], remedy.brands_list
+    assert_equal [ "Boiron", "Cemon Dynamis" ], remedy.brands_list
   end
 
   test "add_brand does not duplicate" do
     remedy = remedies(:belladonna)
     remedy.add_brand("Boiron")
-    assert_equal ["Boiron"], remedy.brands_list
+    assert_equal [ "Boiron" ], remedy.brands_list
   end
 
   test "add_brand appends new brand" do
@@ -55,5 +55,12 @@ class RemedyTest < ActiveSupport::TestCase
         scale: "CH"
       )
     end
+  end
+
+  test "by_fill orders ascending by fill ratio in SQL" do
+    ordered = families(:rossi).remedies.by_fill.to_a
+    # nux_vomica 12/80 = 15% is the lowest-filled rossi remedy.
+    assert_equal "Nux Vomica", ordered.first.name
+    assert_operator ordered.first.fill_percentage, :<=, ordered.last.fill_percentage
   end
 end

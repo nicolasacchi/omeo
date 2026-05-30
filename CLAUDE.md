@@ -58,9 +58,10 @@ bin/rails console          # Rails console
 ### Telegram Bot (AI-Powered)
 - **AI Router** (`app/services/telegram/ai_router.rb`) -- natural language processing via GLM-4.6 LLM
 - Users talk in plain language, LLM returns JSON action, router dispatches to handler (including `adjust_inventory`, `confirm_adjustment`)
-- Conversation memory: last 10 messages stored for context continuity
-- Slash commands (`/inventory`, `/help`, etc.) still work as shortcuts
-- Photo uploads go directly to scan flow (no LLM needed)
+- Conversation memory: last 10 messages stored for context continuity (the AI-chat conversation is `flow: "ai_chat"`, kept separate from the `scan_correction` conversation)
+- Only `/start`, `/link`, and `/help` are handled directly by the webhook; every other message (including `/inventory`, `/stock`, etc.) is sent to the AI router and interpreted by the LLM — they are not hardcoded shortcuts
+- Photo uploads go directly to scan flow (no LLM needed); the photo and `/link` paths are rate-limited independently of the AI router's 10/min limiter
+- Outgoing AI-router replies are HTML-escaped (`TelegramNotifier.escape_html`) since they interpolate OCR'd names/brands into HTML parse-mode messages
 - Webhook at `POST /telegram/webhook` with secret token verification
 - `app/controllers/telegram_webhook_controller.rb` -- entry point
 - `app/services/telegram_notifier.rb` -- Telegram API wrapper (HTML parse mode)
@@ -87,8 +88,7 @@ bin/rails console          # Rails console
 
 ```
 app/controllers/concerns/tenantable.rb         # Multi-tenant scoping
-app/services/telegram/ai_router.rb             # AI-powered bot intent routing
-app/services/telegram/conversation_handler.rb  # Legacy multi-step bot flows
+app/services/telegram/ai_router.rb             # AI-powered bot intent routing (sole bot dispatcher)
 app/services/vision/                           # Vision API adapters
 app/services/inventory_merger.rb               # Scan -> inventory merge logic
 app/services/remedy_normalizer.rb              # Name normalization (120+ mappings)

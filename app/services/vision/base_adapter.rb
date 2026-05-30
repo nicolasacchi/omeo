@@ -56,6 +56,7 @@ module Vision
         salvage_truncated_json(cleaned)
       end
 
+      items = coerce_to_array(items)
       return [] unless items.is_a?(Array)
 
       items.filter_map do |item|
@@ -93,11 +94,14 @@ module Vision
     end
 
     def salvage_truncated_json(text)
-      # Find the last complete JSON object in a truncated array
-      # Look for "}," or "}" patterns to find where complete items end
+      # Find the last complete JSON object in a truncated array. rindex("},")
+      # points at the closing brace of the last *complete* object, so the slice
+      # text[0..last_complete] already ends in that "}" — we only need to append
+      # the array terminator. (Appending "}]" here would double the brace and
+      # fail to parse, silently discarding every recovered tube.)
       last_complete = text.rindex("},")
       if last_complete
-        truncated = text[0..last_complete] + "}]"
+        truncated = text[0..last_complete] + "]"
         Rails.logger.warn("Salvaging truncated JSON: cut at position #{last_complete}, attempting parse")
         JSON.parse(truncated)
       else
@@ -106,6 +110,35 @@ module Vision
       end
     rescue JSON::ParserError => e
       Rails.logger.error("Salvage parse also failed: #{e.message}")
+      []
+    end
+
+    # Normalize the common non-array response shapes some models emit despite
+    # the "return ONLY a JSON array" instruction: a wrapper object
+    # ({"tubes":[...]}), or a single tube object. Logs when it coerces so
+    # contract drift stays observable.
+    def coerce_to_array(parsed)
+      return parsed if parsed.is_a?(Array)
+      return [] unless parsed.is_a?(Hash)
+
+      %w[tubes items results remedies data].each do |key|
+        if parsed[key].is_a?(Array)
+          Rails.logger.warn("Vision: unwrapped tube array from #{key.inspect} wrapper")
+          return parsed[key]
+        end
+      end
+
+      if parsed["remedy_name"].present?
+        Rails.logger.warn("Vision: coerced single tube object into a one-element array")
+        return [ parsed ]
+      end
+
+      sole_array = parsed.values.find { |v| v.is_a?(Array) }
+      if sole_array
+        Rails.logger.warn("Vision: unwrapped sole array value from response object")
+        return sole_array
+      end
+
       []
     end
 

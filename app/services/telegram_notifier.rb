@@ -17,6 +17,16 @@ class TelegramNotifier
     Rails.logger.debug("Telegram send_chat_action failed: #{e.message}")
   end
 
+  # Escape the only three characters Telegram's HTML parse mode treats as markup.
+  # Deliberately NOT CGI.escapeHTML, which also escapes ' -> &#39; — a numeric
+  # entity Telegram does not support and would render literally. Use this to wrap
+  # dynamic values (OCR remedy names, brands, member names) before interpolating
+  # them into an HTML-mode message, so a stray < > & cannot break tag balance and
+  # make Telegram reject the whole send.
+  def self.escape_html(text)
+    text.to_s.gsub("&", "&amp;").gsub("<", "&lt;").gsub(">", "&gt;")
+  end
+
   def self.bot_token
     ENV.fetch("TELEGRAM_BOT_TOKEN", "")
   end

@@ -13,16 +13,21 @@ class PrescriptionsController < ApplicationController
   end
 
   def create
-    @prescription = current_family.prescriptions.build(prescription_params)
+    @prescription = current_family.prescriptions.build(prescription_params.except(:remedy_id, :family_member_id))
     @prescription.user = current_user
+    @prescription.remedy = current_family.remedies.find(prescription_params[:remedy_id])
+    @prescription.family_member = resolve_family_member(prescription_params[:family_member_id])
 
     @prescription.save_and_deduct!
     @prescription.schedule_reminders!
     LowStockChecker.new(@prescription.remedy.reload).check!
-    redirect_to @prescription, notice: "Prescription created. #{@prescription.total_deducted} granules deducted."
+    redirect_to @prescription, notice: t("flash.prescriptions.created", granules: @prescription.total_deducted)
   rescue Prescription::InsufficientStock
     load_form_data
-    flash.now[:alert] = "Insufficient stock. #{@prescription.remedy.display_name} has #{@prescription.remedy.remaining_granules} granules, but #{@prescription.total_deducted} needed."
+    flash.now[:alert] = t("flash.prescriptions.insufficient_stock_create",
+      remedy: @prescription.remedy.display_name,
+      available: @prescription.remedy.remaining_granules,
+      needed: @prescription.total_deducted)
     render :new, status: :unprocessable_entity
   rescue ActiveRecord::RecordInvalid
     load_form_data
@@ -40,7 +45,9 @@ class PrescriptionsController < ApplicationController
     old_remedy = @prescription.remedy
     old_total = @prescription.total_deducted
 
-    @prescription.assign_attributes(prescription_params)
+    @prescription.assign_attributes(prescription_params.except(:remedy_id, :family_member_id))
+    @prescription.remedy = current_family.remedies.find(prescription_params[:remedy_id])
+    @prescription.family_member = resolve_family_member(prescription_params[:family_member_id])
 
     Prescription.transaction do
       @prescription.recalculate_and_reconcile_inventory!(old_remedy, old_total)
@@ -48,10 +55,10 @@ class PrescriptionsController < ApplicationController
       @prescription.schedule_reminders!
     end
     LowStockChecker.new(@prescription.remedy.reload).check!
-    redirect_to @prescription, notice: "Prescription updated."
+    redirect_to @prescription, notice: t("flash.prescriptions.updated")
   rescue Prescription::InsufficientStock
     load_form_data
-    flash.now[:alert] = "Insufficient stock on #{@prescription.remedy.display_name}."
+    flash.now[:alert] = t("flash.prescriptions.insufficient_stock_update", remedy: @prescription.remedy.display_name)
     render :edit, status: :unprocessable_entity
   rescue ActiveRecord::RecordInvalid
     load_form_data
@@ -74,9 +81,9 @@ class PrescriptionsController < ApplicationController
 
   def cancel
     if @prescription.cancel_and_restore!(acting_user: current_user)
-      redirect_to prescriptions_path, notice: "Prescription cancelled. Unused granules returned to inventory."
+      redirect_to prescriptions_path, notice: t("flash.prescriptions.cancelled")
     else
-      redirect_to prescriptions_path, alert: "Prescription could not be cancelled."
+      redirect_to prescriptions_path, alert: t("flash.prescriptions.cancel_failed")
     end
   end
 
@@ -84,6 +91,12 @@ class PrescriptionsController < ApplicationController
 
   def set_prescription
     @prescription = current_family.prescriptions.includes(:remedy, :family_member, :reminders).find(params[:id])
+  end
+
+  # Resolve a family_member id through the current family so a foreign id raises
+  # RecordNotFound (404) rather than silently attaching another family's member.
+  def resolve_family_member(id)
+    id.present? ? current_family.family_members.find(id) : nil
   end
 
   def load_form_data

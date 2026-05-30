@@ -17,3 +17,13 @@ item_low_conf:
   confidence: 0.5
   estimated_granules: 80
   corrected: false
+
+bianchi_item:
+  scan_session: bianchi_scan
+  remedy_name: Arnica Montana
+  potency: "9"
+  scale: CH
+  brand: Boiron
+  confidence: 0.9
+  estimated_granules: 80
+  corrected: false

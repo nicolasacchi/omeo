@@ -5,3 +5,7 @@ marco_member:
 sofia_member:
   family: rossi
   name: Sofia
+
+luigi_member:
+  family: bianchi
+  name: Luigi

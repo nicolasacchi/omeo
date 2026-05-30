@@ -1,26 +1,25 @@
 <div class="max-w-md mx-auto mt-12">
-  <h1 class="text-2xl font-bold text-stone-800 mb-6">Family Invitation</h1>
+  <h1 class="text-2xl font-bold text-stone-800 mb-6"><%= t(".title") %></h1>
 
   <% if @already_in_family %>
     <div class="bg-amber-50 border border-amber-200 rounded-xl p-5 mb-6">
       <p class="text-sm text-amber-800">
-        You are already part of a family. Sign out to accept this invitation with a different account.
+        <%= t(".already_in_family") %>
       </p>
     </div>
   <% elsif @email_mismatch %>
     <div class="bg-red-50 border border-red-200 rounded-xl p-5 mb-6">
       <p class="text-sm text-red-800">
-        This invitation is for a different email address. Sign out and sign in as <strong><%= @invite.email %></strong> to accept it.
+        <%= t(".email_mismatch_html", email: @invite.email) %>
       </p>
     </div>
   <% else %>
     <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-5 mb-6">
-      <h2 class="font-semibold text-emerald-800 mb-1">You've been invited!</h2>
+      <h2 class="font-semibold text-emerald-800 mb-1"><%= t(".invited_title") %></h2>
       <p class="text-sm text-emerald-700 mb-3">
-        <strong><%= @invite.invited_by.email %></strong> invited you to join
-        <strong><%= @invite.family.name %></strong>.
+        <%= t(".invited_body_html", inviter: @invite.invited_by.email, family: @invite.family.name) %>
       </p>
-      <%= button_to "Join #{@invite.family.name}",
+      <%= button_to t(".join", family: @invite.family.name),
             do_accept_family_invite_path(@invite.token),
             method: :post,
             class: "px-4 py-2 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 text-sm font-medium inline-flex items-center gap-1.5" %>

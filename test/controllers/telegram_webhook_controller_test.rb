@@ -7,6 +7,12 @@ class TelegramWebhookControllerTest < ActionDispatch::IntegrationTest
     @original_secret = ENV["TELEGRAM_WEBHOOK_SECRET"]
     ENV["TELEGRAM_WEBHOOK_SECRET"] = SECRET
 
+    # MemoryStore so the per-user/photo/link rate limiters can actually count
+    # (the test env default is null_store).
+    @original_cache = Rails.cache
+    Rails.cache = ActiveSupport::Cache::MemoryStore.new
+    Rails.cache.clear
+
     @sent = []
     TelegramNotifier.singleton_class.define_method(:_orig_send_message, TelegramNotifier.method(:send_message))
     TelegramNotifier.singleton_class.define_method(:send_message) do |**args|
@@ -14,11 +20,21 @@ class TelegramWebhookControllerTest < ActionDispatch::IntegrationTest
       Thread.current[:_webhook_sent] << args
     end
     Thread.current[:_webhook_sent] = @sent
+
+    # Stub the Bot API so callback handling (answer_callback_query) never makes a
+    # real HTTP call.
+    @fake_api = Object.new
+    def @fake_api.answer_callback_query(**_); end
+    TelegramNotifier.singleton_class.define_method(:_orig_api, TelegramNotifier.method(:api))
+    fake = @fake_api
+    TelegramNotifier.singleton_class.define_method(:api) { fake }
   end
 
   teardown do
     TelegramNotifier.singleton_class.define_method(:send_message, TelegramNotifier.method(:_orig_send_message))
+    TelegramNotifier.singleton_class.define_method(:api, TelegramNotifier.method(:_orig_api))
     Thread.current[:_webhook_sent] = nil
+    Rails.cache = @original_cache
     ENV["TELEGRAM_WEBHOOK_SECRET"] = @original_secret
   end
 
@@ -26,40 +42,117 @@ class TelegramWebhookControllerTest < ActionDispatch::IntegrationTest
     ENV["TELEGRAM_WEBHOOK_SECRET"] = nil
     post "/telegram/webhook",
          params: valid_update_json,
-         headers: { "Content-Type" => "application/json", "X-Telegram-Bot-Api-Secret-Token" => "anything" }
+         headers: json_headers("anything")
     assert_response :forbidden
   end
 
   test "rejects request with wrong secret" do
-    post "/telegram/webhook",
-         params: valid_update_json,
-         headers: { "Content-Type" => "application/json", "X-Telegram-Bot-Api-Secret-Token" => "wrong" }
+    post "/telegram/webhook", params: valid_update_json, headers: json_headers("wrong")
     assert_response :forbidden
   end
 
   test "rejects malformed JSON with bad request" do
-    post "/telegram/webhook",
-         params: "{not valid",
-         headers: { "Content-Type" => "application/json", "X-Telegram-Bot-Api-Secret-Token" => SECRET }
+    post "/telegram/webhook", params: "{not valid", headers: json_headers(SECRET)
     assert_response :bad_request
   end
 
   test "rejects oversized body" do
     oversized = "{\"x\":\"" + ("a" * (2 * 1024 * 1024)) + "\"}"
-    post "/telegram/webhook",
-         params: oversized,
-         headers: { "Content-Type" => "application/json", "X-Telegram-Bot-Api-Secret-Token" => SECRET }
+    post "/telegram/webhook", params: oversized, headers: json_headers(SECRET)
     assert_response :bad_request
   end
 
   test "accepts valid update with correct secret" do
-    post "/telegram/webhook",
-         params: valid_update_json,
-         headers: { "Content-Type" => "application/json", "X-Telegram-Bot-Api-Secret-Token" => SECRET }
+    post "/telegram/webhook", params: valid_update_json, headers: json_headers(SECRET)
     assert_response :ok
   end
 
+  # --- /link account binding (the bot's auth bridge) ---
+
+  test "valid /link token binds the chat to the user and clears the token" do
+    user = User.create!(email: "linkme@test.com", password: "password123", family: families(:rossi))
+    user.update!(telegram_link_token: "goodtoken123")
+
+    post_message(chat_id: 555_001, text: "/link goodtoken123")
+
+    assert_response :ok
+    user.reload
+    assert_equal "555001", user.telegram_chat_id
+    assert_nil user.telegram_link_token
+    assert_match(/linked/i, last_sent_text)
+  end
+
+  test "blank, bare, oversized, and unknown /link tokens bind nothing" do
+    user = User.create!(email: "noлink@test.com".tr("л", "l"), password: "password123", family: families(:rossi))
+    user.update!(telegram_link_token: "goodtoken123")
+
+    [ "/link", "/link   ", "/link " + ("x" * 65), "/link wrongtoken" ].each do |text|
+      post_message(chat_id: 555_002, text: text)
+      assert_response :ok
+      user.reload
+      assert_nil user.telegram_chat_id, "no chat should be bound for #{text.inspect}"
+      assert_equal "goodtoken123", user.telegram_link_token, "token must remain unused for #{text.inspect}"
+    end
+  end
+
+  # --- callback query whitelist ---
+
+  test "unknown callback data mutates no pending state" do
+    conv = users(:sofia).telegram_conversations.create!(
+      chat_id: users(:sofia).telegram_chat_id, flow: "ai_chat",
+      state: { "pending_prescription" => { "remedy_id" => 1 } }, expires_at: 30.minutes.from_now
+    )
+
+    post_callback(chat_id: users(:sofia).telegram_chat_id, data: "drop_everything")
+
+    assert_response :ok
+    assert_equal({ "remedy_id" => 1 }, conv.reload.state_data["pending_prescription"])
+  end
+
+  test "cancel_prescription callback clears pending only for the acting user" do
+    sofia_conv = users(:sofia).telegram_conversations.create!(
+      chat_id: users(:sofia).telegram_chat_id, flow: "ai_chat",
+      state: { "pending_prescription" => { "remedy_id" => 1 } }, expires_at: 30.minutes.from_now
+    )
+    luigi = users(:luigi)
+    luigi.update!(telegram_chat_id: "67890")
+    luigi_conv = luigi.telegram_conversations.create!(
+      chat_id: luigi.telegram_chat_id, flow: "ai_chat",
+      state: { "pending_prescription" => { "remedy_id" => 9 } }, expires_at: 30.minutes.from_now
+    )
+
+    post_callback(chat_id: users(:sofia).telegram_chat_id, data: "cancel_prescription")
+
+    assert_response :ok
+    assert_nil sofia_conv.reload.state_data["pending_prescription"]
+    assert_equal({ "remedy_id" => 9 }, luigi_conv.reload.state_data["pending_prescription"]) # untouched
+  end
+
   private
+
+  def json_headers(secret)
+    { "Content-Type" => "application/json", "X-Telegram-Bot-Api-Secret-Token" => secret }
+  end
+
+  def post_message(chat_id:, text:)
+    body = {
+      update_id: 1,
+      message: { message_id: 1, date: Time.current.to_i, chat: { id: chat_id, type: "private" }, text: text }
+    }.to_json
+    post "/telegram/webhook", params: body, headers: json_headers(SECRET)
+  end
+
+  def post_callback(chat_id:, data:)
+    body = {
+      update_id: 1,
+      callback_query: { id: "cb1", data: data, message: { message_id: 1, chat: { id: chat_id, type: "private" } } }
+    }.to_json
+    post "/telegram/webhook", params: body, headers: json_headers(SECRET)
+  end
+
+  def last_sent_text
+    Thread.current[:_webhook_sent].last[:text]
+  end
 
   def valid_update_json
     {

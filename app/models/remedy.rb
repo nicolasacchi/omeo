@@ -15,6 +15,11 @@ class Remedy < ApplicationRecord
     where("total_granules > 0 AND (remaining_granules * 100.0 / total_granules) < ?", threshold_percent)
   }
   scope :by_name, -> { order(:name) }
+  # Order by fill ratio in SQL (ascending) instead of materializing the whole
+  # collection and sorting in Ruby.
+  scope :by_fill, -> {
+    reorder(Arel.sql("CASE WHEN total_granules = 0 THEN 0 ELSE remaining_granules * 100.0 / total_granules END ASC"))
+  }
 
   def fill_percentage
     return 0 if total_granules.zero?
@@ -59,5 +64,27 @@ class Remedy < ApplicationRecord
 
   def display_name
     "#{name} #{potency}#{scale}"
+  end
+
+  # Atomically record a stock adjustment (audit row) and set remaining_granules,
+  # under a row lock. Single source of truth for both the web form and the
+  # Telegram AI router. delta is computed by InventoryAdjustment#calculate_delta.
+  # Raises ActiveRecord::RecordInvalid (rolling back) if the adjustment is
+  # invalid (e.g. new_granules exceeds capacity).
+  def adjust_stock!(new_granules:, adjustment_type:, user:, reason: nil)
+    adjustment = nil
+    Remedy.transaction do
+      lock!
+      adjustment = inventory_adjustments.create!(
+        family: family,
+        user: user,
+        adjustment_type: adjustment_type,
+        previous_granules: remaining_granules,
+        new_granules: new_granules,
+        reason: reason
+      )
+      update!(remaining_granules: new_granules)
+    end
+    adjustment
   end
 end

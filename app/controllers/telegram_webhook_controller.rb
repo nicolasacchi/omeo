@@ -3,6 +3,8 @@ class TelegramWebhookController < ApplicationController
   skip_before_action :set_current_family
 
   MAX_BODY_BYTES = 1.megabyte
+  SCAN_RATE_LIMIT_PER_MINUTE = 5
+  LINK_RATE_LIMIT_PER_MINUTE = 10
 
   def receive
     unless verify_webhook_secret
@@ -120,6 +122,11 @@ class TelegramWebhookController < ApplicationController
   end
 
   def handle_link(chat_id, text)
+    if rate_limited?("telegram_link_rate:#{chat_id}", LINK_RATE_LIMIT_PER_MINUTE)
+      reply(chat_id, "Too many link attempts. Please wait a minute and try again.")
+      return
+    end
+
     token = text.split(" ", 2).last&.strip
     if token.blank? || token == "/link" || token.length > 64
       reply(chat_id, "Usage: /link &lt;token&gt;\nGet your token from Settings in the web app.")
@@ -129,13 +136,18 @@ class TelegramWebhookController < ApplicationController
     user = User.find_by(telegram_link_token: token)
     if user
       user.update!(telegram_chat_id: chat_id, telegram_link_token: nil)
-      reply(chat_id, "Account linked! You're connected as #{user.email}.\n\nJust talk to me — ask about your inventory, create prescriptions, or send a photo to scan remedy tubes.")
+      reply(chat_id, "Account linked! You're connected as #{TelegramNotifier.escape_html(user.email)}.\n\nJust talk to me — ask about your inventory, create prescriptions, or send a photo to scan remedy tubes.")
     else
       reply(chat_id, "Invalid token. Please generate a new one from Settings.")
     end
   end
 
   def handle_photo(user, chat_id, photos)
+    if rate_limited?("telegram_scan_rate:#{user.id}", SCAN_RATE_LIMIT_PER_MINUTE)
+      reply(chat_id, "You're sending photos too quickly. Please wait a minute and try again.")
+      return
+    end
+
     last = photos.last.is_a?(Hash) ? photos.last : nil
     file_id = last && last["file_id"].is_a?(String) ? last["file_id"] : nil
     unless file_id
@@ -193,5 +205,15 @@ class TelegramWebhookController < ApplicationController
     secret = ENV["TELEGRAM_WEBHOOK_SECRET"]
     return false if secret.blank?
     ActiveSupport::SecurityUtils.secure_compare(secret, request.headers["X-Telegram-Bot-Api-Secret-Token"].to_s)
+  end
+
+  # Per-key sliding-window throttle (reuses the AiRouter#rate_limited? pattern).
+  # Guards the expensive photo->ProcessScanJob path and /link attempts, which
+  # otherwise bypass the AI router's 10/min limiter entirely.
+  def rate_limited?(key, limit)
+    count = Rails.cache.increment(key, 1, expires_in: 1.minute, initial: 0)
+    # Fail open if the cache store can't count (e.g. null_store): a throttle
+    # should never drop a legitimate request just because caching is disabled.
+    count.present? && count > limit
   end
 end

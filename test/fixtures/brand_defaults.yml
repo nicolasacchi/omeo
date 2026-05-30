@@ -12,3 +12,8 @@ default_granules:
   brand: Default
   tube_type: granules
   estimated_granules: 80
+
+default_globuli:
+  brand: Default
+  tube_type: globuli
+  estimated_granules: 200

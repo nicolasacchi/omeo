@@ -12,7 +12,7 @@ class SettingsController < ApplicationController
   def update
     @family = current_family
     if @family.update(family_params)
-      redirect_to settings_path, notice: "Settings updated."
+      redirect_to settings_path, notice: t("flash.settings.updated")
     else
       @family_members = current_family.family_members.order(:name)
       @users = current_family.users
@@ -26,7 +26,7 @@ class SettingsController < ApplicationController
     # view by reading User#telegram_link_token directly, and cleared once the
     # user links their chat in the Telegram webhook controller.
     current_user.generate_telegram_link_token!
-    redirect_to settings_path, notice: "Telegram link token generated. Send it to the bot to connect."
+    redirect_to settings_path, notice: t("flash.settings.telegram_token_generated")
   end
 
   private

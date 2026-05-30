@@ -4,12 +4,23 @@ export default class extends Controller {
   static targets = ["input", "list"]
 
   filter() {
-    const query = this.inputTarget.value.toLowerCase()
+    const tokens = this.normalize(this.inputTarget.value).split(/\s+/).filter(Boolean)
     const items = this.listTarget.querySelectorAll("[data-search-name]")
 
     items.forEach(item => {
-      const name = item.dataset.searchName
-      item.style.display = name.includes(query) ? "" : "none"
+      const name = this.normalize(item.dataset.searchName)
+      // All tokens must appear (order-independent), so "arnica 30" matches
+      // "arnica montana 30ch".
+      const match = tokens.every(token => name.includes(token))
+      item.style.display = match ? "" : "none"
     })
+  }
+
+  // Lowercase and strip diacritics so "belladonna" matches an accented "Belladónna".
+  normalize(str) {
+    return (str || "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/\p{Diacritic}/gu, "")
   }
 }

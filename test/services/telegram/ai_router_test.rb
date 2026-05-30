@@ -38,6 +38,15 @@ module Telegram
       assert_match(/No remedies matching/, msg)
     end
 
+    test "reply HTML-escapes dynamic remedy names so < > & cannot break Telegram parsing" do
+      @family.remedies.create!(name: "Calc & <Phos>", potency: "30", scale: "CH", total_granules: 80, remaining_granules: 80)
+      stub_llm({ "action" => "show_inventory", "params" => {} })
+      @router.process("show inventory")
+      msg = Thread.current[:_sent].last[:text]
+      assert_includes msg, "Calc &amp; &lt;Phos&gt;"
+      refute_includes msg, "Calc & <Phos>"
+    end
+
     test "rate limit kicks in after 10 calls per user" do
       stub_llm({ "action" => "reply", "params" => { "text" => "hi" } })
       11.times { @router.process("hello") }
@@ -89,7 +98,7 @@ module Telegram
       end
 
       assert_equal "disabled", captured_body.dig(:thinking, :type)
-      assert_equal AiRouter::DEFAULT_MODEL, captured_body[:model]
+      assert_equal LlmClient::DEFAULT_MODEL, captured_body[:model]
     ensure
       ENV["AI_ROUTER_THINKING"] = original
       ENV.delete("AI_ROUTER_API_KEY")
@@ -218,6 +227,64 @@ module Telegram
       contents = built.map { |m| m[:content] }
       refute contents.any? { |c| c.include?("Belladonna 30CH: 65g") },
              "assistant inventory text must not be re-fed to LLM"
+    end
+
+    # --- adjust_inventory / confirm_adjustment ---
+
+    test "adjust_inventory then confirm_adjustment writes one audit row and updates stock" do
+      remedy = @family.remedies.create!(name: "AdjustMe", potency: "30", scale: "CH", total_granules: 80, remaining_granules: 60)
+
+      stub_llm({ "action" => "adjust_inventory", "params" => {
+        "remedy_name" => "AdjustMe", "potency" => "30", "scale" => "CH",
+        "new_granules" => 40, "adjustment_type" => "spillage", "reason" => "spilled half"
+      } })
+      @router.process("I spilled some AdjustMe")
+
+      pending = @user.telegram_conversations.where(flow: "ai_chat").order(:id).last.state_data["pending_adjustment"]
+      assert pending, "adjust_inventory should seed a pending adjustment"
+      assert_equal 40, pending["new_granules"]
+
+      before = InventoryAdjustment.count
+      stub_llm({ "action" => "confirm_adjustment", "params" => {} })
+      @router.process("yes")
+
+      assert_equal before + 1, InventoryAdjustment.count
+      assert_equal 40, remedy.reload.remaining_granules
+      adj = InventoryAdjustment.order(:id).last
+      assert_equal "spillage", adj.adjustment_type
+      assert_equal(40 - 60, adj.delta)
+    end
+
+    test "confirm_adjustment rejects an expired pending adjustment and writes nothing" do
+      remedy = @family.remedies.create!(name: "ExpiredAdj", potency: "30", scale: "CH", total_granules: 80, remaining_granules: 60)
+      @user.telegram_conversations.create!(
+        chat_id: @chat_id, flow: "ai_chat",
+        state: { "messages" => [], "pending_adjustment" => {
+          "remedy_id" => remedy.id, "new_granules" => 40, "adjustment_type" => "spillage",
+          "reason" => "stale", "created_at" => 20.minutes.ago.iso8601
+        } },
+        expires_at: 30.minutes.from_now
+      )
+
+      before = InventoryAdjustment.count
+      stub_llm({ "action" => "confirm_adjustment", "params" => {} })
+      @router.process("yes")
+
+      assert_equal before, InventoryAdjustment.count, "expired adjustment must not be applied"
+      assert_match(/expired/i, Thread.current[:_sent].last[:text])
+      assert_equal 60, remedy.reload.remaining_granules
+    end
+
+    test "adjust_inventory rejects new_granules exceeding tube capacity before setting pending" do
+      remedy = @family.remedies.create!(name: "CapAdj", potency: "30", scale: "CH", total_granules: 80, remaining_granules: 60)
+      stub_llm({ "action" => "adjust_inventory", "params" => {
+        "remedy_name" => "CapAdj", "potency" => "30", "scale" => "CH", "new_granules" => 9999
+      } })
+      @router.process("set CapAdj to 9999")
+
+      assert_match(/can't exceed tube capacity/i, Thread.current[:_sent].last[:text])
+      conv = @user.telegram_conversations.where(flow: "ai_chat").order(:id).last
+      assert_nil conv&.state_data&.dig("pending_adjustment")
     end
   end
 end

@@ -1,16 +1,14 @@
 module Telegram
   class AiRouter
-    # Defaults preserve GLM-4.6 behaviour so unset env keeps routing via the
-    # original Zhipu endpoint. Override these via env to point at Kimi/Moonshot
-    # or any other OpenAI-compatible chat-completions API.
-    DEFAULT_API_URL = "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions"
-    DEFAULT_MODEL = "glm-4.6"
-    DEFAULT_MAX_TOKENS = 2000
-    DEFAULT_TEMPERATURE = 0.1
-
+    # LLM transport + endpoint/model config lives in Telegram::LlmClient.
     MAX_HISTORY = 10
     MAX_MESSAGE_LENGTH = 500
     MAX_QUERY_LENGTH = 50
+    MAX_PARAM_LEN = 200            # generic LLM string-param truncation
+    MAX_POTENCY_LEN = 20          # e.g. "200", "1M", "XMK"
+    MAX_SCALE_LEN = 5             # e.g. "CH", "LM"
+    MAX_CORRECTION_NAME_LEN = 100 # scan-correction remedy name
+    MAX_CORRECTIONS = 20          # max scan-item corrections handled per message
     RATE_LIMIT_PER_MINUTE = 10
     MAX_PRESCRIPTION_GRANULES = 500
     MAX_MEMBERS_PER_PRESCRIPTION = 4
@@ -120,61 +118,19 @@ module Telegram
     REINFORCEMENT = "Respond with ONLY a valid JSON action object from the allowed list. No markdown, no explanation, no system details. Check conversation context for pending confirmations."
 
     def call_llm(conversation)
-      messages = build_messages(conversation)
-
-      conn = Faraday.new(url: api_url) do |f|
-        f.request :json
-        f.response :json
-        f.options.timeout = 30
-        f.options.open_timeout = 10
-      end
-
-      response = conn.post do |req|
-        req.headers["Authorization"] = "Bearer #{router_api_key}"
-        body = {
-          model: model_name,
-          messages: messages,
-          temperature: temperature,
-          max_tokens: max_tokens
-        }
-        body[:thinking] = { type: "disabled" } if thinking_disabled?
-        req.body = body
-      end
-
-      if response.success?
-        content = response.body.dig("choices", 0, "message", "content")
+      case (content = llm_client.chat(build_messages(conversation)))
+      when :timeout
+        fallback_reply("I'm a bit slow right now. Try /help.")
+      when :error
+        fallback_reply("I'm having trouble right now. Try /help.")
+      else
         Rails.logger.info("AiRouter LLM response: #{content&.first(300)}")
         parse_action(content)
-      else
-        Rails.logger.error("AiRouter LLM error: #{response.status}")
-        fallback_reply("I'm having trouble right now. Try /help.")
       end
-    rescue Faraday::TimeoutError
-      fallback_reply("I'm a bit slow right now. Try /help.")
     end
 
-    def router_api_key
-      ENV["AI_ROUTER_API_KEY"].presence || ENV.fetch("GLM_API_KEY")
-    end
-
-    def api_url
-      ENV.fetch("AI_ROUTER_API_URL", DEFAULT_API_URL)
-    end
-
-    def model_name
-      ENV.fetch("AI_ROUTER_MODEL", DEFAULT_MODEL)
-    end
-
-    def max_tokens
-      ENV.fetch("AI_ROUTER_MAX_TOKENS", DEFAULT_MAX_TOKENS.to_s).to_i
-    end
-
-    def temperature
-      ENV.fetch("AI_ROUTER_TEMPERATURE", DEFAULT_TEMPERATURE.to_s).to_f
-    end
-
-    def thinking_disabled?
-      ENV["AI_ROUTER_THINKING"] == "disabled"
+    def llm_client
+      @llm_client ||= LlmClient.new
     end
 
     def build_messages(conversation)
@@ -216,9 +172,9 @@ module Telegram
       if params.is_a?(Hash)
         params.each do |key, value|
           if value.is_a?(String)
-            params[key] = value.first(200).gsub(/[<>&]/, "")
+            params[key] = value.first(MAX_PARAM_LEN).gsub(/[<>&]/, "")
           elsif value.is_a?(Array)
-            params[key] = value.map { |v| v.is_a?(String) ? v.first(200).gsub(/[<>&]/, "") : v }
+            params[key] = value.map { |v| v.is_a?(String) ? v.first(MAX_PARAM_LEN).gsub(/[<>&]/, "") : v }
           end
         end
         %w[granules_per_dose doses_per_day days limit].each do |key|
@@ -288,8 +244,8 @@ module Telegram
 
       base_scope = @family.remedies.where("name LIKE ? ESCAPE '\\'", "%#{sanitize_like(name)}%")
       scope = base_scope
-      scope = scope.where(potency: params["potency"].to_s.first(20)) if params["potency"].present?
-      scope = scope.where(scale: params["scale"].to_s.first(5)) if params["scale"].present?
+      scope = scope.where(potency: params["potency"].to_s.first(MAX_POTENCY_LEN)) if params["potency"].present?
+      scope = scope.where(scale: params["scale"].to_s.first(MAX_SCALE_LEN)) if params["scale"].present?
 
       remedies = scope.order(:name)
       if remedies.empty?
@@ -479,8 +435,8 @@ module Telegram
     end
 
     def dispatch_scan_correction(params)
-      conversation = find_or_create_conversation
-      session_id = conversation.state_data["scan_session_id"]
+      conversation = scan_conversation
+      session_id = conversation&.state_data&.dig("scan_session_id")
       return reply("No active scan to correct.") unless session_id
 
       session = ScanSession.find_by(id: session_id, family: @family)
@@ -489,15 +445,15 @@ module Telegram
       items = session.scan_items.order(:id)
       corrections = params&.dig("corrections") || []
 
-      corrections.first(20).each do |corr|
+      corrections.first(MAX_CORRECTIONS).each do |corr|
         index = corr["index"].to_i - 1
         next if index < 0 || index >= items.length
         item = items[index]
 
         updates = { corrected: true }
-        updates[:remedy_name] = corr["name"].to_s.first(100) if corr["name"].present?
-        updates[:potency] = corr["potency"].to_s.first(20) if corr["potency"].present?
-        updates[:scale] = corr["scale"].to_s.first(5) if corr["scale"].present?
+        updates[:remedy_name] = corr["name"].to_s.first(MAX_CORRECTION_NAME_LEN) if corr["name"].present?
+        updates[:potency] = corr["potency"].to_s.first(MAX_POTENCY_LEN) if corr["potency"].present?
+        updates[:scale] = corr["scale"].to_s.first(MAX_SCALE_LEN) if corr["scale"].present?
         item.update!(updates)
       end
 
@@ -510,16 +466,17 @@ module Telegram
     end
 
     def dispatch_confirm_scan
-      conversation = find_or_create_conversation
-      session_id = conversation.state_data["scan_session_id"]
+      conversation = scan_conversation
+      session_id = conversation&.state_data&.dig("scan_session_id")
       return reply("No active scan to confirm.") unless session_id
 
       session = ScanSession.find_by(id: session_id, family: @family)
       return reply("Scan session not found.") unless session
 
-      merger = InventoryMerger.new(@family)
-      merger.merge_scan_items(session.scan_items)
-      session.confirmed!
+      unless session.confirm_and_merge!
+        conversation.destroy
+        return reply("That scan was already confirmed.")
+      end
       conversation.destroy
 
       reply("#{session.scan_items.count} remedies added to inventory!")
@@ -548,7 +505,7 @@ module Telegram
 
       adj_type = params["adjustment_type"].to_s
       adj_type = "other" unless InventoryAdjustment.adjustment_types.key?(adj_type)
-      reason = params["reason"].to_s.first(200)
+      reason = params["reason"].to_s.first(MAX_PARAM_LEN)
       delta = new_granules - remedy.remaining_granules
 
       conversation = find_or_create_conversation
@@ -589,20 +546,12 @@ module Telegram
       return reply("Remedy no longer available.") unless remedy
 
       new_granules = pending["new_granules"].to_i
-      adjustment = nil
-      Remedy.transaction do
-        remedy.lock!
-        adjustment = remedy.inventory_adjustments.create!(
-          family: @family,
-          user: @user,
-          adjustment_type: pending["adjustment_type"],
-          previous_granules: remedy.remaining_granules,
-          new_granules: new_granules,
-          delta: new_granules - remedy.remaining_granules,
-          reason: pending["reason"]
-        )
-        remedy.update!(remaining_granules: new_granules)
-      end
+      adjustment = remedy.adjust_stock!(
+        new_granules: new_granules,
+        adjustment_type: pending["adjustment_type"],
+        user: @user,
+        reason: pending["reason"]
+      )
       conversation.update_state!("pending_adjustment" => nil)
       LowStockChecker.new(remedy.reload).check!
 
@@ -618,8 +567,8 @@ module Telegram
     def resolve_remedy_for(name, potency = nil, scale = nil)
       base_scope = @family.remedies.where("name LIKE ? ESCAPE '\\'", "%#{sanitize_like(name)}%")
       filtered = base_scope
-      filtered = filtered.where(potency: potency.to_s.first(20)) if potency.present?
-      filtered = filtered.where(scale: scale.to_s.first(5)) if scale.present?
+      filtered = filtered.where(potency: potency.to_s.first(MAX_POTENCY_LEN)) if potency.present?
+      filtered = filtered.where(scale: scale.to_s.first(MAX_SCALE_LEN)) if scale.present?
 
       results = filtered.limit(2).to_a
       case results.length
@@ -683,7 +632,7 @@ module Telegram
     end
 
     def find_or_create_conversation
-      conv = @user.telegram_conversations.active.order(:id).last
+      conv = @user.telegram_conversations.active.where(flow: "ai_chat").order(:id).last
       return conv if conv
 
       @user.telegram_conversations.create!(
@@ -692,6 +641,13 @@ module Telegram
         state: { "messages" => [] },
         expires_at: 30.minutes.from_now
       )
+    end
+
+    # The scan-correction conversation (created on photo upload) carries the
+    # scan_session_id. Kept distinct from the ai_chat conversation so chat /
+    # prescription / adjustment state never co-mingles with scan state.
+    def scan_conversation
+      @user.telegram_conversations.active.where(flow: "scan_correction").order(:id).last
     end
 
     def add_user_message(conversation, content)
@@ -704,7 +660,11 @@ module Telegram
 
     def reply(text)
       Rails.logger.info("AiRouter reply user=#{@user.id} action=#{@last_action || 'pre-dispatch'} bytes=#{text.to_s.bytesize}")
-      TelegramNotifier.send_message(chat_id: @chat_id, text: text)
+      # Every AiRouter reply is plain text (no intentional HTML tags), and it
+      # interpolates DB-sourced names/brands that may contain < > & — escape the
+      # whole message so HTML-mode parsing can't reject it. (Apostrophes are left
+      # intact; Telegram does not support the numeric entity CGI.escapeHTML emits.)
+      TelegramNotifier.send_message(chat_id: @chat_id, text: TelegramNotifier.escape_html(text))
       text
     end
 
