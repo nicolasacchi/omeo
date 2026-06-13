@@ -7,10 +7,16 @@ class Remedy < ApplicationRecord
   validates :potency, presence: true
   validates :scale, presence: true
   validates :total_granules, numericality: { greater_than_or_equal_to: 0 }
-  validates :remaining_granules, numericality: { greater_than_or_equal_to: 0 }
+  validates :remaining_granules, numericality: { greater_than_or_equal_to: 0, less_than_or_equal_to: :total_granules }
   validates :name, uniqueness: { scope: [ :family_id, :potency, :scale ] }
 
   scope :for_family, ->(family) { where(family: family) }
+  # Case-insensitive substring match on name, with LIKE wildcards in the user's
+  # query escaped so a literal % or _ can't widen the match. Single source of
+  # truth for the web search box and the Telegram router's remedy lookups.
+  scope :name_matches, ->(query) {
+    where("name LIKE ? ESCAPE '\\'", "%#{sanitize_sql_like(query.to_s)}%")
+  }
   scope :low_stock, ->(threshold_percent) {
     where("total_granules > 0 AND (remaining_granules * 100.0 / total_granules) < ?", threshold_percent)
   }
@@ -26,9 +32,14 @@ class Remedy < ApplicationRecord
     (remaining_granules * 100.0 / total_granules).round(1)
   end
 
+  # Mirror the `low_stock` SQL scope exactly: compare the UNROUNDED ratio and
+  # treat a zero-capacity remedy as not-low. Using fill_percentage (rounded to
+  # 1dp) here let the badge/predicate disagree with the index banner near the
+  # threshold (e.g. 19.96% rounds to 20.0% → predicate says fine, scope says low).
   def low_stock?(threshold_percent = nil)
+    return false if total_granules.zero?
     threshold_percent ||= family.low_stock_threshold_percent
-    fill_percentage < threshold_percent
+    (remaining_granules * 100.0 / total_granules) < threshold_percent
   end
 
   def fill_status

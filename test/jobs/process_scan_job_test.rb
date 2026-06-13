@@ -110,4 +110,28 @@ class ProcessScanJobTest < ActiveJob::TestCase
     assert @session.reload.confirmed?
     assert_equal 0, @session.scan_items.count
   end
+
+  test "a transient vision error propagates and leaves the session processing for retry" do
+    with_vision_raising(Vision::TransientError) do
+      assert_raises(Vision::TransientError) { ProcessScanJob.new.perform(@session.id) }
+    end
+    assert @session.reload.processing?, "must stay processing so retry_on can re-run (not demoted to failed)"
+  end
+
+  test "a non-retryable vision error marks the session failed" do
+    with_vision_raising(Vision::ApiError) do
+      assert_raises(Vision::ApiError) { ProcessScanJob.new.perform(@session.id) }
+    end
+    assert @session.reload.failed?
+  end
+
+  private
+
+  # Override Vision::Adapter.instance to return a fake whose #analyze raises.
+  def with_vision_raising(error_class)
+    fake = Object.new
+    fake.define_singleton_method(:analyze) { |_b64| raise error_class }
+    Vision::Adapter.define_singleton_method(:instance) { fake }
+    yield
+  end
 end

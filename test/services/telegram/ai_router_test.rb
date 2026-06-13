@@ -286,5 +286,61 @@ module Telegram
       conv = @user.telegram_conversations.where(flow: "ai_chat").order(:id).last
       assert_nil conv&.state_data&.dig("pending_adjustment")
     end
+
+    test "scan_correction updates the indexed item and skips out-of-bounds indices" do
+      session = @family.scan_sessions.create!(user: @user, source: :telegram, status: :pending_review)
+      i1 = session.scan_items.create!(remedy_name: "Belladona", potency: "30", scale: "CH")
+      i2 = session.scan_items.create!(remedy_name: "Arnica", potency: "200", scale: "K")
+      @user.telegram_conversations.create!(
+        chat_id: @chat_id, flow: "scan_correction",
+        state: { "scan_session_id" => session.id, "messages" => [] },
+        expires_at: 30.minutes.from_now
+      )
+
+      stub_llm({ "action" => "scan_correction", "params" => { "corrections" => [
+        { "index" => 1, "name" => "Sulphur" }, # 1-based -> first item
+        { "index" => 99, "name" => "Ghost" }   # out of bounds, must be skipped
+      ] } })
+      @router.process("fix tube 1 to Sulphur")
+
+      assert_equal "Sulphur", i1.reload.remedy_name
+      assert i1.corrected?
+      assert_equal "Arnica", i2.reload.remedy_name # untouched by the bad index
+      assert_match(/Updated/, Thread.current[:_sent].last[:text])
+    end
+
+    test "scan_correction with no active scan conversation replies gracefully" do
+      stub_llm({ "action" => "scan_correction", "params" => { "corrections" => [ { "index" => 1, "name" => "Sulphur" } ] } })
+      @router.process("change tube 1")
+      assert_match(/No active scan to correct/i, Thread.current[:_sent].last[:text])
+    end
+
+    test "confirm_prescription rejects an expired pending prescription" do
+      conv = @user.telegram_conversations.create!(
+        chat_id: @chat_id, flow: "ai_chat",
+        state: { "messages" => [], "pending_prescription" => {
+          "remedy_id" => @family.remedies.first&.id || 1, "member_ids" => [],
+          "granules_per_dose" => 3, "doses_per_day" => 3, "days" => 3, "total" => 27,
+          "created_at" => 20.minutes.ago.iso8601
+        } },
+        expires_at: 30.minutes.from_now
+      )
+      stub_llm({ "action" => "confirm_prescription", "params" => {} })
+      @router.process("yes")
+
+      assert_match(/expired/i, Thread.current[:_sent].last[:text])
+      assert_nil conv.reload.state_data["pending_prescription"]
+    end
+
+    test "show_inventory caps the listing and notes the remainder" do
+      45.times { |i| @family.remedies.create!(name: "Remedy#{format('%03d', i)}", potency: "30", scale: "CH", total_granules: 80, remaining_granules: 80) }
+      stub_llm({ "action" => "show_inventory", "params" => {} })
+      @router.process("show inventory")
+
+      msg = Thread.current[:_sent].last[:text]
+      rendered = msg.lines.count { |l| l =~ %r{\d+/\d+g \(\d+%\)} }
+      assert_equal AiRouter::MAX_INVENTORY_LINES, rendered, "body must be capped at MAX_INVENTORY_LINES rows"
+      assert_match(/more/i, msg)
+    end
   end
 end

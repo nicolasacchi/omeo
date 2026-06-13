@@ -82,6 +82,19 @@ class TelegramWebhookControllerTest < ActionDispatch::IntegrationTest
     assert_match(/linked/i, last_sent_text)
   end
 
+  test "re-linking a chat already bound to another user moves the binding" do
+    chat = "999111"
+    prior = User.create!(email: "prior@test.com", password: "password123", family: families(:rossi), telegram_chat_id: chat)
+    newcomer = User.create!(email: "newcomer@test.com", password: "password123", family: families(:bianchi))
+    newcomer.update!(telegram_link_token: "movetoken123")
+
+    post_message(chat_id: chat, text: "/link movetoken123")
+
+    assert_response :ok
+    assert_nil prior.reload.telegram_chat_id, "prior owner must be released so one chat_id maps to one user"
+    assert_equal chat, newcomer.reload.telegram_chat_id
+  end
+
   test "blank, bare, oversized, and unknown /link tokens bind nothing" do
     user = User.create!(email: "noлink@test.com".tr("л", "l"), password: "password123", family: families(:rossi))
     user.update!(telegram_link_token: "goodtoken123")

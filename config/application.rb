@@ -21,7 +21,10 @@ module Remedium
     # These settings can be overridden in specific environments using the files
     # in config/environments, which are processed later.
     #
-    # config.time_zone = "Central Time (US & Canada)"
+    # The app and its users are in Italy; medication reminders are entered as
+    # local wall-clock times ("08:00") and must fire at that local time.
+    # ActiveRecord still stores all timestamps in UTC (Rails default).
+    config.time_zone = ENV.fetch("APP_TIME_ZONE", "Europe/Rome")
     # config.eager_load_paths << Rails.root.join("extras")
   end
 end

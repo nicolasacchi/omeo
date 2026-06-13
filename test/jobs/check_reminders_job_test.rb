@@ -49,4 +49,43 @@ class CheckRemindersJobTest < ActiveJob::TestCase
     CheckRemindersJob.new.perform
     assert_empty @sent
   end
+
+  test "HTML-escapes member and remedy names in the reminder text" do
+    member = families(:rossi).family_members.create!(name: "Mar<co> & Co")
+    rx = Prescription.create!(
+      family: families(:rossi), remedy: remedies(:belladonna), user: users(:sofia),
+      family_member: member, granules_per_dose: 3, doses_per_day: 3, days: 3, reminders_enabled: true
+    )
+    rx.reminders.create!(scheduled_at: 1.hour.ago, channel: :telegram)
+
+    CheckRemindersJob.new.perform
+
+    assert_includes @sent.last[:text], "Mar&lt;co&gt; &amp; Co"
+    refute_includes @sent.last[:text], "<co>"
+  end
+
+  test "a failed send releases the claim and bumps attempts so a later run retries" do
+    TelegramNotifier.singleton_class.define_method(:send_message) { |**_a| false }
+    reminder = @rx.reminders.create!(scheduled_at: 1.hour.ago, channel: :telegram)
+
+    CheckRemindersJob.new.perform
+
+    reminder.reload
+    assert_nil reminder.delivered_at, "claim must be released for a transient send failure"
+    assert_equal 1, reminder.delivery_attempts
+  end
+
+  test "gives up (keeps the claim) after the final delivery attempt" do
+    TelegramNotifier.singleton_class.define_method(:send_message) { |**_a| false }
+    reminder = @rx.reminders.create!(
+      scheduled_at: 1.hour.ago, channel: :telegram,
+      delivery_attempts: CheckRemindersJob::MAX_DELIVERY_ATTEMPTS - 1
+    )
+
+    CheckRemindersJob.new.perform
+
+    reminder.reload
+    assert reminder.delivered_at.present?, "must stop retrying after the cap (no infinite loop)"
+    assert_equal CheckRemindersJob::MAX_DELIVERY_ATTEMPTS, reminder.delivery_attempts
+  end
 end

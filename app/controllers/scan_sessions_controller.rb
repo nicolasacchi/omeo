@@ -38,7 +38,12 @@ class ScanSessionsController < ApplicationController
 
   def cancel
     @scan_session = current_family.scan_sessions.find(params[:id])
-    @scan_session.cancelled!
-    redirect_to remedies_path, notice: t("flash.scan_sessions.cancelled")
+    # Don't undo a completed merge: only a not-yet-confirmed scan can be cancelled.
+    if @scan_session.confirmed?
+      redirect_to scan_session_path(@scan_session), alert: t("flash.scan_sessions.already_processed")
+    else
+      @scan_session.cancelled!
+      redirect_to remedies_path, notice: t("flash.scan_sessions.cancelled")
+    end
   end
 end

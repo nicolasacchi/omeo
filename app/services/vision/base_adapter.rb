@@ -45,6 +45,26 @@ module Vision
 
     private
 
+    # Shared success/error handling for all HTTP adapters. On a 2xx, parse the
+    # content (an empty array means the model genuinely found nothing). On a
+    # non-2xx, raise a domain error so the job can retry (429/5xx) or fail
+    # cleanly (other 4xx) — never silently return [] and look like an empty tray.
+    def handle_vision_response(response, provider_label, max_logged: 200)
+      if response.success?
+        content = response.body.dig("choices", 0, "message", "content")
+        Rails.logger.info("Vision API (#{provider_label}) returned #{content.to_s.bytesize} bytes (first #{max_logged}): #{content&.first(max_logged)&.gsub(/[[:cntrl:]]/, ' ')}")
+        parse_response(content || "[]")
+      else
+        Rails.logger.error("Vision API error (#{provider_label}): #{response.status} #{response.body.to_s.first(500)}")
+        case response.status
+        when 429, 500..599
+          raise Vision::TransientError, "#{provider_label} returned #{response.status}"
+        else
+          raise Vision::ApiError, "#{provider_label} returned #{response.status}"
+        end
+      end
+    end
+
     def parse_response(raw_text)
       cleaned = raw_text.strip
       cleaned = cleaned.gsub(/\A```(?:json)?\s*/, "").gsub(/\s*```\z/, "")

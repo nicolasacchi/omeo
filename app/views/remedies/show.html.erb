@@ -47,7 +47,7 @@
               <% end %>
             </div>
             <span class="text-sm font-medium <%= adj.delta >= 0 ? 'text-emerald-600' : 'text-red-600' %>">
-              <%= adj.delta >= 0 ? "+#{adj.delta}" : adj.delta %>g
+              <%= adj.signed_delta %>g
             </span>
           </div>
         <% end %>

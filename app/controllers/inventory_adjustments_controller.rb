@@ -15,11 +15,10 @@ class InventoryAdjustmentsController < ApplicationController
       user: current_user,
       reason: adjustment_params[:reason]
     )
-    LowStockChecker.new(@remedy.reload).check!
+    LowStockChecker.check_after_change(@remedy)
 
-    sign = @adjustment.delta >= 0 ? "+" : ""
     redirect_to remedy_path(@remedy),
-      notice: t("flash.inventory_adjustments.adjusted", sign: sign, delta: @adjustment.delta, type: @adjustment.type_label)
+      notice: t("flash.inventory_adjustments.adjusted", delta: @adjustment.signed_delta, type: @adjustment.type_label)
   rescue ActiveRecord::RecordInvalid => e
     # Rebuild the (invalid) adjustment carrying its errors so the form re-renders.
     @adjustment = e.record.is_a?(InventoryAdjustment) ? e.record : @remedy.inventory_adjustments.build(adjustment_params)

@@ -3,12 +3,17 @@ class TelegramNotifier
     @api ||= Telegram::Bot::Api.new(bot_token)
   end
 
+  # Returns true if Telegram accepted the message, false if the send failed.
+  # Callers that need delivery confirmation (e.g. reminder retry) check this;
+  # fire-and-forget callers can ignore it.
   def self.send_message(chat_id:, text:, reply_markup: nil)
     params = { chat_id: chat_id, text: text, parse_mode: "HTML" }
     params[:reply_markup] = reply_markup if reply_markup
     api.send_message(params)
+    true
   rescue => e
     Rails.logger.error("Telegram send_message failed: #{e.message}")
+    false
   end
 
   def self.send_chat_action(chat_id:, action: "typing")

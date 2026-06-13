@@ -16,7 +16,7 @@
                         when "completed" then "bg-stone-100 text-stone-600"
                         when "cancelled" then "bg-red-100 text-red-700"
                         end %>
-      <span class="px-2 py-0.5 text-xs font-medium rounded-full <%= status_class %>"><%= @prescription.status.capitalize %></span>
+      <span class="px-2 py-0.5 text-xs font-medium rounded-full <%= status_class %>"><%= @prescription.status_label %></span>
     </div>
 
     <dl class="grid grid-cols-2 gap-4 text-sm mb-4">

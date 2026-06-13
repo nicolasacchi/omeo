@@ -5,10 +5,7 @@ class RemediesController < ApplicationController
 
   def index
     @remedies = current_family.remedies.order(:name)
-    if params[:q].present?
-      query = ActiveRecord::Base.sanitize_sql_like(params[:q].to_s.strip.first(50))
-      @remedies = @remedies.where("name LIKE ? ESCAPE '\\'", "%#{query}%")
-    end
+    @remedies = @remedies.name_matches(params[:q].to_s.strip.first(50)) if params[:q].present?
 
     case params[:sort]
     when "fill"

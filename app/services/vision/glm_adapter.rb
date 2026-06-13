@@ -27,20 +27,13 @@ module Vision
         }
       end
 
-      if response.success?
-        content = response.body.dig("choices", 0, "message", "content")
-        Rails.logger.info("GLM API returned #{content.to_s.bytesize} bytes (first #{MAX_LOGGED_CONTENT} chars): #{content&.first(MAX_LOGGED_CONTENT)&.gsub(/[[:cntrl:]]/, ' ')}")
-        parse_response(content || "[]")
-      else
-        Rails.logger.error("GLM API error: #{response.status}")
-        []
-      end
+      handle_vision_response(response, "GLM", max_logged: MAX_LOGGED_CONTENT)
     rescue Faraday::TimeoutError, Timeout::Error => e
       Rails.logger.error("GLM API timeout: #{e.class} #{e.message}")
-      []
+      raise Vision::TransientError, "GLM timeout: #{e.message}"
     rescue Faraday::ConnectionFailed => e
       Rails.logger.error("GLM API connection failed: #{e.message}")
-      []
+      raise Vision::TransientError, "GLM connection failed: #{e.message}"
     end
 
     private

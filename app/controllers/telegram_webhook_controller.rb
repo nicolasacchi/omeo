@@ -135,11 +135,20 @@ class TelegramWebhookController < ApplicationController
 
     user = User.find_by(telegram_link_token: token)
     if user
-      user.update!(telegram_chat_id: chat_id, telegram_link_token: nil)
+      # Re-linking MOVES the chat to the new account: release it from any other
+      # user first (atomically) so one chat_id never maps to two users/families.
+      User.transaction do
+        User.where(telegram_chat_id: chat_id).where.not(id: user.id).update_all(telegram_chat_id: nil)
+        user.update!(telegram_chat_id: chat_id, telegram_link_token: nil)
+      end
       reply(chat_id, "Account linked! You're connected as #{TelegramNotifier.escape_html(user.email)}.\n\nJust talk to me — ask about your inventory, create prescriptions, or send a photo to scan remedy tubes.")
     else
       reply(chat_id, "Invalid token. Please generate a new one from Settings.")
     end
+  rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid => e
+    # Lost a race for this chat_id against a concurrent /link. Ask the user to retry.
+    Rails.logger.warn("Telegram /link conflict for chat #{chat_id}: #{e.class} #{e.message}")
+    reply(chat_id, "Couldn't link right now — please try again in a moment.")
   end
 
   def handle_photo(user, chat_id, photos)

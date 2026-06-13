@@ -30,4 +30,24 @@ class LowStockCheckerTest < ActiveSupport::TestCase
     LowStockChecker.new(remedies(:bianchi_arnica)).check!
     assert_empty @sent
   end
+
+  test "HTML-escapes the remedy name for Telegram HTML parse mode" do
+    remedy = families(:rossi).remedies.create!(
+      name: "Calc & <Phos>", potency: "30", scale: "CH", total_granules: 80, remaining_granules: 1
+    )
+    LowStockChecker.new(remedy).check!
+
+    assert_equal 1, @sent.length
+    assert_includes @sent.first[:text], "Calc &amp; &lt;Phos&gt;"
+    refute_includes @sent.first[:text], "<Phos>"
+  end
+
+  test "sends nothing when a low remedy's family has no telegram-linked users" do
+    # bianchi's only user (luigi) is not telegram-linked.
+    remedy = families(:bianchi).remedies.create!(
+      name: "LowBianchi", potency: "30", scale: "CH", total_granules: 80, remaining_granules: 1
+    )
+    LowStockChecker.new(remedy).check!
+    assert_empty @sent
+  end
 end

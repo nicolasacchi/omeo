@@ -46,6 +46,12 @@
     </div>
   <% end %>
   </div>
+
+  <% if @remedies.any? %>
+    <div data-search-target="noResults" class="hidden text-center py-12 text-stone-400">
+      <p class="text-sm"><%= t(".no_results") %></p>
+    </div>
+  <% end %>
 </div>
 
 <% if @remedies.empty? %>

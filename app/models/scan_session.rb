@@ -10,7 +10,11 @@ class ScanSession < ApplicationRecord
   enum :source, { web: 0, telegram: 1 }
   enum :status, { processing: 0, pending_review: 1, confirmed: 2, cancelled: 3, failed: 4 }
 
-  validate :acceptable_image
+  # Validate the uploaded image only at creation (the web upload path). Status
+  # transitions (processing -> pending_review/failed) must never be blocked by
+  # re-validating the blob — otherwise a failed scan could get stuck in
+  # `processing` when the rescue's `update(status: :failed)` silently no-ops.
+  validate :acceptable_image, on: :create
 
   scope :for_family, ->(family) { where(family: family) }
 

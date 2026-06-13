@@ -50,6 +50,26 @@ class PrescriptionsControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
   end
 
+  test "edit is blocked on a non-active prescription" do
+    rx = prescriptions(:completed_nux)
+    get edit_prescription_url(rx)
+    assert_redirected_to prescription_url(rx)
+  end
+
+  test "update is blocked on a non-active prescription and changes no inventory" do
+    rx = prescriptions(:completed_nux)
+    remedy = rx.remedy
+    original = remedy.remaining_granules
+
+    patch prescription_url(rx), params: {
+      prescription: { granules_per_dose: 9, doses_per_day: 3, days: 3, remedy_id: remedy.id, reminders_enabled: false }
+    }
+
+    assert_redirected_to prescription_url(rx)
+    assert_equal original, remedy.reload.remaining_granules
+    assert rx.reload.completed?
+  end
+
   test "update with same remedy applies inventory delta" do
     rx = prescriptions(:active_belladonna)
     remedy = rx.remedy

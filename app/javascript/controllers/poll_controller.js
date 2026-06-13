@@ -17,13 +17,17 @@ export default class extends Controller {
 
   poll() {
     fetch(this.urlValue, { headers: { "Accept": "text/html" } })
-      .then(response => response.text())
+      .then(response => response.ok ? response.text() : Promise.reject(response.status))
       .then(html => {
         if (!html.includes("animate-spin")) {
           clearInterval(this.timer)
           clearInterval(this.elapsedTimer)
           document.location.reload()
         }
+      })
+      .catch(() => {
+        // Transient network/server error: swallow and let the next interval
+        // retry rather than leaving an unhandled promise rejection.
       })
   }
 
