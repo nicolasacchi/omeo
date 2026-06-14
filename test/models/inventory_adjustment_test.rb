@@ -42,12 +42,20 @@ class InventoryAdjustmentTest < ActiveSupport::TestCase
   end
 
   test "all adjustment types are valid" do
-    %i[spillage lost_tube recount damage other].each do |type|
+    # Iterate the enum itself so any future type (e.g. prescription_cancelled) is
+    # covered automatically rather than drifting out of this list.
+    InventoryAdjustment.adjustment_types.keys.each do |type|
       adj = InventoryAdjustment.new(
         family: @family, remedy: @remedy, user: @user,
         adjustment_type: type, previous_granules: 65, new_granules: 50, delta: -15
       )
       assert adj.valid?, "#{type} should be valid"
     end
+  end
+
+  test "signed_delta prefixes non-negative deltas with +" do
+    assert_equal "+5", InventoryAdjustment.new(delta: 5).signed_delta
+    assert_equal "+0", InventoryAdjustment.new(delta: 0).signed_delta
+    assert_equal "-15", InventoryAdjustment.new(delta: -15).signed_delta
   end
 end

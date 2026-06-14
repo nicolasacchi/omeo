@@ -1,5 +1,8 @@
 class Prescription < ApplicationRecord
   class InsufficientStock < StandardError; end
+  # Raised when a reconcile/edit hits a prescription that was cancelled/completed
+  # concurrently (distinct from a genuine stock shortfall so the UI can say so).
+  class NotActive < StandardError; end
 
   belongs_to :family
   belongs_to :remedy
@@ -76,6 +79,16 @@ class Prescription < ApplicationRecord
 
   def recalculate_and_reconcile_inventory!(old_remedy, old_total)
     Prescription.transaction do
+      # Defense-in-depth behind the controller's active? guard: never reconcile a
+      # cancelled/completed prescription (would double-count stock with no
+      # restore path). Re-read the COMMITTED status under a row lock — a plain
+      # active?/in-memory read is stale (a concurrent cancel could have committed
+      # after the controller's before_action), and lock!/reload would discard the
+      # caller's unsaved attribute changes. Load a separate locked copy and check
+      # its status, leaving `self`'s pending changes intact.
+      locked = self.class.lock.find_by(id: id)
+      raise NotActive, "prescription is not active" unless locked&.active?
+
       self.total_deducted = granules_per_dose * doses_per_day * days
 
       if remedy_id == old_remedy.id
@@ -108,15 +121,26 @@ class Prescription < ApplicationRecord
     "#{granules_per_dose}g x #{doses_per_day}/day x #{days}d = #{total_deducted}g"
   end
 
+  # i18n-routed status label for views (the raw enum value bypassed translation).
+  def status_label
+    I18n.t("prescriptions.statuses.#{status}")
+  end
+
   # Cancels an active prescription and credits any not-yet-consumed granules
   # back to the remedy, recording an audit entry.
   def cancel_and_restore!(acting_user: user)
     return false unless active?
 
     Prescription.transaction do
+      # Lock and re-read status inside the transaction so two concurrent cancels
+      # (or a cancel racing an edit) can't both pass the guard and credit the
+      # unused granules twice. The loser sees :cancelled and bails.
+      lock!
+      next false unless active?
+
       unused = unused_granules_estimate
       update!(status: :cancelled)
-      next if unused <= 0
+      next true if unused <= 0
 
       remedy.lock!
       remaining_before = remedy.remaining_granules
@@ -132,8 +156,8 @@ class Prescription < ApplicationRecord
         reason: "Cancelled prescription ##{id}"
       )
       remedy.update!(remaining_granules: new_remaining)
+      true
     end
-    true
   end
 
   def unused_granules_estimate

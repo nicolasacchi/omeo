@@ -5,6 +5,16 @@ class Vision::BaseAdapterTest < ActiveSupport::TestCase
     @adapter = Vision::BaseAdapter.new
   end
 
+  # Minimal stand-in for a Faraday response (Struct can't have a `success?`
+  # member name), used to exercise handle_vision_response's status branching.
+  def fake_response(status, body = {})
+    Object.new.tap do |o|
+      o.define_singleton_method(:success?) { status.between?(200, 299) }
+      o.define_singleton_method(:status) { status }
+      o.define_singleton_method(:body) { body }
+    end
+  end
+
   test "parse_response accepts canonical scale + potency" do
     raw = '[{"remedy_name":"Belladonna","potency":"30","scale":"CH","brand":"Boiron","confidence":0.9}]'
     out = @adapter.send(:parse_response, raw)
@@ -50,7 +60,7 @@ class Vision::BaseAdapterTest < ActiveSupport::TestCase
           '{"remedy_name":"Arnica","potency":"9","sca'
     out = @adapter.send(:parse_response, raw)
     assert_equal 2, out.length, "should recover the two complete tubes from the truncated array"
-    assert_equal %w[Belladonna], [ out[0][:remedy_name] ].map { |n| n }.first(1)
+    assert_equal "Belladonna", out[0][:remedy_name]
     assert_equal "200", out[1][:potency]
   end
 
@@ -64,6 +74,31 @@ class Vision::BaseAdapterTest < ActiveSupport::TestCase
   test "parse_response unwraps a {tubes:[...]} wrapper object" do
     raw = '{"tubes":[{"remedy_name":"Belladonna","potency":"30","scale":"CH","brand":"Boiron","confidence":0.9}]}'
     out = @adapter.send(:parse_response, raw)
+    assert_equal 1, out.length
+    assert_equal "Belladonna", out[0][:remedy_name]
+  end
+
+  # A non-2xx response must raise a domain error (not silently return []), so a
+  # transient API failure can't masquerade as an empty tray.
+  test "handle_vision_response raises TransientError on 429 and 5xx" do
+    [ 429, 500, 503 ].each do |status|
+      assert_raises(Vision::TransientError, "status #{status} should be retryable") do
+        @adapter.send(:handle_vision_response, fake_response(status), "Test")
+      end
+    end
+  end
+
+  test "handle_vision_response raises ApiError on a non-retryable 4xx" do
+    [ 400, 401, 403 ].each do |status|
+      assert_raises(Vision::ApiError, "status #{status} should be a hard failure") do
+        @adapter.send(:handle_vision_response, fake_response(status), "Test")
+      end
+    end
+  end
+
+  test "handle_vision_response parses content on success" do
+    body = { "choices" => [ { "message" => { "content" => '[{"remedy_name":"Belladonna","potency":"30","scale":"CH","confidence":0.9}]' } } ] }
+    out = @adapter.send(:handle_vision_response, fake_response(200, body), "Test")
     assert_equal 1, out.length
     assert_equal "Belladonna", out[0][:remedy_name]
   end

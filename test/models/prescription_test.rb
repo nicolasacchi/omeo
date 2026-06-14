@@ -88,6 +88,44 @@ class PrescriptionTest < ActiveSupport::TestCase
     assert_equal 64, @remedy.remaining_granules
   end
 
+  test "cancel_and_restore! is idempotent: a second cancel does not double-credit" do
+    rx = @family.prescriptions.create!(
+      remedy: @remedy, user: @user,
+      granules_per_dose: 3, doses_per_day: 3, days: 3
+    )
+    rx.deduct_from_inventory! # belladonna 65 -> 38
+
+    assert rx.cancel_and_restore!
+    after_first = @remedy.reload.remaining_granules
+    audits_after_first = @remedy.inventory_adjustments.where(adjustment_type: :prescription_cancelled).count
+
+    refute rx.cancel_and_restore!, "a non-active prescription cannot be cancelled again"
+    assert_equal after_first, @remedy.reload.remaining_granules, "stock must not be credited twice"
+    assert_equal audits_after_first,
+      @remedy.inventory_adjustments.where(adjustment_type: :prescription_cancelled).count,
+      "no duplicate audit row on a repeated cancel"
+  end
+
+  test "recalculate_and_reconcile_inventory! refuses a prescription cancelled concurrently (stale in-memory status)" do
+    rx = @family.prescriptions.create!(
+      remedy: @remedy, user: @user,
+      granules_per_dose: 3, doses_per_day: 3, days: 3
+    )
+    rx.deduct_from_inventory!
+
+    # Simulate a concurrent cancel committing to the DB while our in-memory copy
+    # still believes it's active — the TOCTOU the locked status re-read guards.
+    Prescription.where(id: rx.id).update_all(status: Prescription.statuses[:cancelled])
+    assert rx.active?, "in-memory copy is intentionally stale (still active)"
+    before = @remedy.reload.remaining_granules
+
+    rx.granules_per_dose = 5
+    assert_raises(Prescription::NotActive) do
+      rx.recalculate_and_reconcile_inventory!(@remedy, 27)
+    end
+    assert_equal before, @remedy.reload.remaining_granules, "cancelled prescription must not re-deduct"
+  end
+
   test "recalculate_and_reconcile_inventory swaps remedies" do
     other = remedies(:nux_vomica) # 12 remaining
     rx = @family.prescriptions.create!(

@@ -20,7 +20,7 @@
                             when "completed" then "bg-stone-100 text-stone-600"
                             when "cancelled" then "bg-red-100 text-red-700"
                             end %>
-          <span class="px-2 py-0.5 text-xs font-medium rounded-full flex-shrink-0 ml-2 <%= status_class %>"><%= rx.status.capitalize %></span>
+          <span class="px-2 py-0.5 text-xs font-medium rounded-full flex-shrink-0 ml-2 <%= status_class %>"><%= rx.status_label %></span>
         </div>
         <p class="text-sm text-stone-500"><%= rx.protocol_summary %></p>
         <div class="flex justify-between items-center mt-2">

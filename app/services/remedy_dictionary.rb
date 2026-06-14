@@ -571,10 +571,16 @@ class RemedyDictionary
       return exact
     end
 
-    # 2. Starts-with match (handles "Belladonna 30CH" → "Belladonna")
+    # 2. Starts-with match — pick the LONGEST (most specific) dictionary prefix,
+    #    not merely the first in insertion order. Handles "Belladonna 30CH" →
+    #    "Belladonna" while NOT collapsing "Sulphur Iodatum 30CH" → "Sulphur"
+    #    (which would silently pool granules into the wrong remedy).
+    best_prefix = nil
     REMEDIES_DOWNCASED.each do |downcased, canonical|
-      return canonical if normalized.downcase.start_with?(downcased)
+      next unless normalized.downcase.start_with?(downcased)
+      best_prefix = canonical if best_prefix.nil? || downcased.length > best_prefix.length
     end
+    return best_prefix if best_prefix
 
     # 3. Reverse starts-with (dictionary entry starts with input: "Bell" → "Belladonna")
     best = nil

@@ -32,7 +32,9 @@ export default class extends Controller {
     const button = document.createElement("button")
     button.type = "button"
     button.setAttribute("data-action", "prescription-calculator#removeTime")
-    button.setAttribute("aria-label", "Remove this reminder time")
+    // Reuse the i18n'd label rendered on the server-side rows (data attribute on
+    // the container) so dynamically-added rows stay translated too.
+    button.setAttribute("aria-label", this.timeInputsTarget.dataset.removeLabel || "Remove reminder time")
     button.className = "text-stone-400 hover:text-red-600 text-lg leading-none px-1"
     button.textContent = "×"
 

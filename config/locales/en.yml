@@ -16,7 +16,7 @@ en:
       already_processed: "This scan has already been processed."
       cancelled: "Scan cancelled."
     inventory_adjustments:
-      adjusted: "Stock adjusted: %{sign}%{delta} granules (%{type})."
+      adjusted: "Stock adjusted: %{delta} granules (%{type})."
     settings:
       updated: "Settings updated."
       telegram_token_generated: "Telegram link token generated. Send it to the bot to connect."
@@ -30,6 +30,7 @@ en:
       insufficient_stock_update: "Insufficient stock on %{remedy}."
       cancelled: "Prescription cancelled. Unused granules returned to inventory."
       cancel_failed: "Prescription could not be cancelled."
+      not_active: "This prescription can no longer be edited."
     family_invites:
       signup_prompt: "Sign up with %{email} to accept this invitation."
       invalid: "Invalid or expired invitation."
@@ -72,6 +73,7 @@ en:
       title: "Inventory"
       scan_button: "Scan New Tubes"
       search_placeholder: "Search remedies..."
+      no_results: "No remedies match your search."
       low_stock_alert: "Low Stock Alert"
       low_badge: "Low"
       edit: "Edit"
@@ -105,6 +107,10 @@ en:
       save: "Save Adjustment"
       cancel: "Cancel"
   prescriptions:
+    statuses:
+      active: "Active"
+      completed: "Completed"
+      cancelled: "Cancelled"
     index:
       title: "Prescriptions"
       new: "New Prescription"

@@ -6,9 +6,26 @@ class ProcessScanJob < ApplicationJob
   MAX_DOWNLOAD_BYTES = 15.megabytes
   DOWNLOAD_TIMEOUT = 30
   DOWNLOAD_OPEN_TIMEOUT = 5
+  MAX_SCAN_ITEMS = 100
 
-  retry_on Faraday::TimeoutError, Faraday::ConnectionFailed, wait: :polynomially_longer, attempts: 3
+  # Errors worth retrying: a transient vision failure (now raised by the
+  # adapters instead of swallowed) and the Telegram image download. The block
+  # runs only once attempts are exhausted — that is where we mark the scan
+  # failed and notify the user. Marking failed inside `perform` would defeat the
+  # retry, because perform early-returns on `unless processing?`.
+  retry_on Vision::TransientError, Faraday::TimeoutError, Faraday::ConnectionFailed, Timeout::Error,
+    wait: :polynomially_longer, attempts: 3 do |job, error|
+    session = ScanSession.find_by(id: job.arguments.first)
+    next unless session&.processing?
+    Rails.logger.error("ProcessScanJob giving up after retries for session #{session.id}: #{error.class} #{error.message}")
+    session.update(status: :failed)
+    job.send(:notify_telegram_failed, session) if session.telegram?
+  end
   discard_on ActiveJob::DeserializationError
+  # A non-retryable vision API error (auth/4xx) is fully handled in perform's
+  # terminal rescue (session marked failed + user notified + logged), so discard
+  # the re-raised error instead of recording a redundant failed-job artifact.
+  discard_on Vision::ApiError
 
   def perform(scan_session_id, telegram_file_id: nil)
     scan_session = ScanSession.find(scan_session_id)
@@ -33,13 +50,16 @@ class ProcessScanJob < ApplicationJob
     results = call_vision_with_typing(scan_session, base64_image)
 
     Rails.logger.info("ProcessScanJob: Vision API returned #{results.length} results")
+    if results.length > MAX_SCAN_ITEMS
+      Rails.logger.warn("ProcessScanJob: capping #{results.length} results at #{MAX_SCAN_ITEMS}; #{results.length - MAX_SCAN_ITEMS} dropped")
+    end
 
     # Atomic swap: destroy any partial items from prior attempts, rebuild, flip
     # status — all inside a single transaction so retry can never leave the
     # session with a mix of stale and fresh items.
     ScanSession.transaction do
       scan_session.scan_items.destroy_all
-      results.each do |result|
+      results.first(MAX_SCAN_ITEMS).each do |result|
         item = scan_session.scan_items.build(
           remedy_name: RemedyNormalizer.normalize(result[:remedy_name]) || result[:remedy_name],
           potency: result[:potency],
@@ -59,9 +79,19 @@ class ProcessScanJob < ApplicationJob
     else
       notify_telegram(scan_session) if scan_session.telegram?
     end
+  rescue Vision::TransientError, Faraday::TimeoutError, Faraday::ConnectionFailed, Timeout::Error
+    # Retryable: hand off to retry_on (which marks failed + notifies only once
+    # attempts are exhausted). Do NOT demote to :failed here, or the retry's
+    # `return unless processing?` guard would no-op every subsequent attempt.
+    raise
   rescue => e
     Rails.logger.error("ProcessScanJob failed for session #{scan_session_id}: #{e.class} #{e.message}")
-    scan_session&.update(status: :failed)
+    # Only demote to :failed when the work had not already committed — a
+    # post-commit notification error must not roll a finished scan back.
+    if scan_session&.processing?
+      scan_session.update(status: :failed)
+      notify_telegram_failed(scan_session) if scan_session.telegram?
+    end
     raise
   end
 

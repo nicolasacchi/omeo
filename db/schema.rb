@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_05_29_195540) do
+ActiveRecord::Schema[8.1].define(version: 2026_06_13_192401) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -134,6 +134,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_05_29_195540) do
     t.integer "channel", default: 0, null: false
     t.datetime "created_at", null: false
     t.datetime "delivered_at"
+    t.integer "delivery_attempts", default: 0, null: false
     t.integer "prescription_id", null: false
     t.datetime "scheduled_at"
     t.datetime "updated_at", null: false
@@ -197,6 +198,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_05_29_195540) do
     t.index ["email"], name: "index_users_on_email", unique: true
     t.index ["family_id"], name: "index_users_on_family_id"
     t.index ["reset_password_token"], name: "index_users_on_reset_password_token", unique: true
+    t.index ["telegram_chat_id"], name: "index_users_on_telegram_chat_id", unique: true, where: "telegram_chat_id IS NOT NULL"
   end
 
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"

@@ -19,6 +19,12 @@ class InventoryAdjustment < ApplicationRecord
     adjustment_type.humanize
   end
 
+  # Delta formatted with an explicit leading "+" for non-negative values, so the
+  # sign reads naturally at every display site (was re-derived in 3+ places).
+  def signed_delta
+    delta >= 0 ? "+#{delta}" : delta.to_s
+  end
+
   private
 
   def calculate_delta

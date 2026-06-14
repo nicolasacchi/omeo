@@ -2,6 +2,7 @@ class PrescriptionsController < ApplicationController
   before_action :authenticate_user!
   before_action :require_family!
   before_action :set_prescription, only: [ :show, :edit, :update, :duplicate, :cancel ]
+  before_action :require_active_prescription!, only: [ :edit, :update ]
 
   def index
     @prescriptions = current_family.prescriptions.includes(:remedy, :family_member, :user).order(created_at: :desc)
@@ -20,7 +21,7 @@ class PrescriptionsController < ApplicationController
 
     @prescription.save_and_deduct!
     @prescription.schedule_reminders!
-    LowStockChecker.new(@prescription.remedy.reload).check!
+    LowStockChecker.check_after_change(@prescription.remedy)
     redirect_to @prescription, notice: t("flash.prescriptions.created", granules: @prescription.total_deducted)
   rescue Prescription::InsufficientStock
     load_form_data
@@ -54,8 +55,11 @@ class PrescriptionsController < ApplicationController
       @prescription.reminders.destroy_all
       @prescription.schedule_reminders!
     end
-    LowStockChecker.new(@prescription.remedy.reload).check!
+    LowStockChecker.check_after_change(@prescription.remedy)
     redirect_to @prescription, notice: t("flash.prescriptions.updated")
+  rescue Prescription::NotActive
+    # Cancelled/completed concurrently between the before_action and the lock.
+    redirect_to @prescription, alert: t("flash.prescriptions.not_active")
   rescue Prescription::InsufficientStock
     load_form_data
     flash.now[:alert] = t("flash.prescriptions.insufficient_stock_update", remedy: @prescription.remedy.display_name)
@@ -91,6 +95,14 @@ class PrescriptionsController < ApplicationController
 
   def set_prescription
     @prescription = current_family.prescriptions.includes(:remedy, :family_member, :reminders).find(params[:id])
+  end
+
+  # Editing a non-active (cancelled/completed) prescription would re-run the
+  # inventory reconciliation and double-count stock. The UI already hides Edit;
+  # this enforces it server-side for stale tabs, double-submits, and API clients.
+  def require_active_prescription!
+    return if @prescription.active?
+    redirect_to @prescription, alert: t("flash.prescriptions.not_active")
   end
 
   # Resolve a family_member id through the current family so a foreign id raises

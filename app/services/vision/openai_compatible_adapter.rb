@@ -30,20 +30,13 @@ module Vision
         req.body = body
       end
 
-      if response.success?
-        content = response.body.dig("choices", 0, "message", "content")
-        Rails.logger.info("Vision API (#{provider_label}) returned #{content.to_s.bytesize} bytes (first #{MAX_LOGGED_CONTENT}): #{content&.first(MAX_LOGGED_CONTENT)&.gsub(/[[:cntrl:]]/, ' ')}")
-        parse_response(content || "[]")
-      else
-        Rails.logger.error("Vision API error (#{provider_label}): #{response.status} #{response.body.to_s.first(500)}")
-        []
-      end
+      handle_vision_response(response, provider_label, max_logged: MAX_LOGGED_CONTENT)
     rescue Faraday::TimeoutError, Timeout::Error => e
       Rails.logger.error("Vision API timeout (#{provider_label}): #{e.class} #{e.message}")
-      []
+      raise Vision::TransientError, "#{provider_label} timeout: #{e.message}"
     rescue Faraday::ConnectionFailed => e
       Rails.logger.error("Vision API connection failed (#{provider_label}): #{e.message}")
-      []
+      raise Vision::TransientError, "#{provider_label} connection failed: #{e.message}"
     end
 
     private

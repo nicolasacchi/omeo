@@ -54,7 +54,9 @@ class FamilyInvitesController < ApplicationController
   end
 
   def create
-    email = params[:family_invite][:email]&.strip&.downcase
+    # dig is nil-safe: a malformed POST without the family_invite key falls
+    # through to the blank-email validation error rather than raising a 500.
+    email = params.dig(:family_invite, :email)&.strip&.downcase
 
     if email == current_user.email.downcase
       redirect_to settings_path, alert: t("flash.family_invites.cannot_invite_self")

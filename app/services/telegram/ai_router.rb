@@ -12,6 +12,7 @@ module Telegram
     RATE_LIMIT_PER_MINUTE = 10
     MAX_PRESCRIPTION_GRANULES = 500
     MAX_MEMBERS_PER_PRESCRIPTION = 4
+    MAX_INVENTORY_LINES = 40       # keep the listing under Telegram's 4096-char message limit
 
     ALLOWED_ACTIONS = %w[
       show_inventory show_remedy create_prescription confirm_prescription
@@ -221,28 +222,33 @@ module Telegram
 
     def dispatch_inventory(params)
       remedies = @family.remedies.order(:name)
-      query = params&.dig("query")
-      query = normalize_query(query)
-      remedies = remedies.where("name LIKE ? ESCAPE '\\'", "%#{sanitize_like(query)}%") if query.present?
+      query = normalize_query(params&.dig("query"))
+      remedies = remedies.name_matches(query) if query.present?
 
-      if remedies.empty?
+      total = remedies.count
+      if total.zero?
         return reply(query ? "No remedies matching '#{query}'." : "Your inventory is empty. Send a photo of remedy tubes to get started!")
       end
 
-      lines = remedies.map do |r|
+      lines = remedies.limit(MAX_INVENTORY_LINES).map do |r|
         pct = r.fill_percentage.to_i
         status = r.low_stock? ? " !!!" : ""
         "#{r.name} #{r.potency}#{r.scale}: #{r.remaining_granules}/#{r.total_granules}g (#{pct}%)#{status}"
       end
 
-      reply("Inventory (#{remedies.count} remedies)\n\n#{lines.join("\n")}")
+      body = lines.join("\n")
+      if total > MAX_INVENTORY_LINES
+        body += "\n\n…and #{total - MAX_INVENTORY_LINES} more. Search by name to narrow (e.g. \"show arnica\")."
+      end
+
+      reply("Inventory (#{total} remedies)\n\n#{body}")
     end
 
     def dispatch_show_remedy(params)
       name = normalize_query(params&.dig("name"))
       return reply("Which remedy?") unless name.present?
 
-      base_scope = @family.remedies.where("name LIKE ? ESCAPE '\\'", "%#{sanitize_like(name)}%")
+      base_scope = @family.remedies.name_matches(name)
       scope = base_scope
       scope = scope.where(potency: params["potency"].to_s.first(MAX_POTENCY_LEN)) if params["potency"].present?
       scope = scope.where(scale: params["scale"].to_s.first(MAX_SCALE_LEN)) if params["scale"].present?
@@ -352,8 +358,8 @@ module Telegram
 
       return reply("No pending prescription to confirm.") unless pending
 
-      created = Time.parse(pending["created_at"]) rescue nil
-      if created && created < 10.minutes.ago
+      created = Time.parse(pending["created_at"].to_s) rescue nil
+      if created.nil? || created < 10.minutes.ago
         conversation.update_state!("pending_prescription" => nil)
         return reply("Prescription expired. Please create a new one.")
       end
@@ -393,7 +399,7 @@ module Telegram
       end
 
       # Single low-stock check after the whole batch (not per-Rx).
-      LowStockChecker.new(remedy.reload).check!
+      LowStockChecker.check_after_change(remedy)
       conversation.update_state!("pending_prescription" => nil)
 
       first = created_rx.first
@@ -536,8 +542,8 @@ module Telegram
 
       return reply("No pending adjustment to confirm.") unless pending
 
-      created = Time.parse(pending["created_at"]) rescue nil
-      if created && created < 10.minutes.ago
+      created = Time.parse(pending["created_at"].to_s) rescue nil
+      if created.nil? || created < 10.minutes.ago
         conversation.update_state!("pending_adjustment" => nil)
         return reply("Adjustment expired. Please try again.")
       end
@@ -553,10 +559,9 @@ module Telegram
         reason: pending["reason"]
       )
       conversation.update_state!("pending_adjustment" => nil)
-      LowStockChecker.new(remedy.reload).check!
+      LowStockChecker.check_after_change(remedy)
 
-      sign = adjustment.delta >= 0 ? "+" : ""
-      reply("Stock adjusted!\n#{remedy.display_name}: #{remedy.remaining_granules}/#{remedy.total_granules}g (#{sign}#{adjustment.delta}g)")
+      reply("Stock adjusted!\n#{remedy.display_name}: #{remedy.remaining_granules}/#{remedy.total_granules}g (#{adjustment.signed_delta}g)")
     end
 
     # Structured resolution result. Returns one of:
@@ -565,7 +570,7 @@ module Telegram
     #   { kind: :wrong_potency, suggestion: "Available Belladonna: 200K." }   (name matches but potency/scale filter excludes)
     #   { kind: :unknown_name, suggestion: "Did you mean Belladonna / Arnica Montana?" }  (no name match in family; suggestion may be nil if empty inventory)
     def resolve_remedy_for(name, potency = nil, scale = nil)
-      base_scope = @family.remedies.where("name LIKE ? ESCAPE '\\'", "%#{sanitize_like(name)}%")
+      base_scope = @family.remedies.name_matches(name)
       filtered = base_scope
       filtered = filtered.where(potency: potency.to_s.first(MAX_POTENCY_LEN)) if potency.present?
       filtered = filtered.where(scale: scale.to_s.first(MAX_SCALE_LEN)) if scale.present?
