@@ -115,3 +115,15 @@ the actual JSON output. Increasing to 2000 fixed this — all messages now produ
 - **Conversation compaction** — could improve long Telegram conversations (currently limited
   to 10 messages)
 - **Structured output schemas** — GLM API may support JSON schema enforcement in future
+
+## Automated harness (added 2026-07)
+
+Both this test and the later GLM -> Kimi K2.6 migration were judged by hand-eyeballing a
+handful of runs — see `doc/eval-harness.md` for a harness that makes the *next* change
+measurable instead of anecdotal. `bin/rails test test/services/vision/parse_regression_test.rb`
+is a CI-safe, no-network suite pinning `Vision::BaseAdapter#parse_response` against fixture
+responses. `bin/rails eval:router` transcribes the 11-message table above into
+`test/fixtures/files/eval/router_golden.jsonl` and reproduces that 11/11 (100%) result against the
+live router LLM on demand; `bin/rails eval:vision` scores vision precision/recall against a
+YAML golden set. Both rake tasks are network-gated and skip cleanly (exit 0) without an API
+key/fixtures, so they're never run in CI.

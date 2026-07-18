@@ -14,6 +14,7 @@ module Vision
         f.options.open_timeout = open_timeout
       end
 
+      started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       response = conn.post do |req|
         req.headers["Authorization"] = "Bearer #{api_key}"
         body = {
@@ -30,7 +31,7 @@ module Vision
         req.body = body
       end
 
-      handle_vision_response(response, provider_label, max_logged: MAX_LOGGED_CONTENT)
+      handle_vision_response(response, provider_label, max_logged: MAX_LOGGED_CONTENT, started_at: started_at)
     rescue Faraday::TimeoutError, Timeout::Error => e
       Rails.logger.error("Vision API timeout (#{provider_label}): #{e.class} #{e.message}")
       raise Vision::TransientError, "#{provider_label} timeout: #{e.message}"

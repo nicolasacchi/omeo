@@ -370,6 +370,188 @@ module Telegram
       assert_match(/No pending adjustment/i, Thread.current[:_sent].last[:text])
     end
 
+    # --- L1: pending-state visibility (booleans-only context flags) ---
+
+    test "build_messages appends a booleans-only context flags line, with no inventory data, when a pending prescription exists" do
+      remedy = @family.remedies.create!(name: "ContextRemedy", potency: "30", scale: "CH", total_granules: 80, remaining_granules: 80)
+      conv = @user.telegram_conversations.create!(
+        chat_id: @chat_id, flow: "ai_chat",
+        state: { "messages" => [], "pending_prescription" => {
+          "remedy_id" => remedy.id, "member_ids" => [], "granules_per_dose" => 3, "doses_per_day" => 3,
+          "days" => 3, "total" => 27, "created_at" => Time.current.iso8601
+        } },
+        expires_at: 30.minutes.from_now
+      )
+
+      built = @router.send(:build_messages, conv)
+
+      assert_equal AiRouter::REINFORCEMENT, built.last[:content], "reinforcement must remain the final message"
+      flags_msg = built[-2]
+      assert_equal "system", flags_msg[:role]
+      assert_match(/\AContext flags: pending_prescription=true, pending_adjustment=false, pending_scan=false\z/, flags_msg[:content])
+      refute_includes flags_msg[:content], "ContextRemedy"
+      refute_includes flags_msg[:content], "80"
+      refute_includes flags_msg[:content], remedy.id.to_s
+    end
+
+    test "build_messages context flags reflect pending_adjustment and pending_scan independently" do
+      remedy = @family.remedies.create!(name: "FlagAdj", potency: "30", scale: "CH", total_granules: 80, remaining_granules: 60)
+      conv = @user.telegram_conversations.create!(
+        chat_id: @chat_id, flow: "ai_chat",
+        state: { "messages" => [], "pending_adjustment" => {
+          "remedy_id" => remedy.id, "new_granules" => 40, "adjustment_type" => "spillage", "created_at" => Time.current.iso8601
+        } },
+        expires_at: 30.minutes.from_now
+      )
+      session = @family.scan_sessions.create!(user: @user, source: :telegram, status: :pending_review)
+      @user.telegram_conversations.create!(
+        chat_id: @chat_id, flow: "scan_correction",
+        state: { "scan_session_id" => session.id, "messages" => [] },
+        expires_at: 30.minutes.from_now
+      )
+
+      built = @router.send(:build_messages, conv)
+      flags_msg = built[-2][:content]
+      assert_match(/pending_prescription=false/, flags_msg)
+      assert_match(/pending_adjustment=true/, flags_msg)
+      assert_match(/pending_scan=true/, flags_msg)
+    end
+
+    test "pending_scan is false while the scan session is still processing (nothing to confirm yet)" do
+      session = @family.scan_sessions.create!(user: @user, source: :telegram, status: :processing)
+      @user.telegram_conversations.create!(
+        chat_id: @chat_id, flow: "scan_correction",
+        state: { "scan_session_id" => session.id, "messages" => [] },
+        expires_at: 30.minutes.from_now
+      )
+      conv = @user.telegram_conversations.create!(
+        chat_id: @chat_id, flow: "ai_chat", state: { "messages" => [] }, expires_at: 30.minutes.from_now
+      )
+
+      flags_msg = @router.send(:build_messages, conv)[-2][:content]
+      assert_match(/pending_scan=false/, flags_msg)
+    end
+
+    # --- L2: adjust_inventory delta semantics (amount / fraction_remaining) ---
+
+    test "adjust_inventory with a negative amount delta computes the absolute new_granules server-side, clamped at 0" do
+      remedy = @family.remedies.create!(name: "AmountAdj", potency: "30", scale: "CH", total_granules: 80, remaining_granules: 60)
+      stub_llm({ "action" => "adjust_inventory", "params" => {
+        "remedy_name" => "AmountAdj", "potency" => "30", "scale" => "CH",
+        "amount" => -70, "adjustment_type" => "spillage"
+      } })
+      @router.process("I spilled a lot of AmountAdj")
+
+      pending = @user.telegram_conversations.where(flow: "ai_chat").order(:id).last.state_data["pending_adjustment"]
+      assert_equal 0, pending["new_granules"], "60 - 70 must clamp to 0, not go negative"
+    end
+
+    test "adjust_inventory with a positive amount delta clamps at tube capacity" do
+      remedy = @family.remedies.create!(name: "OverAdj", potency: "30", scale: "CH", total_granules: 80, remaining_granules: 60)
+      stub_llm({ "action" => "adjust_inventory", "params" => {
+        "remedy_name" => "OverAdj", "potency" => "30", "scale" => "CH",
+        "amount" => 50, "adjustment_type" => "other"
+      } })
+      @router.process("found more OverAdj")
+
+      pending = @user.telegram_conversations.where(flow: "ai_chat").order(:id).last.state_data["pending_adjustment"]
+      assert_equal 80, pending["new_granules"], "60 + 50 must clamp to the 80 tube capacity"
+    end
+
+    test "adjust_inventory with fraction_remaining computes the absolute new_granules from tube capacity" do
+      remedy = @family.remedies.create!(name: "FracAdj", potency: "30", scale: "CH", total_granules: 80, remaining_granules: 60)
+      stub_llm({ "action" => "adjust_inventory", "params" => {
+        "remedy_name" => "FracAdj", "potency" => "30", "scale" => "CH",
+        "fraction_remaining" => 0.5, "adjustment_type" => "lost_tube"
+      } })
+      @router.process("ho perso meta del tubo di FracAdj")
+
+      pending = @user.telegram_conversations.where(flow: "ai_chat").order(:id).last.state_data["pending_adjustment"]
+      assert_equal 40, pending["new_granules"], "80 total x 0.5 = 40"
+    end
+
+    test "adjust_inventory with neither amount, fraction_remaining, nor new_granules asks for clarification instead of defaulting to zero" do
+      @family.remedies.create!(name: "NoDeltaAdj", potency: "30", scale: "CH", total_granules: 80, remaining_granules: 60)
+      stub_llm({ "action" => "adjust_inventory", "params" => {
+        "remedy_name" => "NoDeltaAdj", "potency" => "30", "scale" => "CH", "adjustment_type" => "other"
+      } })
+      @router.process("something changed with NoDeltaAdj")
+
+      assert_match(/how much changed/i, Thread.current[:_sent].last[:text])
+      conv = @user.telegram_conversations.where(flow: "ai_chat").order(:id).last
+      assert_nil conv&.state_data&.dig("pending_adjustment")
+    end
+
+    # --- L5: cancel_pending (text path) ---
+
+    test "cancel_pending clears both pending prescription and adjustment; a following yes finds nothing to confirm" do
+      remedy = @family.remedies.create!(name: "CancelRx", potency: "30", scale: "CH", total_granules: 200, remaining_granules: 200)
+      @user.telegram_conversations.create!(
+        chat_id: @chat_id, flow: "ai_chat",
+        state: { "messages" => [],
+          "pending_prescription" => {
+            "remedy_id" => remedy.id, "member_ids" => [], "granules_per_dose" => 3, "doses_per_day" => 3,
+            "days" => 3, "total" => 27, "created_at" => Time.current.iso8601
+          },
+          "pending_adjustment" => {
+            "remedy_id" => remedy.id, "new_granules" => 100, "adjustment_type" => "spillage", "created_at" => Time.current.iso8601
+          } },
+        expires_at: 30.minutes.from_now
+      )
+
+      stub_llm({ "action" => "cancel_pending", "params" => {} })
+      @router.process("no")
+      assert_match(/Cancelled/i, Thread.current[:_sent].last[:text])
+
+      conv = @user.telegram_conversations.where(flow: "ai_chat").order(:id).last
+      assert_nil conv.state_data["pending_prescription"]
+      assert_nil conv.state_data["pending_adjustment"]
+
+      stub_llm({ "action" => "confirm_prescription", "params" => {} })
+      @router.process("yes")
+      assert_match(/No pending prescription/i, Thread.current[:_sent].last[:text])
+      assert_equal 0, @family.prescriptions.where(remedy: remedy).count
+
+      stub_llm({ "action" => "confirm_adjustment", "params" => {} })
+      @router.process("yes")
+      assert_match(/No pending adjustment/i, Thread.current[:_sent].last[:text])
+      assert_equal 200, remedy.reload.remaining_granules
+    end
+
+    # --- L9: nested Array-of-Hash sanitization ---
+
+    test "validate_action sanitizes string values nested inside array-of-hash params (scan_correction.corrections)" do
+      action = { "action" => "scan_correction", "params" => { "corrections" => [
+        { "index" => 1, "name" => "Belladonna<script>", "potency" => "30&", "scale" => "CH" },
+        { "index" => 2, "name" => "B" * 300 }
+      ] } }
+      out = @router.send(:validate_action, action)
+      corrections = out["params"]["corrections"]
+
+      assert_equal "Belladonnascript", corrections[0]["name"]
+      refute_includes corrections[0]["name"], "<"
+      assert_equal "30", corrections[0]["potency"]
+      assert_equal 1, corrections[0]["index"], "non-string values (Integer index) pass through untouched"
+      assert_equal 200, corrections[1]["name"].length
+    end
+
+    test "scan_correction dispatch applies to sanitized nested correction names" do
+      session = @family.scan_sessions.create!(user: @user, source: :telegram, status: :pending_review)
+      item = session.scan_items.create!(remedy_name: "Placeholder", potency: "30", scale: "CH")
+      @user.telegram_conversations.create!(
+        chat_id: @chat_id, flow: "scan_correction",
+        state: { "scan_session_id" => session.id, "messages" => [] },
+        expires_at: 30.minutes.from_now
+      )
+
+      stub_llm({ "action" => "scan_correction", "params" => { "corrections" => [
+        { "index" => 1, "name" => "Sulphur<b>", "potency" => "30", "scale" => "CH" }
+      ] } })
+      @router.process("fix tube 1")
+
+      assert_equal "Sulphurb", item.reload.remedy_name
+    end
+
     test "show_inventory caps the listing and notes the remainder" do
       45.times { |i| @family.remedies.create!(name: "Remedy#{format('%03d', i)}", potency: "30", scale: "CH", total_granules: 80, remaining_granules: 80) }
       stub_llm({ "action" => "show_inventory", "params" => {} })

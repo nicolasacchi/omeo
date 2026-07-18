@@ -1,0 +1,1 @@
+{"tubes":[{"remedy_name":"Belladonna","potency":"30","scale":"CH","brand":"Boiron","tube_type":"granules","confidence":0.9},{"remedy_name":"Sulphur","potency":"200","scale":"K","brand":"Boiron","tube_type":"granules","confidence":0.75}]}

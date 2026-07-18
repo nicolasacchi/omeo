@@ -1,0 +1,25 @@
+# Golden set for `rake eval:vision` — maps an image filename (relative to
+# test/fixtures/files/eval/) to the list of tubes a human has confirmed are
+# actually in that photo. rake eval:vision scores Vision::Adapter.instance's
+# extraction (AFTER RemedyNormalizer, matching the real ProcessScanJob
+# pipeline — see doc/eval-harness.md) against this list as (name, potency,
+# scale) triples and prints precision/recall.
+#
+# This ships EMPTY on purpose: no real tube photos are committed here (avoid
+# shipping user photos into git). With no entries, `rake eval:vision` is a
+# documented no-op — see test/fixtures/files/eval/README.md for how to add
+# your own anonymized photos + expectations locally.
+#
+# Format once populated:
+#
+# tray_01.jpg:
+#   - name: Belladonna
+#     potency: "30"
+#     scale: CH
+#   - name: Arnica Montana
+#     potency: "9"
+#     scale: CH
+# tray_02.jpg:
+#   - name: Nux Vomica
+#     potency: "200"
+#     scale: K

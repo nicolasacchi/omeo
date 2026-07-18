@@ -16,7 +16,7 @@ module Telegram
 
     ALLOWED_ACTIONS = %w[
       show_inventory show_remedy create_prescription confirm_prescription
-      adjust_inventory confirm_adjustment
+      adjust_inventory confirm_adjustment cancel_pending
       show_history show_stock_alerts show_members
       scan_correction confirm_scan reply
     ].freeze
@@ -61,8 +61,12 @@ module Telegram
         {"action":"show_remedy","params":{"name":"remedy name","potency":"30","scale":"CH"}}
         User asks about a specific remedy. Potency/scale optional.
 
-        {"action":"adjust_inventory","params":{"remedy_name":"remedy name","potency":"30","scale":"CH","new_granules":50,"adjustment_type":"spillage","reason":"optional note"}}
-        User reports lost, spilled, damaged tubes or wants to correct stock. adjustment_type: spillage, lost_tube, recount, damage, other. Include potency and scale when known.
+        {"action":"adjust_inventory","params":{"remedy_name":"remedy name","potency":"30","scale":"CH","amount":-10,"adjustment_type":"spillage","reason":"optional note"}}
+        User reports lost, spilled, damaged tubes, or otherwise changed stock. You do NOT know the current stock level — NEVER invent a total. Describe the CHANGE using exactly one of these params:
+        - "amount": signed integer delta (negative = lost/spilled/used, positive = found/added), when the user gives or implies a count (e.g. "spilled 10 granules" → -10).
+        - "fraction_remaining": a number from 0 to 1 for how much of the tube is left, when the user describes a fraction/proportion (e.g. "lost half" → 0.5, "a third left" → 0.33).
+        - "new_granules": ONLY when the user states an exact recount (e.g. "I counted 35 left" → 35).
+        adjustment_type: spillage, lost_tube, recount, damage, other. Include potency and scale when known.
 
         {"action":"confirm_adjustment","params":{}}
         User confirms a pending stock adjustment.
@@ -94,21 +98,30 @@ module Telegram
         {"action":"show_members","params":{}}
         User asks about family members.
 
+        {"action":"cancel_pending","params":{}}
+        User declines or cancels a pending prescription or adjustment that was just summarized to them ("no", "annulla", "cancel", "non confermare").
+
         {"action":"reply","params":{"text":"brief response"}}
         Greetings, thanks, or questions outside your scope. Keep brief. For medical questions: say you only manage inventory.
 
         ## DISAMBIGUATION RULES
 
-        When user says "yes", "ok", "si", "confirm", "do it" — check conversation context:
-        - If there is a pending prescription → use confirm_prescription
-        - If there is a pending adjustment → use confirm_adjustment
-        - If there is a pending scan → use confirm_scan
-        - If nothing pending → use reply with "Nothing to confirm."
+        Every turn includes a system line "Context flags: pending_prescription=<bool>, pending_adjustment=<bool>, pending_scan=<bool>" computed from server-side state — always check it before interpreting a bare "yes"/"no"-type reply.
+
+        When user says "yes", "ok", "si", "confirm", "do it":
+        - If pending_prescription=true → use confirm_prescription
+        - Else if pending_adjustment=true → use confirm_adjustment
+        - Else if pending_scan=true → use confirm_scan
+        - Else → use reply with "Nothing to confirm."
+
+        When user says "no", "annulla", "cancel", "non confermare":
+        - If pending_prescription=true or pending_adjustment=true → use cancel_pending
+        - Else → use reply
 
         ## EXAMPLES
 
         User: "mostrami l'inventario" → {"action":"show_inventory","params":{}}
-        User: "ho perso meta della belladonna 30ch" → {"action":"adjust_inventory","params":{"remedy_name":"Belladonna","potency":"30","scale":"CH","new_granules":40,"adjustment_type":"lost_tube","reason":"perso meta tubo"}}
+        User: "ho perso meta della belladonna 30ch" → {"action":"adjust_inventory","params":{"remedy_name":"Belladonna","potency":"30","scale":"CH","fraction_remaining":0.5,"adjustment_type":"lost_tube","reason":"perso meta tubo"}}
         User: "prendi 3 granuli di arnica 30ch per marco, 3 volte al giorno per 5 giorni" → {"action":"create_prescription","params":{"remedy_name":"Arnica Montana","potency":"30","scale":"CH","members":["Marco"],"granules_per_dose":3,"doses_per_day":3,"days":5}}
         User: "prescribi belladonna 30ch per marco e giulia, 3 granuli 3 volte al giorno per 3 giorni" → {"action":"create_prescription","params":{"remedy_name":"Belladonna","potency":"30","scale":"CH","members":["Marco","Giulia"],"granules_per_dose":3,"doses_per_day":3,"days":3}}
         User: "cosa sta finendo?" → {"action":"show_stock_alerts","params":{}}
@@ -145,8 +158,39 @@ module Telegram
         msgs << { role: "user", content: msg["content"].to_s.first(MAX_MESSAGE_LENGTH) }
       end
 
+      msgs << { role: "system", content: context_flags_line(conversation) }
       msgs << { role: "system", content: REINFORCEMENT }
       msgs
+    end
+
+    # --- Security: booleans ONLY, computed server-side — no remedy names,
+    # potencies, counts, or any other inventory data may cross into the prompt.
+    # Lets the model correctly disambiguate a bare "yes"/"no" without us ever
+    # replaying the pending payload's contents (see DISAMBIGUATION RULES).
+    def context_flags_line(conversation)
+      "Context flags: pending_prescription=#{pending_prescription?(conversation)}, " \
+        "pending_adjustment=#{pending_adjustment?(conversation)}, pending_scan=#{pending_scan?}"
+    end
+
+    def pending_prescription?(conversation)
+      conversation.state_data["pending_prescription"].present?
+    end
+
+    def pending_adjustment?(conversation)
+      conversation.state_data["pending_adjustment"].present?
+    end
+
+    # Mirrors the scan lookup in dispatch_confirm_scan/dispatch_scan_correction:
+    # the scan_correction conversation carries the scan_session_id. Only
+    # pending_review counts as "pending" — a scan still `processing` has
+    # nothing yet to confirm.
+    def pending_scan?
+      conversation = scan_conversation
+      session_id = conversation&.state_data&.dig("scan_session_id")
+      return false unless session_id
+
+      session = ScanSession.find_by(id: session_id, family: @family)
+      session.present? && session.pending_review?
     end
 
     # --- Security: strict JSON parsing, never leak raw LLM output ---
@@ -175,16 +219,34 @@ module Telegram
           if value.is_a?(String)
             params[key] = value.first(MAX_PARAM_LEN).gsub(/[<>&]/, "")
           elsif value.is_a?(Array)
-            params[key] = value.map { |v| v.is_a?(String) ? v.first(MAX_PARAM_LEN).gsub(/[<>&]/, "") : v }
+            # Recurse one level into Array-of-Hash params (e.g.
+            # scan_correction.corrections:[{index,name,potency,scale}]) so
+            # nested String values get the same strip+cap as top-level
+            # scalars/array-of-string params above — mirrors that sanitization.
+            params[key] = value.map do |v|
+              case v
+              when String then v.first(MAX_PARAM_LEN).gsub(/[<>&]/, "")
+              when Hash then sanitize_hash_strings(v)
+              else v
+              end
+            end
           end
         end
         %w[granules_per_dose doses_per_day days limit].each do |key|
           params[key] = params[key].to_i.clamp(1, 100) if params[key].present?
         end
         params["new_granules"] = params["new_granules"].to_i.clamp(0, 10_000) if params.key?("new_granules")
+        params["amount"] = params["amount"].to_i.clamp(-10_000, 10_000) if params.key?("amount")
+        params["fraction_remaining"] = params["fraction_remaining"].to_f.clamp(0.0, 1.0) if params.key?("fraction_remaining")
       end
 
       action
+    end
+
+    # One level of nested sanitization for hashes found inside array params —
+    # strip < > & and length-cap every String value, leave other types as-is.
+    def sanitize_hash_strings(hash)
+      hash.transform_values { |v| v.is_a?(String) ? v.first(MAX_PARAM_LEN).gsub(/[<>&]/, "") : v }
     end
 
     def dispatch(action)
@@ -202,6 +264,8 @@ module Telegram
         dispatch_adjust_inventory(action["params"])
       when "confirm_adjustment"
         dispatch_confirm_adjustment
+      when "cancel_pending"
+        dispatch_cancel_pending
       when "show_history"
         dispatch_history(action["params"])
       when "show_stock_alerts"
@@ -505,7 +569,10 @@ module Telegram
       end
       remedy = resolved[:remedy]
 
-      new_granules = params["new_granules"].to_i
+      new_granules = compute_new_granules(remedy, params)
+      if new_granules.nil?
+        return reply("How much changed? e.g. \"spilled 10 granules\", \"lost half\", or \"I counted 35 left\".")
+      end
       if new_granules > remedy.total_granules
         return reply("New stock (#{new_granules}) can't exceed tube capacity (#{remedy.total_granules}).")
       end
@@ -535,6 +602,31 @@ module Telegram
       summary += "\n\nConfirm? (yes/no)"
 
       reply(summary)
+    end
+
+    # The model never sees current stock, so it can only describe a CHANGE —
+    # never the resulting total. Resolve that change into the absolute value
+    # here, from the real remaining_granules, in priority order: an explicit
+    # signed delta, then a fraction of tube capacity, then (only for an
+    # explicit recount) the literal new_granules value as-is. Returns nil when
+    # none of the three params were given.
+    def compute_new_granules(remedy, params)
+      if params.key?("amount")
+        (remedy.remaining_granules + params["amount"].to_i).clamp(0, remedy.total_granules)
+      elsif params.key?("fraction_remaining")
+        (remedy.total_granules * params["fraction_remaining"].to_f).round.clamp(0, remedy.total_granules)
+      elsif params.key?("new_granules")
+        params["new_granules"].to_i
+      end
+    end
+
+    def dispatch_cancel_pending
+      conversation = find_or_create_conversation
+      # Clear BOTH pending kinds — the model isn't required to know which one
+      # is active, and a stale "yes" after this must find nothing to confirm.
+      conversation.claim_pending!("pending_prescription")
+      conversation.claim_pending!("pending_adjustment")
+      reply("Cancelled.")
     end
 
     def dispatch_confirm_adjustment

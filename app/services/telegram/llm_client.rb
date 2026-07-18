@@ -15,6 +15,7 @@ module Telegram
     # Returns the raw assistant content String on success, :error on a non-2xx
     # response, or :timeout when the request times out. Never raises.
     def chat(messages)
+      started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       response = connection.post do |req|
         req.headers["Authorization"] = "Bearer #{api_key}"
         body = {
@@ -27,6 +28,8 @@ module Telegram
         req.body = body
       end
 
+      log_usage(response.body, elapsed_ms_since(started_at))
+
       unless response.success?
         Rails.logger.error("AiRouter LLM error: #{response.status}")
         return :error
@@ -34,10 +37,29 @@ module Telegram
 
       response.body.dig("choices", 0, "message", "content")
     rescue Faraday::TimeoutError
+      Rails.logger.info("ai_router.llm.usage model=#{model_name} elapsed_ms=#{elapsed_ms_since(started_at)} timeout=true")
       :timeout
     end
 
     private
+
+    def elapsed_ms_since(started_at)
+      ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at) * 1000).round
+    end
+
+    # Structured, same spirit as Vision::BaseAdapter#handle_vision_response's
+    # usage logging — token counts + latency for every chat call, not just
+    # failures, so router responsiveness/cost is observable in prod logs.
+    def log_usage(body, elapsed_ms)
+      usage = body.is_a?(Hash) ? body["usage"] : nil
+      Rails.logger.info(
+        "ai_router.llm.usage model=#{model_name} " \
+        "prompt_tokens=#{usage&.dig('prompt_tokens').inspect} " \
+        "completion_tokens=#{usage&.dig('completion_tokens').inspect} " \
+        "total_tokens=#{usage&.dig('total_tokens').inspect} " \
+        "elapsed_ms=#{elapsed_ms}"
+      )
+    end
 
     def connection
       Faraday.new(url: api_url) do |f|
@@ -68,8 +90,18 @@ module Telegram
       ENV.fetch("AI_ROUTER_TEMPERATURE", DEFAULT_TEMPERATURE.to_s).to_f
     end
 
+    # Polarity depends on the endpoint: Moonshot/Kimi burns the whole max_tokens
+    # budget on reasoning_content when thinking is left enabled (see
+    # Vision::KimiAdapter#thinking_disabled? — same finding, mirrored here), so
+    # a moonshot api_url defaults to disabled and needs an explicit "enabled" to
+    # opt back in. GLM's default (thinking enabled unless explicitly disabled)
+    # is unchanged.
     def thinking_disabled?
-      ENV["AI_ROUTER_THINKING"] == "disabled"
+      if api_url.include?("moonshot")
+        ENV["AI_ROUTER_THINKING"] != "enabled"
+      else
+        ENV["AI_ROUTER_THINKING"] == "disabled"
+      end
     end
   end
 end
