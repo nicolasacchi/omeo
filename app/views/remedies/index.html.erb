@@ -2,6 +2,7 @@
   <h1 class="text-2xl font-bold text-stone-800"><%= t(".title") %></h1>
   <div class="flex gap-2">
     <%= link_to new_scan_session_path, class: "px-4 py-2 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 text-sm font-medium inline-flex items-center gap-1.5" do %><%= icon(:camera) %><%= t(".scan_button") %><% end %>
+    <%= link_to new_remedy_path, class: "px-4 py-2 border border-emerald-700 text-emerald-700 rounded-lg hover:bg-emerald-50 text-sm font-medium inline-flex items-center gap-1.5" do %><%= icon(:plus) %><%= t(".new_button") %><% end %>
   </div>
 </div>
 

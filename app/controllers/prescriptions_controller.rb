@@ -14,25 +14,57 @@ class PrescriptionsController < ApplicationController
     load_form_data
   end
 
+  # Mirrors Telegram::AiRouter#dispatch_create_prescription /
+  # #dispatch_confirm_prescription: 0 members -> one family-less prescription
+  # (unchanged legacy path); >1 members -> one Prescription per member, all
+  # created atomically. The upfront `remaining_granules < total_needed` check
+  # is a fast-fail UX nicety (matches the bot's pre-confirm check); the real
+  # correctness guarantee is each member's save_and_deduct! re-locking and
+  # re-reading the remedy inside the shared transaction, so a concurrent
+  # drain between the pre-check and the loop still can't over-deduct -- the
+  # whole batch rolls back together.
   def create
-    @prescription = current_family.prescriptions.build(prescription_params.except(:remedy_id, :family_member_id))
-    @prescription.user = current_user
-    @prescription.remedy = current_family.remedies.find(prescription_params[:remedy_id])
-    @prescription.family_member = resolve_family_member(prescription_params[:family_member_id])
+    remedy = current_family.remedies.find(prescription_params[:remedy_id])
+    members = resolve_family_members(prescription_params[:family_member_ids])
+    attrs = prescription_params.except(:remedy_id, :family_member_ids)
 
-    @prescription.save_and_deduct!
-    @prescription.schedule_reminders!
-    LowStockChecker.check_after_change(@prescription.remedy)
-    redirect_to @prescription, notice: t("flash.prescriptions.created", granules: @prescription.total_deducted)
+    @prescription = build_prescription(attrs, remedy, members.first)
+    @prescription.calculate_total_deducted
+    per_person = @prescription.total_deducted
+    total_needed = per_person * [ members.size, 1 ].max
+
+    if members.size > 1
+      if remedy.remaining_granules < total_needed
+        raise Prescription::InsufficientStock, "have #{remedy.remaining_granules}, need #{total_needed}"
+      end
+
+      created = []
+      Prescription.transaction do
+        members.each do |member|
+          rx = build_prescription(attrs, remedy, member)
+          rx.save_and_deduct!
+          created << rx
+        end
+      end
+      created.each(&:schedule_reminders!)
+      LowStockChecker.check_after_change(remedy)
+      redirect_to prescriptions_path, notice: t("flash.prescriptions.created", granules: total_needed)
+    else
+      @prescription.save_and_deduct!
+      @prescription.schedule_reminders!
+      LowStockChecker.check_after_change(@prescription.remedy)
+      redirect_to @prescription, notice: t("flash.prescriptions.created", granules: @prescription.total_deducted)
+    end
   rescue Prescription::InsufficientStock
     load_form_data
     flash.now[:alert] = t("flash.prescriptions.insufficient_stock_create",
-      remedy: @prescription.remedy.display_name,
-      available: @prescription.remedy.remaining_granules,
-      needed: @prescription.total_deducted)
+      remedy: remedy.display_name,
+      available: remedy.remaining_granules,
+      needed: total_needed)
     render :new, status: :unprocessable_entity
-  rescue ActiveRecord::RecordInvalid
+  rescue ActiveRecord::RecordInvalid => e
     load_form_data
+    @prescription = e.record if e.record
     render :new, status: :unprocessable_entity
   end
 
@@ -47,9 +79,11 @@ class PrescriptionsController < ApplicationController
     old_remedy = @prescription.remedy
     old_total = @prescription.total_deducted
 
-    @prescription.assign_attributes(prescription_params.except(:remedy_id, :family_member_id))
+    @prescription.assign_attributes(prescription_params.except(:remedy_id, :family_member_ids))
     @prescription.remedy = current_family.remedies.find(prescription_params[:remedy_id])
-    @prescription.family_member = resolve_family_member(prescription_params[:family_member_id])
+    # A Prescription has exactly one family_member; if the (shared) multi-select
+    # form yields more than one id during an edit, only the first is honored.
+    @prescription.family_member = resolve_family_members(prescription_params[:family_member_ids]).first
 
     Prescription.transaction do
       @prescription.recalculate_and_reconcile_inventory!(old_remedy, old_total)
@@ -106,10 +140,22 @@ class PrescriptionsController < ApplicationController
     redirect_to @prescription, alert: t("flash.prescriptions.not_active")
   end
 
-  # Resolve a family_member id through the current family so a foreign id raises
+  # Resolve family_member ids through the current family so a foreign id raises
   # RecordNotFound (404) rather than silently attaching another family's member.
-  def resolve_family_member(id)
-    id.present? ? current_family.family_members.find(id) : nil
+  # Blank ids (e.g. the empty-string entry a multiple <select> submits when
+  # nothing is picked) are dropped; an empty/absent list resolves to [].
+  def resolve_family_members(raw_ids)
+    ids = Array(raw_ids).reject(&:blank?).map(&:to_i).uniq
+    return [] if ids.empty?
+    current_family.family_members.find(ids)
+  end
+
+  def build_prescription(attrs, remedy, member)
+    rx = current_family.prescriptions.build(attrs)
+    rx.user = current_user
+    rx.remedy = remedy
+    rx.family_member = member
+    rx
   end
 
   def load_form_data
@@ -119,8 +165,8 @@ class PrescriptionsController < ApplicationController
 
   def prescription_params
     params.require(:prescription).permit(
-      :remedy_id, :family_member_id, :granules_per_dose,
-      :doses_per_day, :days, :reminders_enabled, reminder_times: []
+      :remedy_id, :granules_per_dose,
+      :doses_per_day, :days, :reminders_enabled, reminder_times: [], family_member_ids: []
     )
   end
 end

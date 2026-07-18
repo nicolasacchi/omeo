@@ -1,0 +1,39 @@
+<div class="max-w-md mx-auto">
+  <h1 class="text-xl font-bold text-stone-800 mb-6"><%= t(".title") %></h1>
+
+  <%= form_with model: @remedy, url: remedies_path, method: :post, class: "space-y-4" do |f| %>
+    <%= render "devise/shared/error_messages", resource: @remedy %>
+    <div>
+      <%= f.label :name, t(".name_label"), class: "block text-sm font-medium text-stone-700 mb-1" %>
+      <%= f.text_field :name, class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" %>
+    </div>
+
+    <div class="grid grid-cols-2 gap-3">
+      <div>
+        <%= f.label :potency, t(".potency_label"), class: "block text-sm font-medium text-stone-700 mb-1" %>
+        <%= f.text_field :potency, class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" %>
+      </div>
+      <div>
+        <%= f.label :scale, t(".scale_label"), class: "block text-sm font-medium text-stone-700 mb-1" %>
+        <%= f.select :scale, Vision::BaseAdapter::CANONICAL_SCALES, { prompt: t(".scale_prompt") },
+            class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" %>
+      </div>
+    </div>
+
+    <div>
+      <%= f.label :total_granules, t(".total_granules_label"), class: "block text-sm font-medium text-stone-700 mb-1" %>
+      <%= f.number_field :total_granules, min: 1, class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" %>
+      <p class="text-xs text-stone-400 mt-1"><%= t(".total_granules_hint") %></p>
+    </div>
+
+    <div>
+      <%= f.label :brands, t(".brands_label"), class: "block text-sm font-medium text-stone-700 mb-1" %>
+      <%= f.text_field :brands, class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500", placeholder: t(".brands_placeholder") %>
+    </div>
+
+    <div class="flex gap-3">
+      <button type="submit" class="px-4 py-2 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 text-sm font-medium cursor-pointer inline-flex items-center gap-1.5"><%= icon(:check) %><%= t(".save") %></button>
+      <%= link_to remedies_path, class: "px-4 py-2 border border-stone-300 rounded-lg hover:bg-stone-50 text-sm inline-flex items-center gap-1" do %><%= icon(:x_mark) %><%= t(".cancel") %><% end %>
+    </div>
+  <% end %>
+</div>

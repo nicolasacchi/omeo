@@ -18,7 +18,7 @@ module Telegram
       show_inventory show_remedy create_prescription confirm_prescription
       adjust_inventory confirm_adjustment cancel_pending
       show_history show_stock_alerts show_members
-      scan_correction confirm_scan reply
+      scan_correction confirm_scan record_dose reply
     ].freeze
 
     def initialize(user, chat_id)
@@ -85,6 +85,9 @@ module Telegram
         {"action":"show_history","params":{"limit":10}}
         User asks about past or recent prescriptions.
 
+        {"action":"record_dose","params":{"remedy_name":"remedy name","status":"taken"}}
+        User reports having taken or skipped a scheduled dose ("took the arnica", "ho preso l'arnica", "skip today", "ho saltato la dose di oggi"). `status` is "taken" or "skipped" — default "taken" when the user doesn't say otherwise. Include remedy_name whenever a remedy is named or clear from context; omit it only when the user gives no clue which remedy (the server will ask which one if that's ambiguous).
+
         ## SCAN ACTIONS
 
         {"action":"scan_correction","params":{"corrections":[{"index":1,"name":"Remedy Name","potency":"30","scale":"CH"}]}}
@@ -125,6 +128,8 @@ module Telegram
         User: "prendi 3 granuli di arnica 30ch per marco, 3 volte al giorno per 5 giorni" → {"action":"create_prescription","params":{"remedy_name":"Arnica Montana","potency":"30","scale":"CH","members":["Marco"],"granules_per_dose":3,"doses_per_day":3,"days":5}}
         User: "prescribi belladonna 30ch per marco e giulia, 3 granuli 3 volte al giorno per 3 giorni" → {"action":"create_prescription","params":{"remedy_name":"Belladonna","potency":"30","scale":"CH","members":["Marco","Giulia"],"granules_per_dose":3,"doses_per_day":3,"days":3}}
         User: "cosa sta finendo?" → {"action":"show_stock_alerts","params":{}}
+        User: "ho preso l'arnica" → {"action":"record_dose","params":{"remedy_name":"Arnica","status":"taken"}}
+        User: "skip today" → {"action":"record_dose","params":{"status":"skipped"}}
       SYSTEM
     end
 
@@ -276,6 +281,8 @@ module Telegram
         dispatch_scan_correction(action["params"])
       when "confirm_scan"
         dispatch_confirm_scan
+      when "record_dose"
+        dispatch_record_dose(action["params"])
       when "reply"
         text = action.dig("params", "text") || "OK"
         reply(text.first(500))
@@ -551,6 +558,42 @@ module Telegram
       conversation.destroy
 
       reply("#{session.scan_items.count} remedies added to inventory!")
+    end
+
+    # Records a taken/skipped DoseEvent against the most relevant ACTIVE
+    # prescription for the named remedy. No inventory/stock is touched here —
+    # this is adherence tracking (Prescription#doses_taken/adherence_percent),
+    # not the stock-deducting create_prescription/confirm_prescription flow.
+    # remedy_name is optional (the model may omit it when context makes the
+    # remedy obvious); when present it narrows the active-prescription search,
+    # when absent every active prescription in the family is a candidate.
+    def dispatch_record_dose(params)
+      status = params&.dig("status").to_s == "skipped" ? "skipped" : "taken"
+      name = normalize_query(params&.dig("remedy_name") || params&.dig("remedy"))
+
+      scope = @family.prescriptions.active.includes(:remedy, :family_member)
+      if name.present?
+        remedy_ids = @family.remedies.name_matches(name).ids
+        scope = scope.where(remedy_id: remedy_ids)
+      end
+
+      candidates = scope.to_a
+
+      if candidates.empty?
+        return reply(name.present? ? "No active prescription found for '#{name}'." : "You don't have any active prescriptions right now.")
+      end
+
+      if candidates.length > 1
+        lines = candidates.map { |rx| "- #{rx.remedy.display_name}#{rx.family_member ? " (#{rx.family_member.name})" : ""}" }
+        return reply("Which prescription do you mean? Multiple active matches:\n#{lines.join("\n")}")
+      end
+
+      prescription = candidates.first
+      prescription.dose_events.create!(family: @family, user: @user, status: status, source: :telegram, recorded_at: Time.current)
+
+      verb = status == "taken" ? "Logged as taken" : "Logged as skipped"
+      person = prescription.family_member ? " for #{prescription.family_member.name}" : ""
+      reply("#{verb}: #{prescription.remedy.display_name}#{person}\nProgress: #{prescription.doses_taken}/#{prescription.total_scheduled_doses} doses taken (#{prescription.adherence_percent}%)")
     end
 
     def dispatch_adjust_inventory(params)

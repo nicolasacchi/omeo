@@ -193,4 +193,85 @@ class PrescriptionTest < ActiveSupport::TestCase
     assert_equal 65, @remedy.remaining_granules # returned 27
     assert_equal 11, other.remaining_granules   # deducted 1
   end
+
+  # --- Dose adherence tracking ---
+
+  test "total_scheduled_doses is doses_per_day times days" do
+    rx = Prescription.new(granules_per_dose: 3, doses_per_day: 4, days: 5)
+    assert_equal 20, rx.total_scheduled_doses
+  end
+
+  test "doses_recorded/taken/skipped count logged DoseEvents by status" do
+    rx = @family.prescriptions.create!(
+      remedy: @remedy, user: @user,
+      granules_per_dose: 3, doses_per_day: 3, days: 3
+    )
+    rx.dose_events.create!(family: @family, user: @user, status: :taken, source: :web)
+    rx.dose_events.create!(family: @family, user: @user, status: :taken, source: :web)
+    rx.dose_events.create!(family: @family, user: @user, status: :skipped, source: :web)
+
+    assert_equal 3, rx.doses_recorded
+    assert_equal 2, rx.doses_taken
+    assert_equal 1, rx.doses_skipped
+  end
+
+  test "adherence_percent is taken doses over scheduled doses, rounded" do
+    rx = @family.prescriptions.create!(
+      remedy: @remedy, user: @user,
+      granules_per_dose: 3, doses_per_day: 3, days: 3 # 9 scheduled
+    )
+    3.times { rx.dose_events.create!(family: @family, user: @user, status: :taken, source: :web) }
+
+    assert_equal 33, rx.adherence_percent # 3/9 = 33.33% -> rounds to 33
+  end
+
+  test "adherence_percent guards the zero-scheduled edge case" do
+    rx = Prescription.new(granules_per_dose: 3, doses_per_day: 0, days: 0)
+    assert_equal 0, rx.total_scheduled_doses
+    assert_equal 0, rx.adherence_percent
+  end
+
+  test "adherence_percent is 0 when no doses have been taken yet" do
+    rx = @family.prescriptions.create!(
+      remedy: @remedy, user: @user,
+      granules_per_dose: 3, doses_per_day: 3, days: 3
+    )
+    assert_equal 0, rx.adherence_percent
+  end
+
+  test "current_dose_position starts at 1 for a course that just began" do
+    rx = @family.prescriptions.create!(
+      remedy: @remedy, user: @user,
+      granules_per_dose: 3, doses_per_day: 2, days: 5
+    )
+    rx.update_column(:started_at, Time.current)
+
+    assert_equal 1, rx.current_dose_position
+  end
+
+  test "current_dose_position advances with elapsed time since started_at" do
+    rx = @family.prescriptions.create!(
+      remedy: @remedy, user: @user,
+      granules_per_dose: 3, doses_per_day: 2, days: 5 # 10 scheduled
+    )
+    rx.update_column(:started_at, 1.5.days.ago) # 1.5 days * 2 doses/day = 3 doses elapsed
+
+    assert_equal 4, rx.current_dose_position
+  end
+
+  test "current_dose_position clamps at the last scheduled dose once the course has fully elapsed" do
+    rx = @family.prescriptions.create!(
+      remedy: @remedy, user: @user,
+      granules_per_dose: 3, doses_per_day: 3, days: 3 # 9 scheduled
+    )
+    rx.update_column(:started_at, 30.days.ago)
+
+    assert_equal 9, rx.current_dose_position
+  end
+
+  test "current_dose_position is 0 when started_at is absent" do
+    rx = Prescription.new(granules_per_dose: 3, doses_per_day: 3, days: 3)
+    assert_nil rx.started_at
+    assert_equal 0, rx.current_dose_position
+  end
 end

@@ -3,6 +3,7 @@ require "test_helper"
 class CheckRemindersJobTest < ActiveJob::TestCase
   setup do
     Reminder.delete_all # isolate from any other fixtures
+    PushSubscription.delete_all
 
     @sent = []
     TelegramNotifier.singleton_class.define_method(:_orig_send_message, TelegramNotifier.method(:send_message))
@@ -11,6 +12,26 @@ class CheckRemindersJobTest < ActiveJob::TestCase
       Thread.current[:_rem_sent] << args
     end
     Thread.current[:_rem_sent] = @sent
+
+    # Stub the WebPush wire calls so tests never hit the network. Configured
+    # state and any injected failure are read from Thread.current so each
+    # test can opt in independently (default: unconfigured, matching a real
+    # deployment with no VAPID keys set).
+    @push_sent = []
+    WebPushConfig.singleton_class.define_method(:_orig_configured?, WebPushConfig.method(:configured?))
+    WebPushConfig.singleton_class.define_method(:configured?) { Thread.current[:_push_configured] == true }
+    WebPushConfig.singleton_class.define_method(:_orig_vapid_options, WebPushConfig.method(:vapid_options))
+    WebPushConfig.singleton_class.define_method(:vapid_options) { { subject: "mailto:test@example.com", public_key: "pub", private_key: "priv" } }
+    Thread.current[:_push_configured] = false
+
+    WebPush.singleton_class.define_method(:_orig_payload_send, WebPush.method(:payload_send))
+    WebPush.singleton_class.define_method(:payload_send) do |**args|
+      Thread.current[:_push_sent] ||= []
+      Thread.current[:_push_sent] << args
+      raise Thread.current[:_push_raise] if Thread.current[:_push_raise]
+    end
+    Thread.current[:_push_sent] = @push_sent
+    Thread.current[:_push_raise] = nil
 
     # sofia is telegram-linked (chat_id 12345); belladonna belongs to rossi.
     @rx = Prescription.create!(
@@ -21,7 +42,13 @@ class CheckRemindersJobTest < ActiveJob::TestCase
 
   teardown do
     TelegramNotifier.singleton_class.define_method(:send_message, TelegramNotifier.method(:_orig_send_message))
+    WebPushConfig.singleton_class.define_method(:configured?, WebPushConfig.method(:_orig_configured?))
+    WebPushConfig.singleton_class.define_method(:vapid_options, WebPushConfig.method(:_orig_vapid_options))
+    WebPush.singleton_class.define_method(:payload_send, WebPush.method(:_orig_payload_send))
     Thread.current[:_rem_sent] = nil
+    Thread.current[:_push_sent] = nil
+    Thread.current[:_push_configured] = nil
+    Thread.current[:_push_raise] = nil
   end
 
   test "delivers a due telegram reminder once and marks it delivered" do
@@ -75,8 +102,9 @@ class CheckRemindersJobTest < ActiveJob::TestCase
     assert_equal 1, reminder.delivery_attempts
   end
 
-  test "an undeliverable telegram reminder (user has no linked chat_id) stays unclaimed and due" do
-    # marco (rossi) has no telegram_chat_id.
+  test "a reminder for a user with NEITHER telegram nor web push stays unclaimed and due" do
+    # marco (rossi) has no telegram_chat_id and (by default in this suite) no
+    # push subscription and web push isn't configured either -- zero channels.
     rx = Prescription.create!(
       family: families(:rossi), remedy: remedies(:belladonna), user: users(:marco),
       granules_per_dose: 3, doses_per_day: 3, days: 3, reminders_enabled: true
@@ -86,20 +114,90 @@ class CheckRemindersJobTest < ActiveJob::TestCase
     CheckRemindersJob.new.perform
 
     assert_empty @sent, "must not attempt to send an undeliverable reminder"
+    assert_empty @push_sent
     reminder.reload
     assert_nil reminder.delivered_at, "must not be claimed as delivered"
     assert_equal 0, reminder.delivery_attempts, "must not burn a delivery attempt on an undeliverable reminder"
   end
 
-  test "a web_push reminder is not claimed or attempted (channel not yet implemented)" do
+  test "a user with push subscriptions but web push not configured server-side still has zero channels" do
+    Thread.current[:_push_configured] = false
+    rx = Prescription.create!(
+      family: families(:rossi), remedy: remedies(:belladonna), user: users(:marco),
+      granules_per_dose: 3, doses_per_day: 3, days: 3, reminders_enabled: true
+    )
+    PushSubscription.create!(user: users(:marco), endpoint: "https://push.example.com/marco-unconfigured", p256dh_key: "p256dh", auth_key: "auth")
+    reminder = rx.reminders.create!(scheduled_at: 1.hour.ago, channel: :telegram)
+
+    CheckRemindersJob.new.perform
+
+    assert_empty @push_sent
+    reminder.reload
+    assert_nil reminder.delivered_at
+    assert_equal 0, reminder.delivery_attempts
+  end
+
+  test "a user with web push configured server-side but no subscriptions still has zero channels" do
+    Thread.current[:_push_configured] = true
+    rx = Prescription.create!(
+      family: families(:rossi), remedy: remedies(:belladonna), user: users(:marco),
+      granules_per_dose: 3, doses_per_day: 3, days: 3, reminders_enabled: true
+    )
+    reminder = rx.reminders.create!(scheduled_at: 1.hour.ago, channel: :telegram)
+
+    CheckRemindersJob.new.perform
+
+    assert_empty @push_sent
+    reminder.reload
+    assert_nil reminder.delivered_at
+    assert_equal 0, reminder.delivery_attempts
+  end
+
+  test "the channel enum does not gate delivery -- a channel: web_push reminder still delivers via the user's linked telegram" do
+    # sofia is telegram-linked; delivery fans out per-user-channel, not per the
+    # reminder's own `channel` value (which prescriptions currently always set
+    # to :telegram anyway -- this guards against that field ever mattering).
     reminder = @rx.reminders.create!(scheduled_at: 1.hour.ago, channel: :web_push)
 
     CheckRemindersJob.new.perform
 
-    assert_empty @sent
+    assert_equal 1, @sent.length
+    assert reminder.reload.delivered_at.present?
+  end
+
+  test "delivers a due reminder via web push to a push-only user (no telegram link) when web push is configured" do
+    Thread.current[:_push_configured] = true
+    rx = Prescription.create!(
+      family: families(:rossi), remedy: remedies(:belladonna), user: users(:marco),
+      granules_per_dose: 2, doses_per_day: 2, days: 2, reminders_enabled: true
+    )
+    sub = PushSubscription.create!(user: users(:marco), endpoint: "https://push.example.com/marco-push-only", p256dh_key: "p256dh", auth_key: "auth")
+    reminder = rx.reminders.create!(scheduled_at: 1.hour.ago, channel: :telegram)
+
+    CheckRemindersJob.new.perform
+
+    assert_empty @sent, "marco has no telegram link"
+    assert_equal 1, @push_sent.length
+    assert_equal sub.endpoint, @push_sent.first[:endpoint]
+    assert reminder.reload.delivered_at.present?
+  end
+
+  test "deletes a push subscription when the push service reports it gone (410 ExpiredSubscription)" do
+    Thread.current[:_push_configured] = true
+    Thread.current[:_push_raise] = WebPush::ExpiredSubscription.new(Struct.new(:body).new("gone"), "push.example.com")
+    rx = Prescription.create!(
+      family: families(:rossi), remedy: remedies(:belladonna), user: users(:marco),
+      granules_per_dose: 2, doses_per_day: 2, days: 2, reminders_enabled: true
+    )
+    sub = PushSubscription.create!(user: users(:marco), endpoint: "https://push.example.com/marco-expired", p256dh_key: "p256dh", auth_key: "auth")
+    reminder = rx.reminders.create!(scheduled_at: 1.hour.ago, channel: :telegram)
+
+    CheckRemindersJob.new.perform
+
+    refute PushSubscription.exists?(sub.id), "an expired (410) subscription must be deleted"
     reminder.reload
-    assert_nil reminder.delivered_at
-    assert_equal 0, reminder.delivery_attempts
+    assert_nil reminder.delivered_at, "total failure (only channel, and it failed) must release the claim like any other total failure"
+    assert_equal 1, reminder.delivery_attempts
   end
 
   test "gives up (keeps the claim) after the final delivery attempt" do

@@ -42,3 +42,46 @@ self.addEventListener("fetch", (event) => {
     fetch(request).catch(() => caches.match(request))
   )
 })
+
+// Web Push (VAPID) dose reminders. The payload is plain JSON built by
+// CheckRemindersJob (title/body, no HTML) -- showNotification renders it as
+// plain text, so there's no markup-injection concern the way there is for
+// Telegram's parse_mode=HTML messages.
+self.addEventListener("push", (event) => {
+  let data = {}
+  try {
+    data = event.data ? event.data.json() : {}
+  } catch (error) {
+    data = { body: event.data ? event.data.text() : "" }
+  }
+
+  const title = data.title || "Remedium"
+  const options = {
+    body: data.body || "",
+    icon: "/icon.png",
+    badge: "/icon.png",
+    data: data.data || {}
+  }
+
+  event.waitUntil(self.registration.showNotification(title, options))
+})
+
+// Focus an already-open tab if there is one, otherwise open a new one --
+// either way land on the dashboard rather than wherever the tab happened to
+// be, since a dose reminder isn't tied to any particular page.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close()
+
+  const targetUrl = event.notification.data?.url || "/"
+
+  event.waitUntil(
+    clients.matchAll({ type: "window", includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if (client.url.startsWith(self.location.origin) && "focus" in client) {
+          return client.focus()
+        }
+      }
+      if (clients.openWindow) return clients.openWindow(targetUrl)
+    })
+  )
+})

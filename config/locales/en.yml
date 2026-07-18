@@ -44,6 +44,7 @@ en:
 
   nav:
     brand: "Remedium"
+    dashboard: "Dashboard"
     inventory: "Inventory"
     prescriptions: "Prescriptions"
     scan: "Scan"

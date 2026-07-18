@@ -10,6 +10,7 @@ class Prescription < ApplicationRecord
   belongs_to :user
 
   has_many :reminders, dependent: :destroy
+  has_many :dose_events, dependent: :destroy
 
   enum :status, { active: 0, completed: 1, cancelled: 2 }
 
@@ -186,6 +187,49 @@ class Prescription < ApplicationRecord
     elapsed_days = ((Time.current - started_at) / 1.day).floor.clamp(0, days)
     remaining_days = days - elapsed_days
     [ granules_per_dose.to_i * doses_per_day.to_i * remaining_days, total_deducted.to_i ].min
+  end
+
+  # --- Dose adherence tracking (pure computation, no writes) ---
+
+  # How many doses the full course calls for -- the denominator for every
+  # adherence/progress figure below.
+  def total_scheduled_doses
+    doses_per_day.to_i * days.to_i
+  end
+
+  def doses_recorded
+    dose_events.count
+  end
+
+  def doses_taken
+    dose_events.taken.count
+  end
+
+  def doses_skipped
+    dose_events.skipped.count
+  end
+
+  # Taken doses as a percentage of the scheduled course length, rounded to
+  # the nearest whole percent. Guards the zero-scheduled edge case (an
+  # unsaved/degenerate Prescription) so callers never hit a ZeroDivisionError.
+  def adherence_percent
+    scheduled = total_scheduled_doses
+    return 0 if scheduled.zero?
+    ((doses_taken.to_f / scheduled) * 100).round
+  end
+
+  # Where the course SHOULD be right now on its prescribed schedule (1-based
+  # ordinal among total_scheduled_doses), derived purely from elapsed time
+  # since started_at and doses_per_day -- independent of how many DoseEvents
+  # have actually been logged. Used to show "expected" progress alongside the
+  # actual taken/skipped tally. Clamped so a course that has fully elapsed (or
+  # a not-yet-started/degenerate record) never reports past the last dose.
+  def current_dose_position
+    scheduled = total_scheduled_doses
+    return 0 if scheduled.zero? || started_at.nil?
+
+    elapsed_doses = ((Time.current - started_at) / 1.day * doses_per_day.to_i).floor
+    (elapsed_doses + 1).clamp(1, scheduled)
   end
 
   private

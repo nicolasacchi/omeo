@@ -110,4 +110,97 @@ class RemediesControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_no_match "Arnica Montana", response.body  # belongs to bianchi family
   end
+
+  test "new renders the manual-add form" do
+    sign_in users(:marco)
+    get new_remedy_url
+    assert_response :success
+  end
+
+  test "create adds a family-scoped remedy, defaulting remaining to total" do
+    sign_in users(:marco)
+    family = families(:rossi)
+
+    assert_difference -> { family.remedies.count }, 1 do
+      post remedies_url, params: {
+        remedy: { name: "Pulsatilla", potency: "30", scale: "CH", total_granules: 80, brands: "Boiron" }
+      }
+    end
+
+    assert_response :redirect
+    remedy = family.remedies.find_by(name: "Pulsatilla")
+    assert remedy
+    assert_equal "30", remedy.potency
+    assert_equal "CH", remedy.scale
+    assert_equal 80, remedy.total_granules
+    assert_equal 80, remedy.remaining_granules
+    assert_equal "Boiron", remedy.brands
+  end
+
+  test "create rejects a duplicate name/potency/scale within the family" do
+    sign_in users(:marco)
+    existing = remedies(:belladonna)
+    family = families(:rossi)
+
+    assert_no_difference -> { family.remedies.count } do
+      post remedies_url, params: {
+        remedy: { name: existing.name, potency: existing.potency, scale: existing.scale, total_granules: 50 }
+      }
+    end
+
+    assert_response :unprocessable_entity
+  end
+
+  test "create does not leak a remedy into another family" do
+    sign_in users(:marco)
+    bianchi = families(:bianchi)
+
+    assert_no_difference -> { bianchi.remedies.count } do
+      post remedies_url, params: {
+        remedy: { name: "Sepia", potency: "30", scale: "CH", total_granules: 80 }
+      }
+    end
+  end
+
+  test "update can change name, potency, scale and total_granules" do
+    sign_in users(:marco)
+    remedy = remedies(:belladonna)
+
+    patch remedy_url(remedy), params: {
+      remedy: { name: "Belladonna Renamed", potency: "200", scale: "K", total_granules: 100, remaining_granules: 90, brands: remedy.brands }
+    }
+
+    assert_response :redirect
+    remedy.reload
+    assert_equal "Belladonna Renamed", remedy.name
+    assert_equal "200", remedy.potency
+    assert_equal "K", remedy.scale
+    assert_equal 100, remedy.total_granules
+    assert_equal 90, remedy.remaining_granules
+  end
+
+  test "update still enforces remaining <= total" do
+    sign_in users(:marco)
+    remedy = remedies(:belladonna) # 65/80
+
+    patch remedy_url(remedy), params: {
+      remedy: { total_granules: 50, remaining_granules: 65 }
+    }
+
+    assert_response :unprocessable_entity
+    remedy.reload
+    assert_equal 80, remedy.total_granules
+    assert_equal 65, remedy.remaining_granules
+  end
+
+  test "update rejects a remedy belonging to another family" do
+    sign_in users(:marco)
+    foreign = remedies(:bianchi_arnica)
+    original = foreign.remaining_granules
+
+    patch remedy_url(foreign), params: { remedy: { remaining_granules: 1 } }
+
+    assert_response :not_found
+    assert_equal original, foreign.reload.remaining_granules
+  end
 end

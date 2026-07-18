@@ -8,11 +8,23 @@
       class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" %>
   </div>
 
+  <%
+    # Multi-member selection mirrors Telegram::AiRouter#dispatch_create_prescription:
+    # 0 selected -> family-less prescription (unchanged legacy behavior), 1 -> a
+    # single prescription for that member, >1 -> one prescription per member
+    # (PrescriptionsController#create). On a validation re-render, prefer the
+    # just-submitted selection (params) over the persisted prescription's single
+    # family_member_id so all originally-checked members stay checked.
+    selected_member_ids = Array(params.dig(:prescription, :family_member_ids)).presence&.map(&:to_i) ||
+      (prescription.family_member_id ? [ prescription.family_member_id ] : [])
+  %>
   <div>
-    <%= f.label :family_member_id, t(".member"), class: "block text-sm font-medium text-stone-700 mb-1" %>
-    <%= f.select :family_member_id,
-      options_from_collection_for_select(family_members, :id, :name, prescription.family_member_id),
-      { prompt: t(".member_prompt") },
+    <%= f.label :family_member_ids, t(".member"), class: "block text-sm font-medium text-stone-700 mb-1" %>
+    <p class="text-xs text-stone-400 mb-1"><%= t(".member_prompt") %></p>
+    <%= f.select :family_member_ids,
+      options_from_collection_for_select(family_members, :id, :name, selected_member_ids),
+      {},
+      multiple: true, size: [ family_members.size, 4 ].min.clamp(1, 6),
       class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" %>
   </div>
 

@@ -88,4 +88,29 @@
       <button type="submit" class="px-3 py-2 bg-stone-100 hover:bg-stone-200 rounded-lg text-sm text-stone-700 inline-flex items-center gap-1"><%= icon(:plus) %><%= t(".invite") %></button>
     <% end %>
   </section>
+
+  <!-- Notifications (Web Push) -->
+  <section class="bg-white rounded-xl border border-stone-200 p-6"
+            data-controller="push"
+            data-push-vapid-public-key-url-value="<%= push_vapid_public_key_path %>"
+            data-push-subscribe-url-value="<%= push_subscriptions_path %>"
+            data-push-destroy-url-value="<%= push_subscription_path("current") %>"
+            data-push-unsupported-value="<%= t(".push_unsupported") %>"
+            data-push-unavailable-value="<%= t(".push_unavailable") %>"
+            data-push-denied-value="<%= t(".push_denied") %>"
+            data-push-error-value="<%= t(".push_error") %>"
+            data-push-enabled-status-value="<%= t(".push_status_enabled") %>"
+            data-push-disabled-status-value="<%= t(".push_status_disabled") %>">
+    <h2 class="text-lg font-semibold text-stone-800 mb-4 inline-flex items-center gap-1.5"><%= icon(:bell) %><%= t(".notifications_section") %></h2>
+    <p class="text-sm text-stone-500 mb-3"><%= t(".push_intro") %></p>
+    <p data-push-target="status" role="status" class="text-sm text-stone-500 mb-3"></p>
+    <button type="button" data-push-target="enableButton" data-action="push#subscribe"
+            class="hidden px-4 py-2 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 text-sm font-medium cursor-pointer inline-flex items-center gap-1.5">
+      <%= icon(:check_circle) %><%= t(".push_enable") %>
+    </button>
+    <button type="button" data-push-target="disableButton" data-action="push#unsubscribe"
+            class="hidden px-4 py-2 bg-stone-100 hover:bg-stone-200 rounded-lg text-sm text-stone-700 font-medium cursor-pointer inline-flex items-center gap-1.5">
+      <%= icon(:x_mark) %><%= t(".push_disable") %>
+    </button>
+  </section>
 </div>

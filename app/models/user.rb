@@ -11,6 +11,11 @@ class User < ApplicationRecord
   has_many :prescriptions, dependent: :nullify
   has_many :inventory_adjustments, dependent: :nullify
   has_many :telegram_conversations, dependent: :destroy
+  # Browser push subscriptions are device-specific credentials with no shared
+  # family data at stake -- destroy them outright on account deletion rather
+  # than nullifying (there's nothing useful to keep a subscription around for
+  # once its owning user is gone).
+  has_many :push_subscriptions, dependent: :destroy
   # Invites this user SENT (invited_by_id FK) -- destroying them on account
   # deletion is fine, unlike prescriptions/adjustments there's no shared
   # family data at stake here, just a pending invite.

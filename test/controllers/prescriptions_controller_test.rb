@@ -145,13 +145,82 @@ class PrescriptionsControllerTest < ActionDispatch::IntegrationTest
     post prescriptions_url, params: {
       prescription: {
         remedy_id: remedy.id,
-        family_member_id: family_members(:luigi_member).id,
+        family_member_ids: [ family_members(:luigi_member).id ],
         granules_per_dose: 3, doses_per_day: 3, days: 3, reminders_enabled: false
       }
     }
 
     assert_response :not_found
     assert_equal original, remedy.reload.remaining_granules
+  end
+
+  test "create rejects a cross-family id mixed into multiple members and creates nothing" do
+    remedy = remedies(:belladonna)
+    original = remedy.remaining_granules
+    marco = family_members(:marco_member)
+    foreign = family_members(:luigi_member)
+
+    assert_no_difference -> { Prescription.count } do
+      post prescriptions_url, params: {
+        prescription: {
+          remedy_id: remedy.id,
+          family_member_ids: [ marco.id, foreign.id ],
+          granules_per_dose: 3, doses_per_day: 3, days: 3, reminders_enabled: false
+        }
+      }
+    end
+
+    assert_response :not_found
+    assert_equal original, remedy.reload.remaining_granules
+  end
+
+  test "create with multiple members creates one prescription per member and deducts the total" do
+    remedy = remedies(:belladonna) # 65/80 remaining
+    marco = family_members(:marco_member)
+    sofia = family_members(:sofia_member)
+    existing_ids = Prescription.ids
+
+    assert_difference -> { Prescription.count }, 2 do
+      post prescriptions_url, params: {
+        prescription: {
+          remedy_id: remedy.id,
+          family_member_ids: [ marco.id, sofia.id ],
+          granules_per_dose: 3, doses_per_day: 3, days: 3, reminders_enabled: false
+        }
+      }
+    end
+
+    assert_response :redirect
+    remedy.reload
+    assert_equal 65 - (27 * 2), remedy.remaining_granules
+
+    created = Prescription.where.not(id: existing_ids)
+    assert_equal 2, created.count
+    assert_equal [ 27, 27 ], created.pluck(:total_deducted)
+    assert_equal [ marco.id, sofia.id ].sort, created.pluck(:family_member_id).sort
+  end
+
+  test "create with multiple members rolls back entirely when the total exceeds stock" do
+    remedy = remedies(:nux_vomica) # only 12 remaining
+    marco = family_members(:marco_member)
+    sofia = family_members(:sofia_member)
+    original = remedy.remaining_granules
+
+    # 7 granules/person x 2 people = 14, more than the 12 available -- the
+    # upfront total pre-check must reject this before creating either record.
+    assert_no_difference -> { Prescription.count } do
+      post prescriptions_url, params: {
+        prescription: {
+          remedy_id: remedy.id,
+          family_member_ids: [ marco.id, sofia.id ],
+          granules_per_dose: 7, doses_per_day: 1, days: 1, reminders_enabled: false
+        }
+      }
+    end
+
+    assert_response :unprocessable_entity
+    assert_equal original, remedy.reload.remaining_granules
+    assert_equal 0, remedy.prescriptions.where(family_member_id: [ marco.id, sofia.id ]).count
   end
 
   test "update rejects swapping to a cross-family remedy" do

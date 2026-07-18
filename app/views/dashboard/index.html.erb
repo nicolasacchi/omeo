@@ -1,0 +1,102 @@
+<div class="max-w-5xl">
+  <div class="mb-6">
+    <h1 class="text-2xl font-bold text-stone-800"><%= t(".title") %></h1>
+    <p class="text-sm text-stone-500"><%= t(".welcome", name: current_family.name) %></p>
+  </div>
+
+  <% if @has_remedies %>
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
+      <div class="bg-white rounded-xl border border-stone-200 p-4 flex items-center gap-3">
+        <span class="p-2 bg-emerald-50 text-emerald-700 rounded-lg flex-shrink-0"><%= icon(:document_text, css_class: "w-5 h-5") %></span>
+        <div class="min-w-0">
+          <p class="text-2xl font-bold text-stone-800"><%= @active_prescriptions_count %></p>
+          <p class="text-xs text-stone-500 truncate"><%= t(".stat_active_courses") %></p>
+        </div>
+      </div>
+      <div class="bg-white rounded-xl border border-stone-200 p-4 flex items-center gap-3">
+        <span class="p-2 rounded-lg flex-shrink-0 <%= @low_stock.any? ? "bg-red-50 text-red-700" : "bg-stone-100 text-stone-400" %>"><%= icon(:archive_box, css_class: "w-5 h-5") %></span>
+        <div class="min-w-0">
+          <p class="text-2xl font-bold text-stone-800"><%= @low_stock.size %></p>
+          <p class="text-xs text-stone-500 truncate"><%= t(".stat_low_stock") %></p>
+        </div>
+      </div>
+      <div class="bg-white rounded-xl border border-stone-200 p-4 flex items-center gap-3">
+        <span class="p-2 bg-sky-50 text-sky-700 rounded-lg flex-shrink-0"><%= icon(:bell, css_class: "w-5 h-5") %></span>
+        <div class="min-w-0">
+          <p class="text-2xl font-bold text-stone-800"><%= @todays_reminders.size %></p>
+          <p class="text-xs text-stone-500 truncate"><%= t(".stat_doses_today") %></p>
+        </div>
+      </div>
+    </div>
+
+    <% if @low_stock.any? %>
+      <div class="mb-6 p-4 bg-amber-50 border border-amber-200 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="min-w-0">
+          <p class="text-sm font-medium text-amber-800"><%= t(".low_stock_title") %></p>
+          <p class="text-sm text-amber-700"><%= t(".low_stock_body", count: @low_stock.size) %> <%= @low_stock.map(&:display_name).join(", ") %></p>
+        </div>
+        <%= link_to t(".low_stock_cta"), remedies_path, class: "px-3 py-1.5 text-sm font-medium bg-white border border-amber-300 text-amber-800 rounded-lg hover:bg-amber-100 flex-shrink-0" %>
+      </div>
+    <% end %>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
+      <div class="bg-white rounded-xl border border-stone-200 p-4">
+        <h2 class="text-sm font-semibold text-stone-700 mb-3 flex items-center gap-1.5"><%= icon(:clock, css_class: "w-4 h-4") %><%= t(".today_title") %></h2>
+        <% if @todays_reminders.any? %>
+          <ul class="space-y-1.5">
+            <% @todays_reminders.each do |reminder| %>
+              <li class="flex items-center justify-between gap-2 text-sm py-1.5 border-b border-stone-100 last:border-0">
+                <div class="min-w-0 truncate">
+                  <%= link_to reminder.prescription.remedy.display_name, prescription_path(reminder.prescription), class: "font-medium text-stone-800 hover:text-emerald-700" %>
+                  <% if reminder.prescription.family_member %>
+                    <span class="text-stone-400"><%= t(".today_for", name: reminder.prescription.family_member.name) %></span>
+                  <% end %>
+                </div>
+                <span class="text-xs text-stone-400 flex-shrink-0"><%= reminder.scheduled_at.strftime("%H:%M") %></span>
+              </li>
+            <% end %>
+          </ul>
+        <% else %>
+          <p class="text-sm text-stone-400"><%= t(".today_empty") %></p>
+        <% end %>
+      </div>
+
+      <div class="bg-white rounded-xl border border-stone-200 p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-semibold text-stone-700"><%= t(".activity_title") %></h2>
+          <%= link_to t(".activity_view_all"), activity_path, class: "text-xs text-emerald-700 hover:text-emerald-800 font-medium" %>
+        </div>
+        <% if @recent_activity.any? %>
+          <ul class="space-y-1.5">
+            <% @recent_activity.each do |event| %>
+              <li class="flex items-start gap-2 text-sm py-1.5 border-b border-stone-100 last:border-0">
+                <span class="text-stone-400 flex-shrink-0 mt-0.5"><%= activity_icon(event, css_class: "w-4 h-4") %></span>
+                <%= link_to activity_description(event), activity_event_path(event), class: "text-stone-700 hover:text-emerald-700 min-w-0 truncate" %>
+              </li>
+            <% end %>
+          </ul>
+        <% else %>
+          <p class="text-sm text-stone-400"><%= t(".activity_empty") %></p>
+        <% end %>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-xl border border-stone-200 p-4">
+      <h2 class="text-sm font-semibold text-stone-700 mb-3"><%= t(".quick_actions_title") %></h2>
+      <div class="flex flex-wrap gap-2">
+        <%= link_to new_scan_session_path, class: "px-3 py-1.5 text-sm border border-stone-300 rounded-lg hover:bg-stone-50 inline-flex items-center gap-1.5" do %><%= icon(:camera) %><%= t(".quick_scan") %><% end %>
+        <%= link_to new_prescription_path, class: "px-3 py-1.5 text-sm border border-stone-300 rounded-lg hover:bg-stone-50 inline-flex items-center gap-1.5" do %><%= icon(:plus) %><%= t(".quick_new_prescription") %><% end %>
+        <%= link_to remedies_path, class: "px-3 py-1.5 text-sm border border-stone-300 rounded-lg hover:bg-stone-50 inline-flex items-center gap-1.5" do %><%= icon(:archive_box) %><%= t(".quick_inventory") %><% end %>
+      </div>
+    </div>
+  <% else %>
+    <div class="text-center py-16 bg-white rounded-xl border border-stone-200">
+      <p class="text-lg font-semibold text-stone-800 mb-2"><%= t(".empty_title") %></p>
+      <p class="text-sm text-stone-500 mb-6"><%= t(".empty_body") %></p>
+      <div class="flex flex-wrap justify-center gap-2">
+        <%= link_to new_scan_session_path, class: "px-4 py-2 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 text-sm font-medium inline-flex items-center gap-1.5" do %><%= icon(:camera) %><%= t(".empty_scan_cta") %><% end %>
+        <%= link_to new_remedy_path, class: "px-4 py-2 border border-stone-300 rounded-lg hover:bg-stone-50 text-sm font-medium inline-flex items-center gap-1.5" do %><%= icon(:plus) %><%= t(".empty_add_cta") %><% end %>
+      </div>
+    </div>
+  <% end %>
+</div>

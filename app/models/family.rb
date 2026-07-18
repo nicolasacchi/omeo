@@ -9,6 +9,7 @@ class Family < ApplicationRecord
   # restrict_with_error would block their destroy, and family.destroy would
   # raise a foreign-key error when it then tried to delete the family row.
   has_many :prescriptions, dependent: :destroy
+  has_many :dose_events, dependent: :destroy
   has_many :inventory_adjustments, dependent: :destroy
   has_many :remedies, dependent: :destroy
   has_many :scan_sessions, dependent: :destroy

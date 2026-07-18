@@ -552,6 +552,76 @@ module Telegram
       assert_equal "Sulphurb", item.reload.remedy_name
     end
 
+    # --- record_dose ---
+
+    test "record_dose creates a telegram-sourced taken DoseEvent for the matching active prescription" do
+      rx = prescriptions(:active_belladonna)
+      before = DoseEvent.count
+
+      stub_llm({ "action" => "record_dose", "params" => { "remedy_name" => "Belladonna", "status" => "taken" } })
+      @router.process("ho preso la belladonna")
+
+      assert_equal before + 1, DoseEvent.count
+      event = DoseEvent.last
+      assert_equal rx, event.prescription
+      assert event.taken?
+      assert_equal "telegram", event.source
+      assert_equal @user, event.user
+      msg = Thread.current[:_sent].last[:text]
+      assert_match(/Logged as taken/i, msg)
+      assert_match(/Belladonna/, msg)
+    end
+
+    test "record_dose records a skipped dose when status is skipped" do
+      stub_llm({ "action" => "record_dose", "params" => { "remedy_name" => "Belladonna", "status" => "skipped" } })
+      @router.process("ho saltato la belladonna oggi")
+
+      assert DoseEvent.last.skipped?
+      assert_match(/Logged as skipped/i, Thread.current[:_sent].last[:text])
+    end
+
+    test "record_dose defaults to taken status when status param is omitted" do
+      stub_llm({ "action" => "record_dose", "params" => { "remedy_name" => "Belladonna" } })
+      @router.process("presa la belladonna")
+
+      assert DoseEvent.last.taken?
+    end
+
+    test "record_dose without a remedy_name falls back to the single active prescription in the family" do
+      before = DoseEvent.count
+      stub_llm({ "action" => "record_dose", "params" => { "status" => "taken" } })
+      @router.process("preso")
+
+      assert_equal before + 1, DoseEvent.count
+      assert_equal prescriptions(:active_belladonna), DoseEvent.last.prescription
+    end
+
+    test "record_dose is a no-op with a helpful reply when no matching active prescription exists" do
+      before = DoseEvent.count
+      stub_llm({ "action" => "record_dose", "params" => { "remedy_name" => "Nonexistentia", "status" => "taken" } })
+      @router.process("took the nonexistentia")
+
+      assert_equal before, DoseEvent.count
+      assert_match(/No active prescription found for 'Nonexistentia'/i, Thread.current[:_sent].last[:text])
+    end
+
+    test "record_dose asks which prescription when multiple active prescriptions match the remedy" do
+      @family.prescriptions.create!(
+        remedy: remedies(:belladonna), user: @user, family_member: family_members(:sofia_member),
+        granules_per_dose: 3, doses_per_day: 3, days: 3
+      )
+      before = DoseEvent.count
+
+      stub_llm({ "action" => "record_dose", "params" => { "remedy_name" => "Belladonna", "status" => "taken" } })
+      @router.process("ho preso la belladonna")
+
+      assert_equal before, DoseEvent.count, "ambiguous match must not guess which prescription"
+      msg = Thread.current[:_sent].last[:text]
+      assert_match(/Which prescription/i, msg)
+      assert_match(/Marco/, msg)
+      assert_match(/Sofia/, msg)
+    end
+
     test "show_inventory caps the listing and notes the remainder" do
       45.times { |i| @family.remedies.create!(name: "Remedy#{format('%03d', i)}", potency: "30", scale: "CH", total_granules: 80, remaining_granules: 80) }
       stub_llm({ "action" => "show_inventory", "params" => {} })

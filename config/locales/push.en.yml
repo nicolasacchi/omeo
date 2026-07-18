@@ -1,0 +1,18 @@
+# Web Push (VAPID) dose reminders -- settings page Notifications section
+# (app/views/settings/show.html.erb). Kept in its own file per project
+# convention (config/locales/en.yml is owned elsewhere); the `settings.show.*`
+# keys here are new keys added alongside (not instead of) the ones already
+# defined in en.yml for that same lazy-lookup namespace.
+en:
+  settings:
+    show:
+      notifications_section: "Notifications"
+      push_intro: "Get dose reminders as browser notifications on this device, in addition to (or instead of) Telegram."
+      push_enable: "Enable push notifications"
+      push_disable: "Disable push notifications"
+      push_status_enabled: "Push notifications are on for this device."
+      push_status_disabled: "Push notifications are off for this device."
+      push_unsupported: "This browser doesn't support push notifications."
+      push_unavailable: "Push notifications aren't available right now."
+      push_denied: "Notifications are blocked for this site. Allow them in your browser settings to enable reminders."
+      push_error: "Something went wrong updating push notifications. Please try again."
