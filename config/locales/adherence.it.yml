@@ -1,0 +1,18 @@
+# Italian counterpart of adherence.en.yml.
+it:
+  flash:
+    dose_events:
+      recorded_taken: "Dose registrata come assunta."
+      recorded_skipped: "Dose registrata come saltata."
+      invalid_status: "Scegli assunta o saltata."
+  prescriptions:
+    show:
+      progress_title: "Andamento della cura"
+      progress_bar_label: "Dosi registrate"
+      doses_taken: "Assunte"
+      doses_skipped: "Saltate"
+      adherence_percent: "Aderenza"
+      log_dose: "Registra dose"
+      log_taken: "Assunta"
+      log_skipped: "Saltata"
+      no_doses_yet: "Nessuna dose registrata ancora."

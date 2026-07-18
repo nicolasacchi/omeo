@@ -29,6 +29,12 @@ class User < ApplicationRecord
   before_validation { self.telegram_chat_id = nil if telegram_chat_id.blank? }
   validates :telegram_chat_id, uniqueness: true, allow_nil: true
 
+  # Per-user UI language (see ApplicationController#switch_locale). Kept in
+  # sync with config.i18n.available_locales (config/application.rb) --
+  # anything else falls back to the "en" column default rather than being
+  # persisted.
+  validates :locale, inclusion: { in: %w[en it] }
+
   def telegram_linked?
     telegram_chat_id.present?
   end

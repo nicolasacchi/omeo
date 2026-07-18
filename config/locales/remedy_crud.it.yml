@@ -1,0 +1,30 @@
+# Italian counterpart of remedy_crud.en.yml.
+it:
+  flash:
+    remedies:
+      created: "%{name} aggiunto all'inventario."
+  remedies:
+    errors:
+      # Defense-in-depth message for the rare RecordNotUnique race (the
+      # uniqueness validation already catches the common case with a
+      # field-level error on :name via the standard error_messages partial).
+      duplicate: "Esiste già un rimedio con questo nome, potenza e scala per la tua famiglia. Modifica invece le sue scorte, oppure cambia potenza/scala."
+    index:
+      new_button: "Nuovo rimedio"
+    new:
+      title: "Nuovo rimedio"
+      name_label: "Nome"
+      potency_label: "Potenza"
+      scale_label: "Scala"
+      scale_prompt: "Seleziona scala..."
+      total_granules_label: "Granuli totali (capacità del tubo)"
+      total_granules_hint: "Parte pieno -- i granuli rimanenti corrisponderanno a questo valore."
+      brands_label: "Marche"
+      brands_placeholder: "Boiron, Cemon Dynamis"
+      save: "Aggiungi rimedio"
+      cancel: "Annulla"
+    edit:
+      name_label: "Nome"
+      potency_label: "Potenza"
+      scale_label: "Scala"
+      total_granules_label: "Granuli totali (capacità del tubo)"

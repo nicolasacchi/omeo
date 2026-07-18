@@ -1,0 +1,6 @@
+# Italian counterpart of scan_pipeline.en.yml.
+it:
+  scan_sessions:
+    show:
+      cancel_processing: "Annulla"
+      cancel_processing_confirm: "Annullare questa scansione? È ancora in fase di analisi."

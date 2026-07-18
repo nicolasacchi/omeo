@@ -203,4 +203,65 @@ class RemediesControllerTest < ActionDispatch::IntegrationTest
     assert_response :not_found
     assert_equal original, foreign.reload.remaining_granules
   end
+
+  test "index renders an Export CSV link" do
+    sign_in users(:marco)
+    get remedies_url
+    assert_response :success
+    assert_match(/inventory\.csv/, response.body)
+  end
+
+  test "index.csv exports family inventory as CSV, excluding other families" do
+    sign_in users(:marco)
+    get remedies_url(format: :csv)
+
+    assert_response :success
+    assert_equal "text/csv", response.media_type
+    assert_match "Belladonna", response.body
+    assert_no_match "Arnica Montana", response.body  # belongs to bianchi family
+  end
+
+  test "index.csv header row uses the export column labels" do
+    sign_in users(:marco)
+    get remedies_url(format: :csv)
+
+    header = response.body.lines.first
+    assert_match "Name", header
+    assert_match "Remaining Granules", header
+    assert_match "Low Stock", header
+  end
+
+  test "index.csv includes a data row with the expected columns for a known remedy" do
+    sign_in users(:marco)
+    get remedies_url(format: :csv)
+
+    row = response.body.lines.find { |line| line.start_with?("Belladonna,") }
+    assert row, "expected a CSV row for Belladonna"
+    assert_equal "Belladonna,30,CH,65,80,81.3,Boiron,No\n", row
+  end
+
+  test "index.csv sets an attachment filename with today's date" do
+    sign_in users(:marco)
+    get remedies_url(format: :csv)
+
+    assert_match(/attachment/, response.headers["Content-Disposition"])
+    assert_match(/remedium-inventory-\d{4}-\d{2}-\d{2}\.csv/, response.headers["Content-Disposition"])
+  end
+
+  test "index.csv is not limited by the html per-page pagination" do
+    sign_in users(:marco)
+    family = families(:rossi)
+    25.times do |i|
+      Remedy.create!(family: family, name: format("Extra Remedy %02d", i), potency: "6", scale: "CH",
+                      total_granules: 80, remaining_granules: 80)
+    end
+    # 2 fixtures (rossi) + 25 new = 27 total for this family -- more than the
+    # 24-per-page html limit, and the CSV must still include all of them.
+
+    get remedies_url(format: :csv)
+    assert_response :success
+
+    data_rows = response.body.lines.drop(1)
+    assert_equal 27, data_rows.size
+  end
 end

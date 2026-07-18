@@ -26,5 +26,19 @@ module Remedium
     # ActiveRecord still stores all timestamps in UTC (Rails default).
     config.time_zone = ENV.fetch("APP_TIME_ZONE", "Europe/Rome")
     # config.eager_load_paths << Rails.root.join("extras")
+
+    # The app targets Italian homeopathy users; English is the source/default
+    # locale (raise_on_missing_translations in dev/test is keyed off it), and
+    # Italian is the second supported locale (per-user, see
+    # ApplicationController#switch_locale + User#locale). Rails' default I18n
+    # load path already globs `config/locales/**/*.{rb,yml}`, so every
+    # `config/locales/*.en.yml` / `*.it.yml` topic file here (plus nested
+    # dirs, should any be added later) loads automatically -- no load_path
+    # change needed.
+    config.i18n.available_locales = [ :en, :it ]
+    config.i18n.default_locale = :en
+    # A missing :it key falls back to :en instead of raising, so partial
+    # Italian coverage is safe and the (locale: :en) test suite is unaffected.
+    config.i18n.fallbacks = true
   end
 end

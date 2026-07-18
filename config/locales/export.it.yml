@@ -1,0 +1,41 @@
+# Italian counterpart of export.en.yml. See that file for structure notes.
+# No other config/locales/*.it.yml exists in this app yet (the UI is English-
+# only for now); this file is added preemptively so the export feature is
+# translation-ready and does not block a future locale rollout.
+it:
+  remedies:
+    index:
+      export_csv: "Esporta CSV"
+      export_csv_aria: "Esporta l'inventario in CSV"
+  prescriptions:
+    show:
+      print: "Stampa"
+      print_aria: "Apri una versione stampabile di questa prescrizione"
+      print_hint: "Pronto per la stampa -- usa la funzione Stampa del browser (Ctrl/Cmd+P) per stampare o salvare come PDF."
+      export_csv: "Esporta CSV"
+      export_csv_aria: "Esporta lo storico delle prescrizioni in CSV"
+  export:
+    csv:
+      # See export.en.yml -- bare `yes:`/`no:` parse as YAML booleans.
+      "yes": "Sì"
+      "no": "No"
+    remedies:
+      headers:
+        name: "Nome"
+        potency: "Potenza"
+        scale: "Scala"
+        remaining_granules: "Granuli Rimanenti"
+        total_granules: "Granuli Totali"
+        fill_percent: "Riempimento %"
+        brands: "Marche"
+        low_stock: "Scorta Bassa"
+    prescriptions:
+      headers:
+        created_at: "Creato Il"
+        remedy: "Rimedio"
+        member: "Membro"
+        protocol: "Protocollo"
+        total_deducted: "Totale Dedotto (granuli)"
+        status: "Stato"
+        started_at: "Iniziato Il"
+        created_by: "Creato Da"

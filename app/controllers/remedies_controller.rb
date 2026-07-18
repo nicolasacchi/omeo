@@ -17,8 +17,19 @@ class RemediesController < ApplicationController
       scope = scope.order(updated_at: :desc)
     end
 
-    @pagy, @remedies = pagy(scope)
-    @low_stock = current_family.remedies.low_stock(current_family.low_stock_threshold_percent)
+    respond_to do |format|
+      format.html do
+        @pagy, @remedies = pagy(scope)
+        @low_stock = current_family.remedies.low_stock(current_family.low_stock_threshold_percent)
+      end
+      # Full family inventory, respecting the current sort but NOT paginated --
+      # an export is expected to contain everything, not just the current page.
+      format.csv do
+        send_data inventory_csv(scope),
+          filename: "remedium-inventory-#{Time.current.strftime('%Y-%m-%d')}.csv",
+          type: "text/csv; charset=utf-8"
+      end
+    end
   end
 
   def show
@@ -78,5 +89,46 @@ class RemediesController < ApplicationController
 
   def inventory_path(remedy)
     remedy_path(remedy)
+  end
+
+  # --- CSV export (no pagination; respects the current sort scope) ---
+  #
+  # Built by hand rather than via Ruby's "csv" stdlib: as of Ruby 3.4, "csv"
+  # is a bundled (not default) gem and isn't declared in this app's Gemfile,
+  # so `require "csv"` raises LoadError under Bundler. This is a minimal
+  # RFC4180-style writer (quote fields containing a comma/quote/newline,
+  # double embedded quotes) -- sufficient for the plain scalar columns here.
+  def inventory_csv(scope)
+    rows = +csv_row(inventory_csv_headers)
+    scope.each { |remedy| rows << csv_row(inventory_csv_fields(remedy)) }
+    rows
+  end
+
+  def inventory_csv_headers
+    %w[name potency scale remaining_granules total_granules fill_percent brands low_stock].map do |key|
+      t("export.remedies.headers.#{key}")
+    end
+  end
+
+  def inventory_csv_fields(remedy)
+    [
+      remedy.name,
+      remedy.potency,
+      remedy.scale,
+      remedy.remaining_granules,
+      remedy.total_granules,
+      remedy.fill_percentage,
+      remedy.brands,
+      remedy.low_stock?(current_family.low_stock_threshold_percent) ? t("export.csv.yes") : t("export.csv.no")
+    ]
+  end
+
+  def csv_row(fields)
+    fields.map { |field| csv_escape(field) }.join(",") + "\n"
+  end
+
+  def csv_escape(field)
+    value = field.to_s
+    value.match?(/[",\n\r]/) ? %("#{value.gsub('"', '""')}") : value
   end
 end

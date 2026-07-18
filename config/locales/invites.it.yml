@@ -1,0 +1,19 @@
+# Italian counterpart of invites.en.yml.
+it:
+  family_invite_mailer:
+    invite:
+      subject: "Sei stato invitato a unirti a %{family} su Remedium"
+      greeting: "Ciao,"
+      body_html: "<strong>%{inviter}</strong> ti ha invitato a unirti a <strong>%{family}</strong> su Remedium per aiutare a gestire l'inventario dei rimedi omeopatici della tua famiglia."
+      body_text: "%{inviter} ti ha invitato a unirti a %{family} su Remedium per aiutare a gestire l'inventario dei rimedi omeopatici della tua famiglia."
+      cta: "Accetta invito"
+      link_fallback: "Oppure copia questo link nel tuo browser:"
+      expires_note: "Questo link di invito scade tra 7 giorni."
+
+  flash:
+    family_invites:
+      sent_with_link: "Email di invito inviata a %{email}. Se non arriva, condividi questo link: %{link}"
+
+  settings:
+    show:
+      invite_link_aria: "Link di invito per %{email}"

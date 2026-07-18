@@ -6,7 +6,17 @@ class PrescriptionsController < ApplicationController
 
   def index
     scope = current_family.prescriptions.includes(:remedy, :family_member, :user).order(created_at: :desc)
-    @pagy, @prescriptions = pagy(scope)
+
+    respond_to do |format|
+      format.html { @pagy, @prescriptions = pagy(scope) }
+      # Full prescription history, not paginated -- an export is expected to
+      # contain everything, not just the current page.
+      format.csv do
+        send_data prescriptions_csv(scope),
+          filename: "remedium-prescriptions-#{Time.current.strftime('%Y-%m-%d')}.csv",
+          type: "text/csv; charset=utf-8"
+      end
+    end
   end
 
   def new
@@ -68,7 +78,13 @@ class PrescriptionsController < ApplicationController
     render :new, status: :unprocessable_entity
   end
 
+  # ?print=1 flags a print-friendly render of the same page (see
+  # app/views/prescriptions/show.html.erb): a couple of on-screen-only action
+  # rows are hidden via Tailwind's `print:hidden`, and a hint nudges the user
+  # toward the browser's native Print/Save-as-PDF. No separate template or JS
+  # is needed, and no CSP-restricted inline script is invoked.
   def show
+    @print_mode = params[:print].present?
   end
 
   def edit
@@ -168,5 +184,46 @@ class PrescriptionsController < ApplicationController
       :remedy_id, :granules_per_dose,
       :doses_per_day, :days, :reminders_enabled, reminder_times: [], family_member_ids: []
     )
+  end
+
+  # --- CSV export (full history; no pagination) ---
+  #
+  # Built by hand rather than via Ruby's "csv" stdlib: as of Ruby 3.4, "csv"
+  # is a bundled (not default) gem and isn't declared in this app's Gemfile,
+  # so `require "csv"` raises LoadError under Bundler. This is a minimal
+  # RFC4180-style writer (quote fields containing a comma/quote/newline,
+  # double embedded quotes) -- sufficient for the plain scalar columns here.
+  def prescriptions_csv(scope)
+    rows = +csv_row(prescriptions_csv_headers)
+    scope.each { |rx| rows << csv_row(prescriptions_csv_fields(rx)) }
+    rows
+  end
+
+  def prescriptions_csv_headers
+    %w[created_at remedy member protocol total_deducted status started_at created_by].map do |key|
+      t("export.prescriptions.headers.#{key}")
+    end
+  end
+
+  def prescriptions_csv_fields(rx)
+    [
+      rx.created_at&.strftime("%Y-%m-%d %H:%M"),
+      rx.remedy.display_name,
+      rx.family_member&.name,
+      rx.protocol_summary,
+      rx.total_deducted,
+      rx.status_label,
+      rx.started_at&.strftime("%Y-%m-%d"),
+      rx.user&.email || t("account.deleted_user_label")
+    ]
+  end
+
+  def csv_row(fields)
+    fields.map { |field| csv_escape(field) }.join(",") + "\n"
+  end
+
+  def csv_escape(field)
+    value = field.to_s
+    value.match?(/[",\n\r]/) ? %("#{value.gsub('"', '""')}") : value
   end
 end

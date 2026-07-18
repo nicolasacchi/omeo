@@ -1,0 +1,14 @@
+# Italian counterpart of push.en.yml.
+it:
+  settings:
+    show:
+      notifications_section: "Notifiche"
+      push_intro: "Ricevi promemoria dose come notifiche del browser su questo dispositivo, in aggiunta a (o al posto di) Telegram."
+      push_enable: "Attiva notifiche push"
+      push_disable: "Disattiva notifiche push"
+      push_status_enabled: "Le notifiche push sono attive su questo dispositivo."
+      push_status_disabled: "Le notifiche push sono disattivate su questo dispositivo."
+      push_unsupported: "Questo browser non supporta le notifiche push."
+      push_unavailable: "Le notifiche push non sono disponibili al momento."
+      push_denied: "Le notifiche sono bloccate per questo sito. Consentile nelle impostazioni del browser per attivare i promemoria."
+      push_error: "Si è verificato un problema durante l'aggiornamento delle notifiche push. Riprova."

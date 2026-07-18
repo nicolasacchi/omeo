@@ -290,4 +290,89 @@ class PrescriptionsControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_no_match "Arnica Montana", response.body
   end
+
+  test "index.csv exports family prescription history as CSV, excluding other families" do
+    Prescription.create!(family: families(:bianchi), remedy: remedies(:bianchi_arnica), user: users(:luigi),
+                          granules_per_dose: 1, doses_per_day: 1, days: 1, status: :completed)
+
+    get prescriptions_url(format: :csv)
+
+    assert_response :success
+    assert_equal "text/csv", response.media_type
+    assert_match "Belladonna 30CH", response.body
+    assert_no_match "Arnica Montana", response.body
+  end
+
+  test "index.csv header row uses the export column labels" do
+    get prescriptions_url(format: :csv)
+
+    header = response.body.lines.first
+    assert_match "Remedy", header
+    assert_match "Protocol", header
+    assert_match "Total Deducted", header
+    assert_match "Created By", header
+  end
+
+  test "index.csv includes a data row with the expected columns for a known prescription" do
+    rx = prescriptions(:active_belladonna)
+    get prescriptions_url(format: :csv)
+
+    row = response.body.lines.find { |line| line.include?("Marco") }
+    assert row, "expected a CSV row for the active_belladonna prescription (member Marco)"
+    assert_includes row, rx.remedy.display_name
+    assert_includes row, rx.protocol_summary
+    assert_includes row, rx.total_deducted.to_s
+    assert_includes row, "Active"
+    assert_includes row, rx.user.email
+  end
+
+  test "index.csv sets an attachment filename with today's date" do
+    get prescriptions_url(format: :csv)
+
+    assert_match(/attachment/, response.headers["Content-Disposition"])
+    assert_match(/remedium-prescriptions-\d{4}-\d{2}-\d{2}\.csv/, response.headers["Content-Disposition"])
+  end
+
+  test "index.csv is not limited by the html per-page pagination" do
+    remedy = remedies(:belladonna)
+    family = families(:rossi)
+    user = users(:marco)
+    25.times do
+      Prescription.create!(family: family, remedy: remedy, user: user,
+                            granules_per_dose: 1, doses_per_day: 1, days: 1, status: :completed)
+    end
+    # 2 fixtures (rossi) + 25 new = 27 total for this family -- more than the
+    # 24-per-page html limit, and the CSV must still include all of them.
+
+    get prescriptions_url(format: :csv)
+    assert_response :success
+
+    data_rows = response.body.lines.drop(1)
+    assert_equal 27, data_rows.size
+  end
+
+  test "show renders a Print and Export CSV affordance" do
+    rx = prescriptions(:active_belladonna)
+    get prescription_url(rx)
+
+    assert_response :success
+    assert_match(/prescriptions\.csv/, response.body)
+    assert_match(/print=1/, response.body)
+  end
+
+  test "show with print=1 renders the print-friendly hint" do
+    rx = prescriptions(:active_belladonna)
+    get prescription_url(rx, print: 1)
+
+    assert_response :success
+    assert_match "Ready to print", response.body
+  end
+
+  test "show without print param does not render the print-friendly hint" do
+    rx = prescriptions(:active_belladonna)
+    get prescription_url(rx)
+
+    assert_response :success
+    assert_no_match "Ready to print", response.body
+  end
 end

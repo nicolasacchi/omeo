@@ -1,7 +1,17 @@
 <div class="max-w-2xl">
-  <div class="flex items-center gap-2 mb-6">
+  <div class="flex items-center justify-between gap-2 mb-6 print:hidden">
     <%= link_to prescriptions_path, class: "text-sm text-stone-500 hover:text-stone-700 inline-flex items-center gap-1" do %><%= icon(:arrow_left, css_class: "w-4 h-4") %><%= t(".back") %><% end %>
+    <div class="flex items-center gap-3">
+      <%= link_to prescription_path(@prescription, print: 1), title: t(".print"), "aria-label": t(".print_aria"), class: "text-sm text-stone-500 hover:text-stone-700 inline-flex items-center gap-1" do %><%= icon(:clipboard, css_class: "w-4 h-4") %><%= t(".print") %><% end %>
+      <%= link_to prescriptions_path(format: :csv), title: t(".export_csv"), "aria-label": t(".export_csv_aria"), class: "text-sm text-stone-500 hover:text-stone-700 inline-flex items-center gap-1" do %><%= icon(:document_text, css_class: "w-4 h-4") %><%= t(".export_csv") %><% end %>
+    </div>
   </div>
+
+  <% if @print_mode %>
+    <div class="mb-4 p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-sm text-emerald-800 print:hidden">
+      <%= t(".print_hint") %>
+    </div>
+  <% end %>
 
   <div class="bg-white rounded-xl border border-stone-200 p-6">
     <div class="flex justify-between items-start mb-4">
@@ -38,7 +48,7 @@
       </div>
     </dl>
 
-    <div class="flex items-center gap-3 mt-2">
+    <div class="flex items-center gap-3 mt-2 print:hidden">
       <% if @prescription.active? %>
         <%= link_to edit_prescription_path(@prescription), class: "px-3 py-1.5 text-sm border border-stone-300 rounded-lg hover:bg-stone-50 inline-flex items-center gap-1" do %><%= icon(:pencil) %><%= t(".edit") %><% end %>
       <% end %>

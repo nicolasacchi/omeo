@@ -632,5 +632,194 @@ module Telegram
       assert_equal AiRouter::MAX_INVENTORY_LINES, rendered, "body must be capped at MAX_INVENTORY_LINES rows"
       assert_match(/more/i, msg)
     end
+
+    # --- I18n: per-user reply locale ---
+
+    test "a user with locale it receives an Italian reply" do
+      @user.update!(locale: "it")
+      router = AiRouter.new(@user, @chat_id)
+      router.define_singleton_method(:call_llm) { |*_args| { "action" => "cancel_pending", "params" => {} } }
+
+      router.process("annulla")
+
+      assert_equal "Annullato.", Thread.current[:_sent].last[:text]
+    end
+
+    test "a user with the default locale en still receives an English reply" do
+      stub_llm({ "action" => "cancel_pending", "params" => {} })
+      @router.process("cancel")
+
+      assert_equal "Cancelled.", Thread.current[:_sent].last[:text]
+    end
+
+    test "an unrecognized locale on the user row falls back to English rather than raising" do
+      @user.update_column(:locale, "xx") # bypass the en/it inclusion validation to simulate stale data
+      router = AiRouter.new(@user, @chat_id)
+      router.define_singleton_method(:call_llm) { |*_args| { "action" => "cancel_pending", "params" => {} } }
+
+      router.process("cancel")
+
+      assert_equal "Cancelled.", Thread.current[:_sent].last[:text]
+    end
+
+    # --- Inline keyboards on pending-confirmation summaries ---
+
+    test "create_prescription pending summary attaches a localized confirm/cancel inline keyboard" do
+      @family.remedies.create!(name: "KeyboardRx", potency: "30", scale: "CH", total_granules: 200, remaining_granules: 200)
+      stub_llm({ "action" => "create_prescription", "params" => {
+        "remedy_name" => "KeyboardRx", "potency" => "30", "scale" => "CH",
+        "members" => [], "granules_per_dose" => 3, "doses_per_day" => 3, "days" => 3
+      } })
+      @router.process("prescribe KeyboardRx")
+
+      markup = Thread.current[:_sent].last[:reply_markup]
+      assert markup, "pending prescription summary must carry an inline keyboard"
+      buttons = markup[:inline_keyboard].flatten
+      assert_equal %w[confirm_prescription cancel_prescription], buttons.map { |b| b[:callback_data] }
+      assert_equal [ "✅ Confirm", "❌ Cancel" ], buttons.map { |b| b[:text] }
+    end
+
+    test "adjust_inventory pending summary attaches a confirm/cancel inline keyboard" do
+      @family.remedies.create!(name: "KeyboardAdj", potency: "30", scale: "CH", total_granules: 80, remaining_granules: 60)
+      stub_llm({ "action" => "adjust_inventory", "params" => {
+        "remedy_name" => "KeyboardAdj", "potency" => "30", "scale" => "CH",
+        "new_granules" => 40, "adjustment_type" => "spillage"
+      } })
+      @router.process("spilled some KeyboardAdj")
+
+      markup = Thread.current[:_sent].last[:reply_markup]
+      buttons = markup[:inline_keyboard].flatten
+      assert_equal %w[confirm_adjustment cancel_adjustment], buttons.map { |b| b[:callback_data] }
+    end
+
+    test "scan_correction re-prompt attaches a confirm/cancel inline keyboard" do
+      session = @family.scan_sessions.create!(user: @user, source: :telegram, status: :pending_review)
+      session.scan_items.create!(remedy_name: "Belladona", potency: "30", scale: "CH")
+      @user.telegram_conversations.create!(
+        chat_id: @chat_id, flow: "scan_correction",
+        state: { "scan_session_id" => session.id, "messages" => [] },
+        expires_at: 30.minutes.from_now
+      )
+
+      stub_llm({ "action" => "scan_correction", "params" => { "corrections" => [ { "index" => 1, "name" => "Belladonna" } ] } })
+      @router.process("fix tube 1 to Belladonna")
+
+      markup = Thread.current[:_sent].last[:reply_markup]
+      buttons = markup[:inline_keyboard].flatten
+      assert_equal %w[confirm_scan cancel_scan], buttons.map { |b| b[:callback_data] }
+    end
+
+    # --- Inline-keyboard callback dispatch (bypasses the LLM) ---
+
+    test "dispatch_callback! rejects an action outside the whitelist without sending anything" do
+      before = Thread.current[:_sent].size
+      refute @router.dispatch_callback!("drop_everything")
+      assert_equal before, Thread.current[:_sent].size
+    end
+
+    test "dispatch_callback! confirm_prescription executes once; a second callback is a safe no-op" do
+      remedy = @family.remedies.create!(name: "CallbackRx", potency: "30", scale: "CH", total_granules: 200, remaining_granules: 200)
+      stub_llm({ "action" => "create_prescription", "params" => {
+        "remedy_name" => "CallbackRx", "potency" => "30", "scale" => "CH",
+        "members" => [], "granules_per_dose" => 3, "doses_per_day" => 3, "days" => 3
+      } })
+      @router.process("prescribe CallbackRx")
+
+      assert @router.dispatch_callback!("confirm_prescription")
+      assert_equal 1, @family.prescriptions.where(remedy: remedy).count
+
+      assert @router.dispatch_callback!("confirm_prescription")
+      assert_equal 1, @family.prescriptions.where(remedy: remedy).count, "second callback must not double-create"
+      assert_match(/No pending prescription/i, Thread.current[:_sent].last[:text])
+    end
+
+    test "dispatch_callback! cancel_prescription clears the pending prescription without creating it" do
+      remedy = @family.remedies.create!(name: "CancelRxCB", potency: "30", scale: "CH", total_granules: 200, remaining_granules: 200)
+      stub_llm({ "action" => "create_prescription", "params" => {
+        "remedy_name" => "CancelRxCB", "potency" => "30", "scale" => "CH",
+        "members" => [], "granules_per_dose" => 3, "doses_per_day" => 3, "days" => 3
+      } })
+      @router.process("prescribe CancelRxCB")
+
+      assert @router.dispatch_callback!("cancel_prescription")
+
+      conv = @user.telegram_conversations.where(flow: "ai_chat").order(:id).last
+      assert_nil conv.state_data["pending_prescription"]
+      assert_equal 0, @family.prescriptions.where(remedy: remedy).count
+      assert_match(/Cancelled/i, Thread.current[:_sent].last[:text])
+    end
+
+    test "dispatch_callback! confirm_adjustment executes once; a second callback is a safe no-op" do
+      remedy = @family.remedies.create!(name: "CallbackAdj", potency: "30", scale: "CH", total_granules: 80, remaining_granules: 60)
+      stub_llm({ "action" => "adjust_inventory", "params" => {
+        "remedy_name" => "CallbackAdj", "potency" => "30", "scale" => "CH",
+        "new_granules" => 40, "adjustment_type" => "spillage"
+      } })
+      @router.process("spilled some CallbackAdj")
+
+      before = InventoryAdjustment.count
+      assert @router.dispatch_callback!("confirm_adjustment")
+      assert_equal before + 1, InventoryAdjustment.count
+      assert_equal 40, remedy.reload.remaining_granules
+
+      assert @router.dispatch_callback!("confirm_adjustment")
+      assert_equal before + 1, InventoryAdjustment.count, "second callback must not double-adjust"
+      assert_equal 40, remedy.reload.remaining_granules
+      assert_match(/No pending adjustment/i, Thread.current[:_sent].last[:text])
+    end
+
+    test "dispatch_callback! cancel_adjustment clears the pending adjustment without touching stock" do
+      remedy = @family.remedies.create!(name: "CancelAdjCB", potency: "30", scale: "CH", total_granules: 80, remaining_granules: 60)
+      stub_llm({ "action" => "adjust_inventory", "params" => {
+        "remedy_name" => "CancelAdjCB", "potency" => "30", "scale" => "CH",
+        "new_granules" => 40, "adjustment_type" => "spillage"
+      } })
+      @router.process("spilled some CancelAdjCB")
+
+      conv = @user.telegram_conversations.where(flow: "ai_chat").order(:id).last
+      assert conv.state_data["pending_adjustment"], "must have a pending adjustment before cancelling"
+
+      before = InventoryAdjustment.count
+      assert @router.dispatch_callback!("cancel_adjustment")
+
+      assert_nil conv.reload.state_data["pending_adjustment"]
+      assert_equal before, InventoryAdjustment.count, "cancel must not write an audit row"
+      assert_equal 60, remedy.reload.remaining_granules, "cancel must not mutate stock"
+      assert_match(/Cancelled/i, Thread.current[:_sent].last[:text])
+    end
+
+    test "dispatch_callback! confirm_scan merges pending scan items once; a second callback is a safe no-op" do
+      session = @family.scan_sessions.create!(user: @user, source: :telegram, status: :pending_review)
+      session.scan_items.create!(remedy_name: "ScanCallbackRemedy", potency: "30", scale: "CH", estimated_granules: 50)
+      @user.telegram_conversations.create!(
+        chat_id: @chat_id, flow: "scan_correction",
+        state: { "scan_session_id" => session.id, "messages" => [] },
+        expires_at: 30.minutes.from_now
+      )
+
+      assert_difference -> { @family.remedies.count }, 1 do
+        assert @router.dispatch_callback!("confirm_scan")
+      end
+      assert session.reload.confirmed?
+
+      assert_no_difference -> { @family.remedies.count } do
+        assert @router.dispatch_callback!("confirm_scan")
+      end
+    end
+
+    test "dispatch_callback! cancel_scan cancels the session and destroys the scan conversation" do
+      session = @family.scan_sessions.create!(user: @user, source: :telegram, status: :pending_review)
+      conv = @user.telegram_conversations.create!(
+        chat_id: @chat_id, flow: "scan_correction",
+        state: { "scan_session_id" => session.id, "messages" => [] },
+        expires_at: 30.minutes.from_now
+      )
+
+      assert @router.dispatch_callback!("cancel_scan")
+
+      assert session.reload.cancelled?
+      refute TelegramConversation.exists?(conv.id)
+      assert_match(/Cancelled/i, Thread.current[:_sent].last[:text])
+    end
   end
 end

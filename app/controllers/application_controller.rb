@@ -5,6 +5,12 @@ class ApplicationController < ActionController::Base
   include Tenantable
   include Pagy::Backend
 
+  # Resolves I18n.locale once per request (signed-in user's saved preference,
+  # else the browser's Accept-Language, else config.i18n.default_locale) and
+  # resets it afterwards via I18n.with_locale -- required since I18n.locale is
+  # a thread-local and Puma reuses threads across requests/tenants.
+  around_action :switch_locale
+
   protected
 
   def after_sign_in_path_for(resource)
@@ -19,5 +25,46 @@ class ApplicationController < ActionController::Base
 
   def after_sign_up_path_for(resource)
     after_sign_in_path_for(resource)
+  end
+
+  private
+
+  def switch_locale(&action)
+    I18n.with_locale(resolve_locale, &action)
+  end
+
+  def resolve_locale
+    locale_from_user || locale_from_accept_language || I18n.default_locale
+  end
+
+  # `user_signed_in?`/`current_user` come from Devise's Warden mapping, which
+  # is set up by middleware ahead of any controller callback, so this is safe
+  # to call from an around_action regardless of filter registration order.
+  def locale_from_user
+    return nil unless user_signed_in?
+    to_available_locale(current_user.locale)
+  end
+
+  def locale_from_accept_language
+    header = request.headers["Accept-Language"]
+    return nil if header.blank?
+
+    # "it-IT,it;q=0.9,en-US;q=0.8,en;q=0.7" -> [["it-IT", 1.0], ["it", 0.9], ...]
+    header.split(",").filter_map { |part|
+      tag, q = part.strip.split(";q=")
+      next if tag.blank?
+      [ tag.strip, (q || "1").to_f ]
+    }.sort_by { |(_, quality)| -quality }.each do |(tag, _)|
+      locale = to_available_locale(tag.split("-").first)
+      return locale if locale
+    end
+
+    nil
+  end
+
+  def to_available_locale(candidate)
+    return nil if candidate.blank?
+    candidate = candidate.to_s.downcase.to_sym
+    candidate if I18n.available_locales.include?(candidate)
   end
 end

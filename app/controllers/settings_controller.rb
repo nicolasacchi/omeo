@@ -11,7 +11,14 @@ class SettingsController < ApplicationController
 
   def update
     @family = current_family
-    if @family.update(family_params)
+    # Wrapped in a transaction so a rejected locale (e.g. tampered select
+    # value outside en/it) doesn't leave the family half-updated.
+    saved = ActiveRecord::Base.transaction do
+      raise ActiveRecord::Rollback unless @family.update(family_params) && current_user.update(user_params)
+      true
+    end
+
+    if saved
       redirect_to settings_path, notice: t("flash.settings.updated")
     else
       @family_members = current_family.family_members.order(:name)
@@ -33,5 +40,14 @@ class SettingsController < ApplicationController
 
   def family_params
     params.require(:family).permit(:name, :low_stock_threshold_percent)
+  end
+
+  # The language selector lives inside the family-settings form but updates
+  # the current *user* (locale is per-user, not per-family). No `user` param
+  # is sent by the other forms on this page (members/telegram/invites), so
+  # this returns an empty (no-op) permitted hash for those submissions.
+  def user_params
+    return {} unless params[:user]
+    params.require(:user).permit(:locale)
   end
 end
