@@ -16,20 +16,31 @@ module Telegram
 
     ALLOWED_ACTIONS = %w[
       show_inventory show_remedy create_prescription confirm_prescription
-      adjust_inventory confirm_adjustment
+      adjust_inventory confirm_adjustment cancel_pending
       show_history show_stock_alerts show_members
-      scan_correction confirm_scan reply
+      scan_correction confirm_scan record_dose reply
+    ].freeze
+
+    # Inline-keyboard callback_data codes (see TelegramWebhookController#
+    # dispatch_callback). Distinct from ALLOWED_ACTIONS: these are only ever
+    # reached via #dispatch_callback! below, never returned by the LLM, so a
+    # button press can't be reinterpreted through model classification.
+    CALLBACK_ACTIONS = %w[
+      confirm_prescription cancel_prescription
+      confirm_adjustment cancel_adjustment
+      confirm_scan cancel_scan
     ].freeze
 
     def initialize(user, chat_id)
       @user = user
       @chat_id = chat_id
       @family = user.family
+      @locale = resolve_locale(user)
     end
 
     def process(text)
       if rate_limited?
-        return reply("Please slow down. Try again in a minute.")
+        return reply(t("telegram.ai_router.errors.rate_limited"))
       end
 
       sanitized = sanitize_input(text)
@@ -43,12 +54,39 @@ module Telegram
       dispatch(action)
     rescue => e
       Rails.logger.error("AiRouter error: #{e.class} #{e.message}\n#{e.backtrace&.first(6)&.join("\n")}")
-      reply("Sorry, I had trouble understanding that. Try again or send /help.")
+      reply(t("telegram.ai_router.errors.general"))
+    end
+
+    # Public: direct-dispatch entry point for inline-keyboard button presses
+    # (see TelegramWebhookController#dispatch_callback). callback_data is one
+    # of a small, server-defined whitelist (CALLBACK_ACTIONS), so this
+    # bypasses the LLM entirely -- there's nothing for the model to interpret,
+    # and a stale or replayed button press can't be reclassified into a
+    # different action. Confirm actions reuse the same claim_pending!/CAS
+    # machinery as the typed "yes" path (dispatch_confirm_prescription etc.),
+    # so pressing a button twice (or racing a typed confirmation) is a safe
+    # no-op rather than a double-execute. Returns false for an unrecognized
+    # action_name without sending anything (caller logs/ignores).
+    def dispatch_callback!(action_name)
+      return false unless CALLBACK_ACTIONS.include?(action_name)
+
+      @last_action = action_name
+      case action_name
+      when "confirm_prescription" then dispatch_confirm_prescription
+      when "cancel_prescription"  then dispatch_cancel_prescription
+      when "confirm_adjustment"   then dispatch_confirm_adjustment
+      when "cancel_adjustment"    then dispatch_cancel_adjustment
+      when "confirm_scan"         then dispatch_confirm_scan
+      when "cancel_scan"          then dispatch_cancel_scan
+      end
+      true
     end
 
     private
 
     # --- Security: no inventory data in prompt, only action schemas ---
+    # NOTE: this prompt is instructions TO THE MODEL, not user-facing copy --
+    # deliberately left in English/untranslated regardless of @locale.
     def system_prompt
       <<~SYSTEM
         You are Remedium, a multilingual homeopathy inventory management assistant. You understand messages in any language (Italian, English, etc.). Respond with ONLY a valid JSON action object. No markdown, no explanation, no preamble.
@@ -61,8 +99,12 @@ module Telegram
         {"action":"show_remedy","params":{"name":"remedy name","potency":"30","scale":"CH"}}
         User asks about a specific remedy. Potency/scale optional.
 
-        {"action":"adjust_inventory","params":{"remedy_name":"remedy name","potency":"30","scale":"CH","new_granules":50,"adjustment_type":"spillage","reason":"optional note"}}
-        User reports lost, spilled, damaged tubes or wants to correct stock. adjustment_type: spillage, lost_tube, recount, damage, other. Include potency and scale when known.
+        {"action":"adjust_inventory","params":{"remedy_name":"remedy name","potency":"30","scale":"CH","amount":-10,"adjustment_type":"spillage","reason":"optional note"}}
+        User reports lost, spilled, damaged tubes, or otherwise changed stock. You do NOT know the current stock level — NEVER invent a total. Describe the CHANGE using exactly one of these params:
+        - "amount": signed integer delta (negative = lost/spilled/used, positive = found/added), when the user gives or implies a count (e.g. "spilled 10 granules" → -10).
+        - "fraction_remaining": a number from 0 to 1 for how much of the tube is left, when the user describes a fraction/proportion (e.g. "lost half" → 0.5, "a third left" → 0.33).
+        - "new_granules": ONLY when the user states an exact recount (e.g. "I counted 35 left" → 35).
+        adjustment_type: spillage, lost_tube, recount, damage, other. Include potency and scale when known.
 
         {"action":"confirm_adjustment","params":{}}
         User confirms a pending stock adjustment.
@@ -81,6 +123,9 @@ module Telegram
         {"action":"show_history","params":{"limit":10}}
         User asks about past or recent prescriptions.
 
+        {"action":"record_dose","params":{"remedy_name":"remedy name","status":"taken"}}
+        User reports having taken or skipped a scheduled dose ("took the arnica", "ho preso l'arnica", "skip today", "ho saltato la dose di oggi"). `status` is "taken" or "skipped" — default "taken" when the user doesn't say otherwise. Include remedy_name whenever a remedy is named or clear from context; omit it only when the user gives no clue which remedy (the server will ask which one if that's ambiguous).
+
         ## SCAN ACTIONS
 
         {"action":"scan_correction","params":{"corrections":[{"index":1,"name":"Remedy Name","potency":"30","scale":"CH"}]}}
@@ -94,24 +139,35 @@ module Telegram
         {"action":"show_members","params":{}}
         User asks about family members.
 
+        {"action":"cancel_pending","params":{}}
+        User declines or cancels a pending prescription or adjustment that was just summarized to them ("no", "annulla", "cancel", "non confermare").
+
         {"action":"reply","params":{"text":"brief response"}}
         Greetings, thanks, or questions outside your scope. Keep brief. For medical questions: say you only manage inventory.
 
         ## DISAMBIGUATION RULES
 
-        When user says "yes", "ok", "si", "confirm", "do it" — check conversation context:
-        - If there is a pending prescription → use confirm_prescription
-        - If there is a pending adjustment → use confirm_adjustment
-        - If there is a pending scan → use confirm_scan
-        - If nothing pending → use reply with "Nothing to confirm."
+        Every turn includes a system line "Context flags: pending_prescription=<bool>, pending_adjustment=<bool>, pending_scan=<bool>" computed from server-side state — always check it before interpreting a bare "yes"/"no"-type reply.
+
+        When user says "yes", "ok", "si", "confirm", "do it":
+        - If pending_prescription=true → use confirm_prescription
+        - Else if pending_adjustment=true → use confirm_adjustment
+        - Else if pending_scan=true → use confirm_scan
+        - Else → use reply with "Nothing to confirm."
+
+        When user says "no", "annulla", "cancel", "non confermare":
+        - If pending_prescription=true or pending_adjustment=true → use cancel_pending
+        - Else → use reply
 
         ## EXAMPLES
 
         User: "mostrami l'inventario" → {"action":"show_inventory","params":{}}
-        User: "ho perso meta della belladonna 30ch" → {"action":"adjust_inventory","params":{"remedy_name":"Belladonna","potency":"30","scale":"CH","new_granules":40,"adjustment_type":"lost_tube","reason":"perso meta tubo"}}
+        User: "ho perso meta della belladonna 30ch" → {"action":"adjust_inventory","params":{"remedy_name":"Belladonna","potency":"30","scale":"CH","fraction_remaining":0.5,"adjustment_type":"lost_tube","reason":"perso meta tubo"}}
         User: "prendi 3 granuli di arnica 30ch per marco, 3 volte al giorno per 5 giorni" → {"action":"create_prescription","params":{"remedy_name":"Arnica Montana","potency":"30","scale":"CH","members":["Marco"],"granules_per_dose":3,"doses_per_day":3,"days":5}}
         User: "prescribi belladonna 30ch per marco e giulia, 3 granuli 3 volte al giorno per 3 giorni" → {"action":"create_prescription","params":{"remedy_name":"Belladonna","potency":"30","scale":"CH","members":["Marco","Giulia"],"granules_per_dose":3,"doses_per_day":3,"days":3}}
         User: "cosa sta finendo?" → {"action":"show_stock_alerts","params":{}}
+        User: "ho preso l'arnica" → {"action":"record_dose","params":{"remedy_name":"Arnica","status":"taken"}}
+        User: "skip today" → {"action":"record_dose","params":{"status":"skipped"}}
       SYSTEM
     end
 
@@ -121,9 +177,9 @@ module Telegram
     def call_llm(conversation)
       case (content = llm_client.chat(build_messages(conversation)))
       when :timeout
-        fallback_reply("I'm a bit slow right now. Try /help.")
+        fallback_reply(t("telegram.ai_router.errors.llm_timeout"))
       when :error
-        fallback_reply("I'm having trouble right now. Try /help.")
+        fallback_reply(t("telegram.ai_router.errors.llm_error"))
       else
         Rails.logger.info("AiRouter LLM response: #{content&.first(300)}")
         parse_action(content)
@@ -145,28 +201,59 @@ module Telegram
         msgs << { role: "user", content: msg["content"].to_s.first(MAX_MESSAGE_LENGTH) }
       end
 
+      msgs << { role: "system", content: context_flags_line(conversation) }
       msgs << { role: "system", content: REINFORCEMENT }
       msgs
     end
 
+    # --- Security: booleans ONLY, computed server-side — no remedy names,
+    # potencies, counts, or any other inventory data may cross into the prompt.
+    # Lets the model correctly disambiguate a bare "yes"/"no" without us ever
+    # replaying the pending payload's contents (see DISAMBIGUATION RULES).
+    def context_flags_line(conversation)
+      "Context flags: pending_prescription=#{pending_prescription?(conversation)}, " \
+        "pending_adjustment=#{pending_adjustment?(conversation)}, pending_scan=#{pending_scan?}"
+    end
+
+    def pending_prescription?(conversation)
+      conversation.state_data["pending_prescription"].present?
+    end
+
+    def pending_adjustment?(conversation)
+      conversation.state_data["pending_adjustment"].present?
+    end
+
+    # Mirrors the scan lookup in dispatch_confirm_scan/dispatch_scan_correction:
+    # the scan_correction conversation carries the scan_session_id. Only
+    # pending_review counts as "pending" — a scan still `processing` has
+    # nothing yet to confirm.
+    def pending_scan?
+      conversation = scan_conversation
+      session_id = conversation&.state_data&.dig("scan_session_id")
+      return false unless session_id
+
+      session = ScanSession.find_by(id: session_id, family: @family)
+      session.present? && session.pending_review?
+    end
+
     # --- Security: strict JSON parsing, never leak raw LLM output ---
     def parse_action(text)
-      return fallback_reply("I didn't understand that.") if text.blank?
+      return fallback_reply(t("telegram.ai_router.errors.parse_failed")) if text.blank?
 
       cleaned = text.strip.gsub(/\A```(?:json)?\s*/, "").gsub(/\s*```\z/, "")
       parsed = JSON.parse(cleaned)
 
-      return fallback_reply("I didn't understand that.") unless parsed.is_a?(Hash) && parsed["action"].is_a?(String)
+      return fallback_reply(t("telegram.ai_router.errors.parse_failed")) unless parsed.is_a?(Hash) && parsed["action"].is_a?(String)
 
       parsed
     rescue JSON::ParserError
-      fallback_reply("I didn't understand that. Try asking differently.")
+      fallback_reply(t("telegram.ai_router.errors.parse_failed_retry"))
     end
 
     # --- Security: whitelist actions, validate params ---
     def validate_action(action)
       unless ALLOWED_ACTIONS.include?(action["action"])
-        return fallback_reply("I can't do that.")
+        return fallback_reply(t("telegram.ai_router.errors.action_not_allowed"))
       end
 
       params = action["params"]
@@ -175,16 +262,34 @@ module Telegram
           if value.is_a?(String)
             params[key] = value.first(MAX_PARAM_LEN).gsub(/[<>&]/, "")
           elsif value.is_a?(Array)
-            params[key] = value.map { |v| v.is_a?(String) ? v.first(MAX_PARAM_LEN).gsub(/[<>&]/, "") : v }
+            # Recurse one level into Array-of-Hash params (e.g.
+            # scan_correction.corrections:[{index,name,potency,scale}]) so
+            # nested String values get the same strip+cap as top-level
+            # scalars/array-of-string params above — mirrors that sanitization.
+            params[key] = value.map do |v|
+              case v
+              when String then v.first(MAX_PARAM_LEN).gsub(/[<>&]/, "")
+              when Hash then sanitize_hash_strings(v)
+              else v
+              end
+            end
           end
         end
         %w[granules_per_dose doses_per_day days limit].each do |key|
           params[key] = params[key].to_i.clamp(1, 100) if params[key].present?
         end
         params["new_granules"] = params["new_granules"].to_i.clamp(0, 10_000) if params.key?("new_granules")
+        params["amount"] = params["amount"].to_i.clamp(-10_000, 10_000) if params.key?("amount")
+        params["fraction_remaining"] = params["fraction_remaining"].to_f.clamp(0.0, 1.0) if params.key?("fraction_remaining")
       end
 
       action
+    end
+
+    # One level of nested sanitization for hashes found inside array params —
+    # strip < > & and length-cap every String value, leave other types as-is.
+    def sanitize_hash_strings(hash)
+      hash.transform_values { |v| v.is_a?(String) ? v.first(MAX_PARAM_LEN).gsub(/[<>&]/, "") : v }
     end
 
     def dispatch(action)
@@ -202,6 +307,8 @@ module Telegram
         dispatch_adjust_inventory(action["params"])
       when "confirm_adjustment"
         dispatch_confirm_adjustment
+      when "cancel_pending"
+        dispatch_cancel_pending
       when "show_history"
         dispatch_history(action["params"])
       when "show_stock_alerts"
@@ -212,11 +319,13 @@ module Telegram
         dispatch_scan_correction(action["params"])
       when "confirm_scan"
         dispatch_confirm_scan
+      when "record_dose"
+        dispatch_record_dose(action["params"])
       when "reply"
         text = action.dig("params", "text") || "OK"
         reply(text.first(500))
       else
-        reply("I can help with inventory and prescriptions. What would you like to do?")
+        reply(t("telegram.ai_router.fallback_help"))
       end
     end
 
@@ -227,7 +336,7 @@ module Telegram
 
       total = remedies.count
       if total.zero?
-        return reply(query ? "No remedies matching '#{query}'." : "Your inventory is empty. Send a photo of remedy tubes to get started!")
+        return reply(query ? t("telegram.ai_router.inventory.no_matches", query: query) : t("telegram.ai_router.inventory.empty"))
       end
 
       lines = remedies.limit(MAX_INVENTORY_LINES).map do |r|
@@ -238,15 +347,15 @@ module Telegram
 
       body = lines.join("\n")
       if total > MAX_INVENTORY_LINES
-        body += "\n\n…and #{total - MAX_INVENTORY_LINES} more. Search by name to narrow (e.g. \"show arnica\")."
+        body += "\n\n#{t('telegram.ai_router.inventory.more', count: total - MAX_INVENTORY_LINES)}"
       end
 
-      reply("Inventory (#{total} remedies)\n\n#{body}")
+      reply("#{t('telegram.ai_router.inventory.header', total: total)}\n\n#{body}")
     end
 
     def dispatch_show_remedy(params)
       name = normalize_query(params&.dig("name"))
-      return reply("Which remedy?") unless name.present?
+      return reply(t("telegram.ai_router.remedy.which")) unless name.present?
 
       base_scope = @family.remedies.name_matches(name)
       scope = base_scope
@@ -257,10 +366,10 @@ module Telegram
       if remedies.empty?
         if base_scope.exists?
           tip = suggest_alternative_potencies(base_scope)
-          return reply("No '#{name} #{params["potency"]}#{params["scale"]}' in inventory. #{tip}".strip)
+          return reply(t("telegram.ai_router.remedy.variant_not_found", query: "#{name} #{params["potency"]}#{params["scale"]}", tip: tip).strip)
         else
           tip = suggest_for_unmatched_name(name)
-          msg = "No '#{name}' found in inventory."
+          msg = t("telegram.ai_router.remedy.not_found", name: name)
           msg += " #{tip}" if tip
           return reply(msg)
         end
@@ -276,15 +385,15 @@ module Telegram
 
     def dispatch_create_prescription(params)
       name = normalize_query(params&.dig("remedy_name") || params&.dig("remedy"))
-      return reply("Which remedy should I prescribe?") unless name.present?
+      return reply(t("telegram.ai_router.prescription.which_remedy")) unless name.present?
 
       resolved = resolve_remedy_for(name, params["potency"], params["scale"])
       case resolved[:kind]
       when :ambiguous   then return reply(resolved[:message])
       when :wrong_potency
-        return reply("'#{name} #{params["potency"]}#{params["scale"]}' not in inventory. #{resolved[:suggestion]}")
+        return reply(t("telegram.ai_router.lookup.wrong_variant", query: "#{name} #{params["potency"]}#{params["scale"]}", suggestion: resolved[:suggestion]))
       when :unknown_name
-        msg = "'#{name}' not found in inventory."
+        msg = t("telegram.ai_router.lookup.unknown_name", name: name)
         msg += " #{resolved[:suggestion]}" if resolved[:suggestion]
         return reply(msg)
       end
@@ -305,8 +414,8 @@ module Telegram
 
       if unresolved.any?
         available = @family.family_members.pluck(:name)
-        avail_str = available.empty? ? "no members in family yet" : "available: #{available.join(', ')}"
-        return reply("I couldn't find: #{unresolved.join(', ')}. #{avail_str}.")
+        avail_str = available.empty? ? t("telegram.ai_router.prescription.no_members_yet") : t("telegram.ai_router.prescription.available_members", names: available.join(", "))
+        return reply(t("telegram.ai_router.prescription.members_not_found", names: unresolved.join(", "), available: avail_str))
       end
 
       gpd = (params["granules_per_dose"] || 3).to_i.clamp(1, 50)
@@ -317,11 +426,11 @@ module Telegram
       total = per_person * member_count
 
       if per_person > MAX_PRESCRIPTION_GRANULES
-        return reply("That's #{per_person} granules per person — too many for a single prescription (max #{MAX_PRESCRIPTION_GRANULES}).")
+        return reply(t("telegram.ai_router.prescription.too_many_granules", count: per_person, max: MAX_PRESCRIPTION_GRANULES))
       end
 
       if remedy.remaining_granules < total
-        return reply("Insufficient stock! #{remedy.display_name} has #{remedy.remaining_granules}g but #{total}g needed (#{per_person}g × #{member_count}).")
+        return reply(t("telegram.ai_router.prescription.insufficient_stock", remedy: remedy.display_name, remaining: remedy.remaining_granules, needed: total, per_person: per_person, count: member_count))
       end
 
       conversation = find_or_create_conversation
@@ -338,41 +447,44 @@ module Telegram
       )
 
       remaining_after = remedy.remaining_granules - total
-      summary = "Prescription Summary\n\n"
+      summary = "#{t('telegram.ai_router.prescription.summary_title')}\n\n"
       summary += remedy.display_name
-      summary += " for #{members.map(&:name).join(', ')}" if members.any?
+      summary += t("telegram.ai_router.for_suffix", name: members.map(&:name).join(", ")) if members.any?
       if members.length > 1
-        summary += "\n#{gpd}g × #{dpd}/day × #{days} days = #{per_person}g per person × #{member_count} = #{total}g total"
+        summary += "\n#{t('telegram.ai_router.prescription.summary_multi', gpd: gpd, dpd: dpd, days: days, per_person: per_person, count: member_count, total: total)}"
       else
-        summary += "\n#{gpd}g x #{dpd}/day x #{days} days = #{total}g"
+        summary += "\n#{t('telegram.ai_router.prescription.summary_single', gpd: gpd, dpd: dpd, days: days, total: total)}"
       end
-      summary += "\nRemaining after: #{remaining_after}/#{remedy.total_granules}g"
-      summary += "\n\nConfirm? (yes/no)"
+      summary += "\n#{t('telegram.ai_router.prescription.summary_remaining', remaining: remaining_after, total: remedy.total_granules)}"
+      summary += "\n\n#{t('telegram.ai_router.prescription.confirm_prompt')}"
 
-      reply(summary)
+      reply(summary, reply_markup: confirm_cancel_keyboard("confirm_prescription", "cancel_prescription"))
     end
 
     def dispatch_confirm_prescription
       conversation = find_or_create_conversation
-      pending = conversation.state_data["pending_prescription"]
+      # Claim (atomically pop) the pending payload BEFORE acting so two rapid
+      # "yes" messages can't both read the same pending prescription and
+      # double-create it — see TelegramConversation#claim_pending!. If a
+      # downstream step fails (expired, remedy gone, insufficient stock), the
+      # claim stays consumed by design: the user re-issues the request.
+      pending = conversation.claim_pending!("pending_prescription")
 
-      return reply("No pending prescription to confirm.") unless pending
+      return reply(t("telegram.ai_router.prescription.none_pending")) unless pending
 
       created = Time.parse(pending["created_at"].to_s) rescue nil
       if created.nil? || created < 10.minutes.ago
-        conversation.update_state!("pending_prescription" => nil)
-        return reply("Prescription expired. Please create a new one.")
+        return reply(t("telegram.ai_router.prescription.expired"))
       end
 
       remedy = @family.remedies.find_by(id: pending["remedy_id"])
-      return reply("Remedy no longer available.") unless remedy
+      return reply(t("telegram.ai_router.prescription.remedy_gone")) unless remedy
 
       # Backward-compat: old pending payloads may carry `member_id` (singular).
       member_ids = pending["member_ids"] || (pending["member_id"] ? [ pending["member_id"] ] : [])
       members = member_ids.map { |id| @family.family_members.find_by(id: id) }.compact
       if member_ids.any? && members.empty?
-        conversation.update_state!("pending_prescription" => nil)
-        return reply("Members no longer in family. Please create a new prescription.")
+        return reply(t("telegram.ai_router.prescription.members_gone"))
       end
 
       created_rx = []
@@ -394,59 +506,75 @@ module Telegram
           end
         end
       rescue Prescription::InsufficientStock
-        conversation.update_state!("pending_prescription" => nil)
-        return reply("Stock changed — only #{remedy.reload.remaining_granules}g available now. Please try again.")
+        return reply(t("telegram.ai_router.prescription.stock_changed", remaining: remedy.reload.remaining_granules))
       end
 
       # Single low-stock check after the whole batch (not per-Rx).
       LowStockChecker.check_after_change(remedy)
-      conversation.update_state!("pending_prescription" => nil)
 
       first = created_rx.first
       summary = if created_rx.length > 1
-        "Prescriptions created (#{created_rx.length}):\n#{first.remedy.display_name} for #{members.map(&:name).join(', ')}\n#{first.protocol_summary} per person\nRemaining: #{remedy.remaining_granules}/#{remedy.total_granules}g"
+        t("telegram.ai_router.prescription.created_multi",
+          count: created_rx.length, remedy: first.remedy.display_name, names: members.map(&:name).join(", "),
+          protocol: first.protocol_summary, remaining: remedy.remaining_granules, total: remedy.total_granules)
       else
         target = members.first
-        "Prescription created!\n#{first.remedy.display_name}#{target ? " for #{target.name}" : ""}\n#{first.protocol_summary}\nRemaining: #{remedy.remaining_granules}/#{remedy.total_granules}g"
+        for_suffix = target ? t("telegram.ai_router.for_suffix", name: target.name) : ""
+        t("telegram.ai_router.prescription.created_single",
+          remedy: first.remedy.display_name, for_suffix: for_suffix,
+          protocol: first.protocol_summary, remaining: remedy.remaining_granules, total: remedy.total_granules)
       end
       reply(summary)
+    end
+
+    # Cancel path for the inline "❌ Cancel" button on a prescription-
+    # confirmation prompt (callback_data "cancel_prescription" -- see
+    # #dispatch_callback!). Uses the same claim_pending! CAS as confirm, so a
+    # double-tap safely no-ops on the second call (both replies are just
+    # "Cancelled.", the second finds nothing left to clear).
+    def dispatch_cancel_prescription
+      conversation = find_or_create_conversation
+      conversation.claim_pending!("pending_prescription")
+      reply(t("telegram.ai_router.cancelled"))
     end
 
     def dispatch_history(params)
       limit = (params&.dig("limit") || 10).to_i.clamp(1, 20)
       prescriptions = @family.prescriptions.includes(:remedy, :family_member).order(created_at: :desc).limit(limit)
 
-      return reply("No prescriptions yet.") if prescriptions.empty?
+      return reply(t("telegram.ai_router.history.empty")) if prescriptions.empty?
 
       lines = prescriptions.map do |rx|
         person = rx.family_member&.name || "-"
-        "#{rx.created_at.strftime('%b %d')} | #{rx.remedy.display_name} for #{person} | #{rx.protocol_summary} [#{rx.status}]"
+        t("telegram.ai_router.history.row",
+          date: rx.created_at.strftime("%b %d"), remedy: rx.remedy.display_name, person: person,
+          protocol: rx.protocol_summary, status: rx.status)
       end
 
-      reply("Recent Prescriptions\n\n#{lines.join("\n")}")
+      reply("#{t('telegram.ai_router.history.header')}\n\n#{lines.join("\n")}")
     end
 
     def dispatch_stock_alerts
       low = @family.remedies.low_stock(@family.low_stock_threshold_percent).order(:name)
-      return reply("All remedies are well stocked!") if low.empty?
+      return reply(t("telegram.ai_router.stock_alerts.all_good")) if low.empty?
 
       lines = low.map { |r| "#{r.display_name}: #{r.remaining_granules}g (#{r.fill_percentage.to_i}%)" }
-      reply("Low Stock\n\n#{lines.join("\n")}")
+      reply("#{t('telegram.ai_router.stock_alerts.header')}\n\n#{lines.join("\n")}")
     end
 
     def dispatch_members
       members = @family.family_members.order(:name)
-      return reply("No family members yet. Add them from the web app Settings.") if members.empty?
-      reply("Family Members\n\n#{members.map(&:name).join("\n")}")
+      return reply(t("telegram.ai_router.members.empty")) if members.empty?
+      reply("#{t('telegram.ai_router.members.header')}\n\n#{members.map(&:name).join("\n")}")
     end
 
     def dispatch_scan_correction(params)
       conversation = scan_conversation
       session_id = conversation&.state_data&.dig("scan_session_id")
-      return reply("No active scan to correct.") unless session_id
+      return reply(t("telegram.ai_router.scan.no_active_to_correct")) unless session_id
 
       session = ScanSession.find_by(id: session_id, family: @family)
-      return reply("Scan session not found.") unless session
+      return reply(t("telegram.ai_router.scan.not_found")) unless session
 
       items = session.scan_items.order(:id)
       corrections = params&.dig("corrections") || []
@@ -468,45 +596,112 @@ module Telegram
         "#{i + 1}. #{item.remedy_name} #{item.potency}#{item.scale}#{item.brand.present? ? " (#{item.brand})" : ""}"
       end
 
-      reply("Updated.\n\n#{lines.join("\n")}\n\nSay 'confirm' to add to inventory or make more corrections.")
+      reply(
+        t("telegram.ai_router.scan.updated", lines: lines.join("\n")),
+        reply_markup: confirm_cancel_keyboard("confirm_scan", "cancel_scan")
+      )
     end
 
     def dispatch_confirm_scan
       conversation = scan_conversation
       session_id = conversation&.state_data&.dig("scan_session_id")
-      return reply("No active scan to confirm.") unless session_id
+      return reply(t("telegram.ai_router.scan.no_active_to_confirm")) unless session_id
 
       session = ScanSession.find_by(id: session_id, family: @family)
-      return reply("Scan session not found.") unless session
+      return reply(t("telegram.ai_router.scan.not_found")) unless session
 
       unless session.confirm_and_merge!
         conversation.destroy
-        return reply("That scan was already confirmed.")
+        return reply(t("telegram.ai_router.scan.already_confirmed"))
       end
       conversation.destroy
 
-      reply("#{session.scan_items.count} remedies added to inventory!")
+      reply(t("telegram.ai_router.scan.confirmed", count: session.scan_items.count))
+    end
+
+    # Cancel path for the inline "❌ Cancel" button on a scan-confirmation
+    # prompt (callback_data "cancel_scan"). Mirrors ScanSessionsController#
+    # cancel: a scan already confirmed cannot be un-confirmed, so that's
+    # guarded first. A second tap after the first destroys the conversation
+    # finds no active scan and safely no-ops (see #dispatch_callback!).
+    def dispatch_cancel_scan
+      conversation = scan_conversation
+      session_id = conversation&.state_data&.dig("scan_session_id")
+      return reply(t("telegram.ai_router.scan.no_active_to_cancel")) unless session_id
+
+      session = ScanSession.find_by(id: session_id, family: @family)
+      return reply(t("telegram.ai_router.scan.not_found")) unless session
+
+      if session.confirmed?
+        conversation.destroy
+        return reply(t("telegram.ai_router.scan.already_confirmed"))
+      end
+
+      session.cancelled!
+      conversation.destroy
+      reply(t("telegram.ai_router.cancelled"))
+    end
+
+    # Records a taken/skipped DoseEvent against the most relevant ACTIVE
+    # prescription for the named remedy. No inventory/stock is touched here —
+    # this is adherence tracking (Prescription#doses_taken/adherence_percent),
+    # not the stock-deducting create_prescription/confirm_prescription flow.
+    # remedy_name is optional (the model may omit it when context makes the
+    # remedy obvious); when present it narrows the active-prescription search,
+    # when absent every active prescription in the family is a candidate.
+    def dispatch_record_dose(params)
+      status = params&.dig("status").to_s == "skipped" ? "skipped" : "taken"
+      name = normalize_query(params&.dig("remedy_name") || params&.dig("remedy"))
+
+      scope = @family.prescriptions.active.includes(:remedy, :family_member)
+      if name.present?
+        remedy_ids = @family.remedies.name_matches(name).ids
+        scope = scope.where(remedy_id: remedy_ids)
+      end
+
+      candidates = scope.to_a
+
+      if candidates.empty?
+        return reply(name.present? ? t("telegram.ai_router.record_dose.none_named", name: name) : t("telegram.ai_router.record_dose.none"))
+      end
+
+      if candidates.length > 1
+        lines = candidates.map { |rx| "- #{rx.remedy.display_name}#{rx.family_member ? " (#{rx.family_member.name})" : ""}" }
+        return reply(t("telegram.ai_router.record_dose.ambiguous", lines: lines.join("\n")))
+      end
+
+      prescription = candidates.first
+      prescription.dose_events.create!(family: @family, user: @user, status: status, source: :telegram, recorded_at: Time.current)
+
+      verb = status == "taken" ? t("telegram.ai_router.record_dose.logged_taken") : t("telegram.ai_router.record_dose.logged_skipped")
+      person = prescription.family_member ? t("telegram.ai_router.for_suffix", name: prescription.family_member.name) : ""
+      reply(t("telegram.ai_router.record_dose.progress",
+        verb: verb, remedy: prescription.remedy.display_name, person: person,
+        taken: prescription.doses_taken, total: prescription.total_scheduled_doses, pct: prescription.adherence_percent))
     end
 
     def dispatch_adjust_inventory(params)
       name = normalize_query(params&.dig("remedy_name"))
-      return reply("Which remedy needs adjusting?") unless name.present?
+      return reply(t("telegram.ai_router.adjustment.which_remedy")) unless name.present?
 
       resolved = resolve_remedy_for(name, params["potency"], params["scale"])
       case resolved[:kind]
       when :ambiguous   then return reply(resolved[:message])
       when :wrong_potency
-        return reply("'#{name} #{params["potency"]}#{params["scale"]}' not in inventory. #{resolved[:suggestion]}".strip)
+        return reply(t("telegram.ai_router.lookup.wrong_variant", query: "#{name} #{params["potency"]}#{params["scale"]}", suggestion: resolved[:suggestion]).strip)
       when :unknown_name
-        msg = "'#{name}' not found in inventory."
+        msg = t("telegram.ai_router.lookup.unknown_name", name: name)
         msg += " #{resolved[:suggestion]}" if resolved[:suggestion]
         return reply(msg)
       end
       remedy = resolved[:remedy]
 
-      new_granules = params["new_granules"].to_i
+      new_granules = compute_new_granules(remedy, params)
+      if new_granules.nil?
+        return reply(t("telegram.ai_router.adjustment.need_amount"))
+      end
       if new_granules > remedy.total_granules
-        return reply("New stock (#{new_granules}) can't exceed tube capacity (#{remedy.total_granules}).")
+        return reply(t("telegram.ai_router.adjustment.exceeds_capacity", new: new_granules, capacity: remedy.total_granules))
       end
 
       adj_type = params["adjustment_type"].to_s
@@ -526,30 +721,56 @@ module Telegram
       )
 
       sign = delta >= 0 ? "+" : ""
-      summary = "Stock Adjustment\n\n"
+      summary = "#{t('telegram.ai_router.adjustment.summary_title')}\n\n"
       summary += "#{remedy.display_name}\n"
       summary += "#{remedy.remaining_granules}g → #{new_granules}g (#{sign}#{delta}g)\n"
-      summary += "Reason: #{adj_type.humanize}"
-      summary += " — #{reason}" if reason.present?
-      summary += "\n\nConfirm? (yes/no)"
+      summary += "#{t('telegram.ai_router.adjustment.reason_label')} #{adj_type.humanize}"
+      summary += t("telegram.ai_router.adjustment.summary_reason", note: reason) if reason.present?
+      summary += "\n\n#{t('telegram.ai_router.adjustment.confirm_prompt')}"
 
-      reply(summary)
+      reply(summary, reply_markup: confirm_cancel_keyboard("confirm_adjustment", "cancel_adjustment"))
+    end
+
+    # The model never sees current stock, so it can only describe a CHANGE —
+    # never the resulting total. Resolve that change into the absolute value
+    # here, from the real remaining_granules, in priority order: an explicit
+    # signed delta, then a fraction of tube capacity, then (only for an
+    # explicit recount) the literal new_granules value as-is. Returns nil when
+    # none of the three params were given.
+    def compute_new_granules(remedy, params)
+      if params.key?("amount")
+        (remedy.remaining_granules + params["amount"].to_i).clamp(0, remedy.total_granules)
+      elsif params.key?("fraction_remaining")
+        (remedy.total_granules * params["fraction_remaining"].to_f).round.clamp(0, remedy.total_granules)
+      elsif params.key?("new_granules")
+        params["new_granules"].to_i
+      end
+    end
+
+    def dispatch_cancel_pending
+      conversation = find_or_create_conversation
+      # Clear BOTH pending kinds — the model isn't required to know which one
+      # is active, and a stale "yes" after this must find nothing to confirm.
+      conversation.claim_pending!("pending_prescription")
+      conversation.claim_pending!("pending_adjustment")
+      reply(t("telegram.ai_router.cancelled"))
     end
 
     def dispatch_confirm_adjustment
       conversation = find_or_create_conversation
-      pending = conversation.state_data["pending_adjustment"]
+      # Claim (atomically pop) the pending payload BEFORE acting — see
+      # dispatch_confirm_prescription / TelegramConversation#claim_pending!.
+      pending = conversation.claim_pending!("pending_adjustment")
 
-      return reply("No pending adjustment to confirm.") unless pending
+      return reply(t("telegram.ai_router.adjustment.none_pending")) unless pending
 
       created = Time.parse(pending["created_at"].to_s) rescue nil
       if created.nil? || created < 10.minutes.ago
-        conversation.update_state!("pending_adjustment" => nil)
-        return reply("Adjustment expired. Please try again.")
+        return reply(t("telegram.ai_router.adjustment.expired"))
       end
 
       remedy = @family.remedies.find_by(id: pending["remedy_id"])
-      return reply("Remedy no longer available.") unless remedy
+      return reply(t("telegram.ai_router.adjustment.remedy_gone")) unless remedy
 
       new_granules = pending["new_granules"].to_i
       adjustment = remedy.adjust_stock!(
@@ -558,10 +779,20 @@ module Telegram
         user: @user,
         reason: pending["reason"]
       )
-      conversation.update_state!("pending_adjustment" => nil)
       LowStockChecker.check_after_change(remedy)
 
-      reply("Stock adjusted!\n#{remedy.display_name}: #{remedy.remaining_granules}/#{remedy.total_granules}g (#{adjustment.signed_delta}g)")
+      reply(t("telegram.ai_router.adjustment.adjusted",
+        remedy: remedy.display_name, remaining: remedy.remaining_granules, total: remedy.total_granules, delta: adjustment.signed_delta))
+    end
+
+    # Cancel path for the inline "❌ Cancel" button on an adjustment-
+    # confirmation prompt (callback_data "cancel_adjustment"). Same
+    # claim_pending! CAS as #dispatch_cancel_prescription -- a double-tap is a
+    # safe no-op.
+    def dispatch_cancel_adjustment
+      conversation = find_or_create_conversation
+      conversation.claim_pending!("pending_adjustment")
+      reply(t("telegram.ai_router.cancelled"))
     end
 
     # Structured resolution result. Returns one of:
@@ -588,7 +819,7 @@ module Telegram
         end
       else
         lines = filtered.limit(5).map { |r| "- #{r.display_name}" }
-        { kind: :ambiguous, message: "Multiple matches for '#{name}'. Please specify potency and scale:\n#{lines.join("\n")}" }
+        { kind: :ambiguous, message: t("telegram.ai_router.prescription.ambiguous", name: name, lines: lines.join("\n")) }
       end
     end
 
@@ -602,14 +833,14 @@ module Telegram
         .first(3)
         .map(&:first)
       return nil if ranked.empty?
-      "Did you mean #{ranked.join(' / ')}?"
+      t("telegram.ai_router.remedy.suggestion_did_you_mean", names: ranked.join(" / "))
     end
 
     def suggest_alternative_potencies(scope)
       variants = scope.map { |r| "#{r.potency}#{r.scale}" }.uniq
       sample_name = scope.first&.name
       return nil if variants.empty? || sample_name.blank?
-      "Available #{sample_name}: #{variants.join(', ')}."
+      t("telegram.ai_router.remedy.suggestion_available", name: sample_name, variants: variants.join(", "))
     end
 
     # --- Security: rate limiting ---
@@ -663,13 +894,44 @@ module Telegram
       conversation.update_state!("messages" => messages)
     end
 
-    def reply(text)
+    # --- I18n: per-user reply locale ---
+    # Resolves to the linked User's saved locale when it's one of the app's
+    # configured locales (config.i18n.available_locales, config/application.rb
+    # -- kept in sync with the `locale` inclusion validation on User), else
+    # falls back to config.i18n.default_locale. Mirrors ApplicationController#
+    # to_available_locale's guard so a stray/legacy value on the user row can
+    # never raise I18n::InvalidLocale.
+    def resolve_locale(user)
+      candidate = user.locale.to_s.downcase.to_sym
+      I18n.available_locales.include?(candidate) ? candidate : I18n.default_locale
+    end
+
+    # Every user-facing AiRouter string goes through here so it's rendered in
+    # the linked Telegram user's own language regardless of the ambient
+    # I18n.locale (which ApplicationController#switch_locale sets from the
+    # *web* session, if any, and is irrelevant to this Telegram user).
+    # raise: true mirrors config.i18n.raise_on_missing_translations (which,
+    # unlike ActionController's #t, plain I18n.t does not honour on its own).
+    def t(key, **opts)
+      I18n.t(key, locale: @locale, raise: true, **opts)
+    end
+
+    def confirm_cancel_keyboard(confirm_data, cancel_data)
+      TelegramNotifier.confirm_cancel_keyboard(
+        confirm_text: t("telegram.ai_router.buttons.confirm"),
+        cancel_text: t("telegram.ai_router.buttons.cancel"),
+        confirm_data: confirm_data,
+        cancel_data: cancel_data
+      )
+    end
+
+    def reply(text, reply_markup: nil)
       Rails.logger.info("AiRouter reply user=#{@user.id} action=#{@last_action || 'pre-dispatch'} bytes=#{text.to_s.bytesize}")
       # Every AiRouter reply is plain text (no intentional HTML tags), and it
       # interpolates DB-sourced names/brands that may contain < > & — escape the
       # whole message so HTML-mode parsing can't reject it. (Apostrophes are left
       # intact; Telegram does not support the numeric entity CGI.escapeHTML emits.)
-      TelegramNotifier.send_message(chat_id: @chat_id, text: TelegramNotifier.escape_html(text))
+      TelegramNotifier.send_message(chat_id: @chat_id, text: TelegramNotifier.escape_html(text), reply_markup: reply_markup)
       text
     end
 

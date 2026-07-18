@@ -11,6 +11,7 @@
       <p class="text-stone-600"><%= t(".analyzing") %></p>
       <p class="text-sm text-stone-400 mt-1"><%= t(".analyzing_hint") %></p>
       <p class="text-sm text-stone-400 mt-2"><%= t(".elapsed") %> <span data-poll-target="elapsed">0:00</span></p>
+      <%= button_to cancel_scan_session_path(@scan_session), method: :patch, class: "mt-4 px-4 py-2 border border-stone-300 rounded-lg hover:bg-stone-50 text-sm inline-flex items-center gap-1", data: { turbo_confirm: t(".cancel_processing_confirm") } do %><%= icon(:x_mark) %><%= t(".cancel_processing") %><% end %>
     </div>
   <% elsif @scan_session.pending_review? %>
     <% if @scan_session.image.attached? %>
@@ -34,6 +35,7 @@
                 <th class="px-4 py-2 text-left font-medium text-stone-600"><%= t(".col_brand") %></th>
                 <th class="px-4 py-2 text-left font-medium text-stone-600"><%= t(".col_granules") %></th>
                 <th class="px-4 py-2 text-left font-medium text-stone-600"><%= t(".col_confidence") %></th>
+                <th class="px-4 py-2 text-left font-medium text-stone-600"><%= t(".col_actions") %></th>
               </tr>
             </thead>
             <tbody>
@@ -89,6 +91,11 @@
                       <span class="text-emerald-600"><%= (item.confidence * 100).to_i %>%</span>
                     <% end %>
                   </td>
+                  <td class="px-4 py-2">
+                    <%= button_to scan_item_path(item), method: :delete,
+                          class: "text-xs text-red-500 hover:text-red-700 inline-flex items-center gap-0.5 cursor-pointer",
+                          data: { turbo_confirm: t(".skip_confirm") } do %><%= icon(:x_mark, css_class: "w-3.5 h-3.5") %><%= t(".skip") %><% end %>
+                  </td>
                 </tr>
               <% end %>
             </tbody>
@@ -103,7 +110,10 @@
     <% else %>
       <div class="bg-white rounded-xl border border-stone-200 p-8 text-center">
         <p class="text-stone-600"><%= t(".empty") %></p>
-        <%= link_to new_scan_session_path, class: "text-emerald-700 hover:text-emerald-800 text-sm font-medium inline-flex items-center gap-1" do %><%= icon(:arrow_path) %><%= t(".try_again") %><% end %>
+        <div class="flex gap-3 justify-center mt-3">
+          <%= link_to new_scan_session_path, class: "text-emerald-700 hover:text-emerald-800 text-sm font-medium inline-flex items-center gap-1" do %><%= icon(:arrow_path) %><%= t(".try_again") %><% end %>
+          <%= button_to cancel_scan_session_path(@scan_session), method: :patch, class: "px-4 py-2 border border-stone-300 rounded-lg hover:bg-stone-50 text-sm inline-flex items-center gap-1", data: { turbo_confirm: t(".cancel_confirm") } do %><%= icon(:x_mark) %><%= t(".cancel") %><% end %>
+        </div>
       </div>
     <% end %>
   <% elsif @scan_session.confirmed? %>

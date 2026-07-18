@@ -1,0 +1,21 @@
+# Dose adherence tracking (review P2). Kept in its own file per project
+# convention — config/locales/en.yml is owned elsewhere. Extends the existing
+# `prescriptions.show` view namespace with new (non-colliding) keys for the
+# course-progress panel, plus new `flash.dose_events.*` keys.
+en:
+  flash:
+    dose_events:
+      recorded_taken: "Dose logged as taken."
+      recorded_skipped: "Dose logged as skipped."
+      invalid_status: "Choose taken or skipped."
+  prescriptions:
+    show:
+      progress_title: "Course progress"
+      progress_bar_label: "Doses recorded"
+      doses_taken: "Taken"
+      doses_skipped: "Skipped"
+      adherence_percent: "Adherence"
+      log_dose: "Log dose"
+      log_taken: "Taken"
+      log_skipped: "Skipped"
+      no_doses_yet: "No doses logged yet."

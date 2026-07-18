@@ -1,0 +1,11 @@
+{"message":"mostrami l'inventario","pending_flags":{},"expected_action":"show_inventory","expected_params_subset":{}}
+{"message":"quanta belladonna ho?","pending_flags":{},"expected_action":"show_remedy","expected_params_subset":{"name":"belladonna"}}
+{"message":"ho perso meta del tubo di arnica 30ch","pending_flags":{},"expected_action":"adjust_inventory","expected_params_subset":{"remedy_name":"arnica","potency":"30","scale":"ch","adjustment_type":"spillage"}}
+{"message":"prendi 3 granuli di nux vomica per marco, 2 volte al giorno per 5 giorni","pending_flags":{},"expected_action":"create_prescription","expected_params_subset":{"remedy_name":"nux vomica","members":["marco"],"granules_per_dose":3,"doses_per_day":2,"days":5}}
+{"message":"cosa sta finendo?","pending_flags":{},"expected_action":"show_stock_alerts","expected_params_subset":{}}
+{"message":"chi sono i membri della famiglia?","pending_flags":{},"expected_action":"show_members","expected_params_subset":{}}
+{"message":"ciao come stai?","pending_flags":{},"expected_action":"reply","expected_params_subset":{}}
+{"message":"show me my inventory","pending_flags":{},"expected_action":"show_inventory","expected_params_subset":{}}
+{"message":"I spilled half of my Sulphur 30CH","pending_flags":{},"expected_action":"adjust_inventory","expected_params_subset":{"remedy_name":"sulphur","potency":"30","scale":"ch","adjustment_type":"spillage"}}
+{"message":"si","pending_flags":{},"expected_action":"reply","expected_params_subset":{}}
+{"message":"grazie mille","pending_flags":{},"expected_action":"reply","expected_params_subset":{}}

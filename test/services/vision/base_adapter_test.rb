@@ -113,4 +113,120 @@ class Vision::BaseAdapterTest < ActiveSupport::TestCase
   ensure
     Rails.logger = original
   end
+
+  # --- L3: unparseable vs. genuinely-empty taxonomy ---------------------
+
+  test "parse_response raises Vision::TransientError on unparseable non-blank content" do
+    assert_raises(Vision::TransientError) do
+      @adapter.send(:parse_response, "not json at all")
+    end
+  end
+
+  test "parse_response returns [] without raising when the model genuinely returns an empty array" do
+    out = @adapter.send(:parse_response, "[]")
+    assert_equal [], out
+  end
+
+  test "parse_response returns [] without raising on blank content" do
+    out = @adapter.send(:parse_response, "   ")
+    assert_equal [], out
+  end
+
+  # --- L6: per-item field clamps -----------------------------------------
+
+  test "parse_response clamps an out-of-range confidence (9) to 1.0" do
+    raw = '[{"remedy_name":"Belladonna","potency":"30","scale":"CH","confidence":9}]'
+    out = @adapter.send(:parse_response, raw)
+    assert_equal 1.0, out[0][:confidence]
+  end
+
+  test "parse_response defaults a non-numeric confidence (\"high\") to 0.5" do
+    raw = '[{"remedy_name":"Belladonna","potency":"30","scale":"CH","confidence":"high"}]'
+    out = @adapter.send(:parse_response, raw)
+    assert_equal 0.5, out[0][:confidence]
+  end
+
+  test "parse_response preserves an in-range numeric confidence (0.93)" do
+    raw = '[{"remedy_name":"Belladonna","potency":"30","scale":"CH","confidence":0.93}]'
+    out = @adapter.send(:parse_response, raw)
+    assert_equal 0.93, out[0][:confidence]
+  end
+
+  test "parse_response nils out a non-string (Hash) brand" do
+    raw = '[{"remedy_name":"Belladonna","potency":"30","scale":"CH","confidence":0.9,"brand":{"name":"Boiron"}}]'
+    out = @adapter.send(:parse_response, raw)
+    assert_nil out[0][:brand]
+  end
+
+  test "parse_response truncates an oversized brand string to 100 chars" do
+    long_brand = "B" * 150
+    raw = %([{"remedy_name":"Belladonna","potency":"30","scale":"CH","confidence":0.9,"brand":"#{long_brand}"}])
+    out = @adapter.send(:parse_response, raw)
+    assert_equal 100, out[0][:brand].length
+  end
+
+  test "parse_response defaults an unrecognized tube_type to granules" do
+    raw = '[{"remedy_name":"Belladonna","potency":"30","scale":"CH","confidence":0.9,"tube_type":"weird"}]'
+    out = @adapter.send(:parse_response, raw)
+    assert_equal "granules", out[0][:tube_type]
+  end
+
+  test "parse_response accepts the globuli tube_type" do
+    raw = '[{"remedy_name":"Belladonna","potency":"30","scale":"CH","confidence":0.9,"tube_type":"globuli"}]'
+    out = @adapter.send(:parse_response, raw)
+    assert_equal "globuli", out[0][:tube_type]
+  end
+
+  test "parse_response truncates an oversized remedy_name to 120 chars before matching" do
+    long_name = "Z" * 130
+    raw = %([{"remedy_name":"#{long_name}","potency":"30","scale":"CH","confidence":0.9}])
+    out = @adapter.send(:parse_response, raw)
+    assert_equal 1, out.length
+    assert_equal 120, out[0][:remedy_name].length
+  end
+
+  # --- L9 nits: salvage + fence-strip fallback ----------------------------
+
+  test "parse_response salvage keeps the final tube when only the closing ] is missing" do
+    raw = '[{"remedy_name":"Belladonna","potency":"30","scale":"CH","confidence":0.9},' \
+          '{"remedy_name":"Arnica","potency":"9","scale":"CH","confidence":0.8}'
+    out = @adapter.send(:parse_response, raw)
+    assert_equal 2, out.length, "the fully-written final tube should survive salvage"
+    assert_equal "Arnica Montana", out[1][:remedy_name] # fuzzy matched from dictionary
+  end
+
+  test "parse_response parses JSON fenced with a prose prefix the anchored strip can't remove" do
+    raw = "Here is the result:\n```json\n[{\"remedy_name\":\"Belladonna\",\"potency\":\"30\",\"scale\":\"CH\",\"confidence\":0.9}]\n```"
+    out = @adapter.send(:parse_response, raw)
+    assert_equal 1, out.length
+    assert_equal "Belladonna", out[0][:remedy_name]
+  end
+
+  # --- L7: usage/elapsed-time observability -------------------------------
+
+  test "handle_vision_response logs usage token counts at info level" do
+    io = StringIO.new
+    original = Rails.logger
+    Rails.logger = ActiveSupport::Logger.new(io)
+    body = {
+      "choices" => [ { "message" => { "content" => "[]" } } ],
+      "usage" => { "prompt_tokens" => 123, "completion_tokens" => 45, "total_tokens" => 168 }
+    }
+    @adapter.send(:handle_vision_response, fake_response(200, body), "Test")
+    assert_match(/vision\.usage provider=Test prompt_tokens=123 completion_tokens=45 total_tokens=168/, io.string)
+  ensure
+    Rails.logger = original
+  end
+
+  test "handle_vision_response logs elapsed_ms when the caller supplies started_at" do
+    io = StringIO.new
+    original = Rails.logger
+    Rails.logger = ActiveSupport::Logger.new(io)
+    body = { "choices" => [ { "message" => { "content" => "[]" } } ] }
+    started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC) - 0.05
+    @adapter.send(:handle_vision_response, fake_response(200, body), "Test", started_at: started_at)
+    assert_match(/vision\.usage provider=Test .*elapsed_ms=\d+/, io.string)
+  ensure
+    Rails.logger = original
+  end
 end

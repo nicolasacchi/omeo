@@ -1,0 +1,66 @@
+# Additional translations at https://github.com/heartcombo/devise/wiki/I18n
+# Italian counterpart of devise.en.yml.
+
+it:
+  devise:
+    confirmations:
+      confirmed: "Il tuo indirizzo email è stato confermato correttamente."
+      send_instructions: "Riceverai un'email con le istruzioni per confermare il tuo indirizzo email tra qualche minuto."
+      send_paranoid_instructions: "Se il tuo indirizzo email esiste nel nostro database, riceverai un'email con le istruzioni per confermarlo tra qualche minuto."
+    failure:
+      already_authenticated: "Hai già effettuato l'accesso."
+      inactive: "Il tuo account non è ancora stato attivato."
+      invalid: "%{authentication_keys} o password non validi."
+      locked: "Il tuo account è bloccato."
+      last_attempt: "Hai un altro tentativo a disposizione prima che il tuo account venga bloccato."
+      not_found_in_database: "%{authentication_keys} o password non validi."
+      timeout: "La sessione è scaduta. Effettua di nuovo l'accesso per continuare."
+      unauthenticated: "Devi accedere o registrarti prima di continuare."
+      unconfirmed: "Devi confermare il tuo indirizzo email prima di continuare."
+    mailer:
+      confirmation_instructions:
+        subject: "Istruzioni di conferma"
+      reset_password_instructions:
+        subject: "Istruzioni per reimpostare la password"
+      unlock_instructions:
+        subject: "Istruzioni di sblocco"
+      email_changed:
+        subject: "Email modificata"
+      password_change:
+        subject: "Password modificata"
+    omniauth_callbacks:
+      failure: "Impossibile autenticarti tramite %{kind} a causa di \"%{reason}\"."
+      success: "Autenticazione tramite account %{kind} riuscita."
+    passwords:
+      no_token: "Non puoi accedere a questa pagina senza provenire da un'email di reimpostazione password. Se provieni da un'email di questo tipo, assicurati di aver utilizzato l'URL completo fornito."
+      send_instructions: "Riceverai un'email con le istruzioni per reimpostare la tua password tra qualche minuto."
+      send_paranoid_instructions: "Se il tuo indirizzo email esiste nel nostro database, riceverai un link di recupero password al tuo indirizzo email tra qualche minuto."
+      updated: "La tua password è stata modificata correttamente. Ora hai effettuato l'accesso."
+      updated_not_active: "La tua password è stata modificata correttamente."
+    registrations:
+      destroyed: "Ciao! Il tuo account è stato cancellato con successo. Speriamo di rivederti presto."
+      signed_up: "Benvenuto! Ti sei registrato con successo."
+      signed_up_but_inactive: "Ti sei registrato con successo. Tuttavia non è stato possibile accedere perché il tuo account non è ancora attivo."
+      signed_up_but_locked: "Ti sei registrato con successo. Tuttavia non è stato possibile accedere perché il tuo account è bloccato."
+      signed_up_but_unconfirmed: "È stato inviato un messaggio con un link di conferma al tuo indirizzo email. Segui il link per attivare il tuo account."
+      update_needs_confirmation: "Hai aggiornato il tuo account con successo, ma dobbiamo verificare il tuo nuovo indirizzo email. Controlla la tua posta e segui il link di conferma per confermare il nuovo indirizzo email."
+      updated: "Il tuo account è stato aggiornato con successo."
+      updated_but_not_signed_in: "Il tuo account è stato aggiornato con successo, ma poiché la password è stata modificata devi effettuare nuovamente l'accesso."
+    sessions:
+      signed_in: "Accesso effettuato con successo."
+      signed_out: "Disconnessione effettuata con successo."
+      already_signed_out: "Disconnessione effettuata con successo."
+    unlocks:
+      send_instructions: "Riceverai un'email con le istruzioni per sbloccare il tuo account tra qualche minuto."
+      send_paranoid_instructions: "Se il tuo account esiste, riceverai un'email con le istruzioni per sbloccarlo tra qualche minuto."
+      unlocked: "Il tuo account è stato sbloccato con successo. Effettua l'accesso per continuare."
+  errors:
+    messages:
+      already_confirmed: "è già stato confermato, prova ad accedere"
+      confirmation_period_expired: "deve essere confermato entro %{period}, richiedine uno nuovo"
+      expired: "è scaduto, richiedine uno nuovo"
+      not_found: "non trovato"
+      not_locked: "non era bloccato"
+      not_saved:
+        one: "1 errore ha impedito il salvataggio di questo %{resource}:"
+        other: "%{count} errori hanno impedito il salvataggio di questo %{resource}:"

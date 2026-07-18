@@ -1,0 +1,4 @@
+en:
+  flash:
+    scan_sessions:
+      rate_limited: "Too many scan uploads. Please wait a minute and try again."

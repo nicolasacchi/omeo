@@ -150,15 +150,20 @@ class ProcessScanJob < ApplicationJob
     typing_thread&.join(2)
   end
 
+  # Shrink-on-load: thumbnail_buffer decodes only enough of the source to
+  # produce the target size, instead of decoding the full image at native
+  # resolution first (Vips::Image.new_from_buffer + thumbnail_image). A small,
+  # highly-compressible file (e.g. a 15MB PNG) can otherwise decode to
+  # gigabytes and OOM the shared Puma process. `size: :down` refuses to upsize
+  # small images. thumbnail_buffer honours EXIF orientation itself (the
+  # `no_rotate` option defaults to false), so no separate #autorot call is
+  # needed. Any failure here (corrupt/unsupported image) propagates to
+  # perform's terminal rescue, which marks the scan failed and notifies the
+  # user — we no longer silently fall back to shipping the undecoded original.
   def preprocess_image(raw_data)
-    img = Vips::Image.new_from_buffer(raw_data, "")
-    img = img.autorot
-    img = img.thumbnail_image(MAX_IMAGE_DIMENSION, height: MAX_IMAGE_DIMENSION)
+    img = Vips::Image.thumbnail_buffer(raw_data, MAX_IMAGE_DIMENSION, height: MAX_IMAGE_DIMENSION, size: :down)
     img = img.sharpen(sigma: 1.0)
     img.jpegsave_buffer(Q: JPEG_QUALITY, strip: true)
-  rescue => e
-    Rails.logger.warn("Image preprocessing failed (#{e.message}), using original")
-    raw_data
   end
 
   def find_scan_conversation(scan_session)

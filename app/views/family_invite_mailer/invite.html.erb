@@ -1,0 +1,16 @@
+<p><%= t(".greeting") %></p>
+
+<p><%= t(".body_html", inviter: @inviter.email, family: @family.name) %></p>
+
+<p>
+  <a href="<%= @accept_url %>" style="display:inline-block;padding:10px 20px;background-color:#047857;color:#ffffff;border-radius:8px;text-decoration:none;font-weight:600;">
+    <%= t(".cta") %>
+  </a>
+</p>
+
+<p>
+  <%= t(".link_fallback") %><br>
+  <%= link_to @accept_url, @accept_url %>
+</p>
+
+<p style="color:#78716c;font-size:12px;"><%= t(".expires_note") %></p>

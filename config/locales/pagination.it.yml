@@ -1,0 +1,12 @@
+# Italian counterpart of pagination.en.yml.
+it:
+  remedies:
+    index:
+      sort_label: "Ordina per"
+      sort_name: "Nome"
+      sort_fill: "Livello di riempimento"
+      sort_recent: "Aggiornati di recente"
+      pagination_label: "Paginazione rimedi"
+  prescriptions:
+    index:
+      pagination_label: "Paginazione prescrizioni"

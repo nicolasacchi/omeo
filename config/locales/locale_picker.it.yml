@@ -1,0 +1,5 @@
+# Italian counterpart of locale_picker.en.yml.
+it:
+  settings:
+    show:
+      language_label: "Lingua"

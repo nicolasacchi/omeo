@@ -1,0 +1,49 @@
+# New i18n keys for the dashboard home + activity feed (review P2: the
+# authenticated root moved from remedies#index to dashboard#index). Kept in
+# its own file per project convention -- config/locales/en.yml is owned
+# elsewhere. Reuses account.deleted_user_label (account.en.yml) for
+# activity-feed rows whose creator user has since deleted their account.
+en:
+  dashboard:
+    index:
+      title: "Dashboard"
+      welcome: "Welcome back, %{name}."
+      stat_active_courses: "Active courses"
+      stat_low_stock: "Low stock"
+      stat_doses_today: "Doses due today"
+      today_title: "Today"
+      today_empty: "No doses scheduled for today."
+      today_for: "for %{name}"
+      low_stock_title: "Low stock"
+      low_stock_body: "%{count} remedies are running low."
+      low_stock_cta: "View inventory"
+      activity_title: "Recent activity"
+      activity_view_all: "View all activity"
+      activity_empty: "No activity yet."
+      quick_actions_title: "Quick actions"
+      quick_scan: "Scan tubes"
+      quick_new_prescription: "New prescription"
+      quick_inventory: "View inventory"
+      empty_title: "Welcome to Remedium"
+      empty_body: "Get started by scanning your remedy tubes, or add one manually."
+      empty_scan_cta: "Scan remedy tubes"
+      empty_add_cta: "Add a remedy manually"
+    activity:
+      title: "Activity"
+      back: "Dashboard"
+      subtitle: "Recent prescriptions, stock adjustments, and scans for your family."
+      empty_title: "No activity yet"
+      empty_body: "Actions like prescriptions, stock adjustments, and scans will show up here."
+    activity_items:
+      prescription_created: "%{remedy} prescribed by %{user}"
+      prescription_created_for: "%{remedy} prescribed for %{member} by %{user}"
+      prescription_cancelled: "%{remedy} prescription cancelled"
+      prescription_cancelled_for: "%{remedy} prescription for %{member} cancelled"
+      inventory_adjustment: "%{remedy} adjusted by %{user}: %{delta}g (%{type})"
+      scan_session: "Scan uploaded by %{user} — %{status}"
+    scan_statuses:
+      processing: "processing"
+      pending_review: "pending review"
+      confirmed: "confirmed"
+      cancelled: "cancelled"
+      failed: "failed"

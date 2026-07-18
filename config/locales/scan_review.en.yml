@@ -1,0 +1,12 @@
+# New i18n keys for per-row scan-item skip (review C5 follow-up: scan review
+# was previously confirm-all-or-cancel-all). Kept in its own file per project
+# convention — config/locales/en.yml is owned elsewhere.
+en:
+  scan_sessions:
+    show:
+      col_actions: "Actions"
+      skip: "Skip"
+      skip_confirm: "Remove this item from the scan? It won't be added to inventory."
+  flash:
+    scan_items:
+      removed: "Item removed from scan."

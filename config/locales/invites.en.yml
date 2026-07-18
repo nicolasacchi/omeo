@@ -1,0 +1,23 @@
+# Family-invite email (app/mailers/family_invite_mailer.rb) + the copy-link
+# affordance on the settings page's pending-invites list. Kept in its own
+# file per CLAUDE.md (never edit the shared config/locales/en.yml); the
+# `flash.family_invites.*` keys here are new keys used alongside (not instead
+# of) the ones already defined in en.yml.
+en:
+  family_invite_mailer:
+    invite:
+      subject: "You've been invited to join %{family} on Remedium"
+      greeting: "Hi,"
+      body_html: "<strong>%{inviter}</strong> has invited you to join <strong>%{family}</strong> on Remedium to help manage your family's homeopathic remedy inventory."
+      body_text: "%{inviter} has invited you to join %{family} on Remedium to help manage your family's homeopathic remedy inventory."
+      cta: "Accept invitation"
+      link_fallback: "Or copy this link into your browser:"
+      expires_note: "This invitation link expires in 7 days."
+
+  flash:
+    family_invites:
+      sent_with_link: "Invitation email sent to %{email}. If it doesn't arrive, share this link: %{link}"
+
+  settings:
+    show:
+      invite_link_aria: "Invite link for %{email}"

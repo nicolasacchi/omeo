@@ -1,0 +1,10 @@
+# Italian counterpart of scan_review.en.yml.
+it:
+  scan_sessions:
+    show:
+      col_actions: "Azioni"
+      skip: "Salta"
+      skip_confirm: "Rimuovere questo elemento dalla scansione? Non verrà aggiunto all'inventario."
+  flash:
+    scan_items:
+      removed: "Elemento rimosso dalla scansione."

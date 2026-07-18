@@ -71,7 +71,8 @@ class FamilyInvitesController < ApplicationController
     invite = current_family.family_invites.build(email: email, invited_by: current_user)
 
     if invite.save
-      redirect_to settings_path, notice: t("flash.family_invites.sent", email: email, link: accept_family_invite_url(invite.token))
+      FamilyInviteMailer.invite(invite).deliver_later
+      redirect_to settings_path, notice: t("flash.family_invites.sent_with_link", email: email, link: accept_family_invite_url(invite.token))
     else
       redirect_to settings_path, alert: invite.errors.full_messages.join(", ")
     end

@@ -108,6 +108,34 @@ class TelegramWebhookControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  # --- unlinked-chat flood throttle (S4) ---
+
+  test "unknown chat_id is throttled after 10 messages: the 11th gets no reply and still returns ok" do
+    chat_id = "777001"
+    10.times do |i|
+      post_message(chat_id: chat_id, text: "hello #{i}")
+      assert_response :ok
+    end
+    assert_equal 10, Thread.current[:_webhook_sent].size
+
+    post_message(chat_id: chat_id, text: "hello 11")
+    assert_response :ok
+    assert_equal 10, Thread.current[:_webhook_sent].size,
+      "11th message must be dropped silently (no outbound reply) once throttled"
+  end
+
+  test "/start shares the unlinked-chat throttle budget with the unlinked-reply branch" do
+    chat_id = "777002"
+    5.times { post_message(chat_id: chat_id, text: "/start") }
+    5.times { |i| post_message(chat_id: chat_id, text: "random #{i}") }
+    assert_equal 10, Thread.current[:_webhook_sent].size
+
+    post_message(chat_id: chat_id, text: "/start")
+    assert_response :ok
+    assert_equal 10, Thread.current[:_webhook_sent].size,
+      "the 11th hit (a /start) must be dropped once the shared budget is exhausted"
+  end
+
   # --- callback query whitelist ---
 
   test "unknown callback data mutates no pending state" do
@@ -139,6 +167,35 @@ class TelegramWebhookControllerTest < ActionDispatch::IntegrationTest
     assert_response :ok
     assert_nil sofia_conv.reload.state_data["pending_prescription"]
     assert_equal({ "remedy_id" => 9 }, luigi_conv.reload.state_data["pending_prescription"]) # untouched
+  end
+
+  # --- cancel_adjustment / confirm_adjustment: extended whitelist entries ---
+
+  test "cancel_adjustment callback clears pending adjustment only for the acting user" do
+    sofia_conv = users(:sofia).telegram_conversations.create!(
+      chat_id: users(:sofia).telegram_chat_id, flow: "ai_chat",
+      state: { "pending_adjustment" => { "remedy_id" => 1 } }, expires_at: 30.minutes.from_now
+    )
+    luigi = users(:luigi)
+    luigi.update!(telegram_chat_id: "67899")
+    luigi_conv = luigi.telegram_conversations.create!(
+      chat_id: luigi.telegram_chat_id, flow: "ai_chat",
+      state: { "pending_adjustment" => { "remedy_id" => 9 } }, expires_at: 30.minutes.from_now
+    )
+
+    post_callback(chat_id: users(:sofia).telegram_chat_id, data: "cancel_adjustment")
+
+    assert_response :ok
+    assert_nil sofia_conv.reload.state_data["pending_adjustment"]
+    assert_equal({ "remedy_id" => 9 }, luigi_conv.reload.state_data["pending_adjustment"]) # untouched
+    assert_match(/cancelled/i, last_sent_text)
+  end
+
+  test "confirm_adjustment callback with nothing pending replies gracefully instead of erroring" do
+    post_callback(chat_id: users(:sofia).telegram_chat_id, data: "confirm_adjustment")
+
+    assert_response :ok
+    assert_match(/no pending adjustment/i, last_sent_text)
   end
 
   private

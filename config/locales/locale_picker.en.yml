@@ -1,0 +1,11 @@
+# New i18n key for the per-user Language selector on the settings page
+# (app/views/settings/show.html.erb, review P1: web-only i18n -> Italian
+# localization + per-user locale switching). Kept in its own file per project
+# convention (see config/locales/account.en.yml) since config/locales/en.yml
+# is owned elsewhere; this `settings.show.*` key is a new key added alongside
+# (not instead of) the ones already defined in en.yml for that same
+# lazy-lookup namespace (see also push.en.yml, which does the same thing).
+en:
+  settings:
+    show:
+      language_label: "Language"

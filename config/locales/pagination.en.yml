@@ -1,0 +1,14 @@
+# New i18n keys for the remedies/prescriptions index sort + pagy pagination
+# controls. Kept in its own file per project convention — config/locales/en.yml
+# is owned elsewhere.
+en:
+  remedies:
+    index:
+      sort_label: "Sort by"
+      sort_name: "Name"
+      sort_fill: "Fill level"
+      sort_recent: "Recently updated"
+      pagination_label: "Remedies pagination"
+  prescriptions:
+    index:
+      pagination_label: "Prescriptions pagination"

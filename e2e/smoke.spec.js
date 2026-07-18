@@ -20,7 +20,7 @@ async function signIn(page) {
   await page.fill('input[name="user[email]"]', DEMO.email)
   await page.fill('input[name="user[password]"]', DEMO.password)
   await page.locator('input[name="user[password]"]').press("Enter")
-  await expect(page.getByRole("heading", { name: "Inventory" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible()
 }
 
 test("guest home page renders and links to sign in", async ({ page }) => {
@@ -31,13 +31,13 @@ test("guest home page renders and links to sign in", async ({ page }) => {
   expect(csp, csp.join("\n")).toEqual([])
 })
 
-test("sign in lands on the inventory with i18n nav", async ({ page }) => {
+test("sign in lands on the dashboard with i18n nav", async ({ page }) => {
   await signIn(page)
   // Nav chrome is i18n-driven (en.nav.*)
   await expect(page.getByRole("link", { name: "Prescriptions" }).first()).toBeVisible()
   await expect(page.getByRole("link", { name: "Settings" }).first()).toBeVisible()
-  // Seeded low-stock remedy surfaces the alert
-  await expect(page.getByText("Low Stock Alert")).toBeVisible()
+  // Seeded low-stock remedies (Nux Vomica, Lycopodium) surface the dashboard's low-stock CTA
+  await expect(page.getByText("Low stock", { exact: false }).first()).toBeVisible()
 })
 
 test("Turbo navigation across pages produces no CSP violations", async ({ page }) => {

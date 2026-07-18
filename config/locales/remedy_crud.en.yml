@@ -1,0 +1,34 @@
+# Manual remedy CRUD (add app/controllers/remedies_controller.rb#new/#create,
+# and the expanded #edit/#update fields). Kept in a separate file per the
+# project's i18n convention (see config/locales/account.en.yml) since
+# config/locales/en.yml is not to be edited directly; these keys deep-merge
+# into the existing `en.remedies.*` / `en.flash.remedies.*` trees defined there.
+en:
+  flash:
+    remedies:
+      created: "%{name} added to inventory."
+  remedies:
+    errors:
+      # Defense-in-depth message for the rare RecordNotUnique race (the
+      # uniqueness validation already catches the common case with a
+      # field-level error on :name via the standard error_messages partial).
+      duplicate: "A remedy with this name, potency and scale already exists for your family. Adjust its stock instead, or change the potency/scale."
+    index:
+      new_button: "New Remedy"
+    new:
+      title: "New Remedy"
+      name_label: "Name"
+      potency_label: "Potency"
+      scale_label: "Scale"
+      scale_prompt: "Select scale..."
+      total_granules_label: "Total Granules (tube capacity)"
+      total_granules_hint: "Starts full -- remaining granules will match this."
+      brands_label: "Brands"
+      brands_placeholder: "Boiron, Cemon Dynamis"
+      save: "Add Remedy"
+      cancel: "Cancel"
+    edit:
+      name_label: "Name"
+      potency_label: "Potency"
+      scale_label: "Scale"
+      total_granules_label: "Total Granules (tube capacity)"

@@ -1,0 +1,5 @@
+# Italian counterpart of rate_limits.en.yml.
+it:
+  flash:
+    scan_sessions:
+      rate_limited: "Troppi caricamenti di scansioni. Attendi un minuto e riprova."

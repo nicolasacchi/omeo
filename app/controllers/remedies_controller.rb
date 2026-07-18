@@ -3,32 +3,74 @@ class RemediesController < ApplicationController
   before_action :require_family!
   before_action :set_remedy, only: [ :show, :edit, :update ]
 
-  def index
-    @remedies = current_family.remedies.order(:name)
-    @remedies = @remedies.name_matches(params[:q].to_s.strip.first(50)) if params[:q].present?
+  SORT_OPTIONS = %w[name fill recent].freeze
 
-    case params[:sort]
+  def index
+    scope = current_family.remedies.order(:name)
+    scope = scope.name_matches(params[:q].to_s.strip.first(50)) if params[:q].present?
+
+    @sort = params[:sort].presence_in(SORT_OPTIONS) || "name"
+    case @sort
     when "fill"
-      @remedies = @remedies.by_fill
+      scope = scope.by_fill
     when "recent"
-      @remedies = @remedies.order(updated_at: :desc)
+      scope = scope.order(updated_at: :desc)
     end
 
-    @low_stock = current_family.remedies.low_stock(current_family.low_stock_threshold_percent)
+    respond_to do |format|
+      format.html do
+        @pagy, @remedies = pagy(scope)
+        @low_stock = current_family.remedies.low_stock(current_family.low_stock_threshold_percent)
+      end
+      # Full family inventory, respecting the current sort but NOT paginated --
+      # an export is expected to contain everything, not just the current page.
+      format.csv do
+        send_data inventory_csv(scope),
+          filename: "remedium-inventory-#{Time.current.strftime('%Y-%m-%d')}.csv",
+          type: "text/csv; charset=utf-8"
+      end
+    end
   end
 
   def show
+  end
+
+  # Manual entry -- scanning is otherwise the only way to add inventory.
+  # remaining_granules is not user-facing here: a freshly hand-added remedy
+  # starts full, mirroring what a fresh scan confirmation would produce.
+  def new
+    @remedy = current_family.remedies.build
+  end
+
+  def create
+    @remedy = current_family.remedies.build(remedy_create_params)
+    @remedy.remaining_granules = @remedy.total_granules if @remedy.total_granules.present?
+
+    if @remedy.save
+      redirect_to remedy_path(@remedy), notice: t("flash.remedies.created", name: @remedy.display_name)
+    else
+      render :new, status: :unprocessable_entity
+    end
+  rescue ActiveRecord::RecordNotUnique
+    # Defense-in-depth behind the model's uniqueness validation: a concurrent
+    # request for the same [family, name, potency, scale] slipped past the
+    # validation's SELECT and hit the DB's unique index on INSERT.
+    @remedy.errors.add(:base, t("remedies.errors.duplicate"))
+    render :new, status: :unprocessable_entity
   end
 
   def edit
   end
 
   def update
-    if @remedy.update(remedy_params)
+    if @remedy.update(remedy_update_params)
       redirect_to inventory_path(@remedy), notice: t("flash.remedies.updated")
     else
       render :edit, status: :unprocessable_entity
     end
+  rescue ActiveRecord::RecordNotUnique
+    @remedy.errors.add(:base, t("remedies.errors.duplicate"))
+    render :edit, status: :unprocessable_entity
   end
 
   private
@@ -37,11 +79,56 @@ class RemediesController < ApplicationController
     @remedy = current_family.remedies.find(params[:id])
   end
 
-  def remedy_params
-    params.require(:remedy).permit(:remaining_granules, :brands)
+  def remedy_create_params
+    params.require(:remedy).permit(:name, :potency, :scale, :total_granules, :brands)
+  end
+
+  def remedy_update_params
+    params.require(:remedy).permit(:name, :potency, :scale, :total_granules, :remaining_granules, :brands)
   end
 
   def inventory_path(remedy)
     remedy_path(remedy)
+  end
+
+  # --- CSV export (no pagination; respects the current sort scope) ---
+  #
+  # Built by hand rather than via Ruby's "csv" stdlib: as of Ruby 3.4, "csv"
+  # is a bundled (not default) gem and isn't declared in this app's Gemfile,
+  # so `require "csv"` raises LoadError under Bundler. This is a minimal
+  # RFC4180-style writer (quote fields containing a comma/quote/newline,
+  # double embedded quotes) -- sufficient for the plain scalar columns here.
+  def inventory_csv(scope)
+    rows = +csv_row(inventory_csv_headers)
+    scope.each { |remedy| rows << csv_row(inventory_csv_fields(remedy)) }
+    rows
+  end
+
+  def inventory_csv_headers
+    %w[name potency scale remaining_granules total_granules fill_percent brands low_stock].map do |key|
+      t("export.remedies.headers.#{key}")
+    end
+  end
+
+  def inventory_csv_fields(remedy)
+    [
+      remedy.name,
+      remedy.potency,
+      remedy.scale,
+      remedy.remaining_granules,
+      remedy.total_granules,
+      remedy.fill_percentage,
+      remedy.brands,
+      remedy.low_stock?(current_family.low_stock_threshold_percent) ? t("export.csv.yes") : t("export.csv.no")
+    ]
+  end
+
+  def csv_row(fields)
+    fields.map { |field| csv_escape(field) }.join(",") + "\n"
+  end
+
+  def csv_escape(field)
+    value = field.to_s
+    value.match?(/[",\n\r]/) ? %("#{value.gsub('"', '""')}") : value
   end
 end

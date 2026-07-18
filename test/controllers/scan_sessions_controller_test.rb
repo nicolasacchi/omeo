@@ -5,6 +5,16 @@ class ScanSessionsControllerTest < ActionDispatch::IntegrationTest
 
   setup do
     sign_in users(:marco)
+
+    # MemoryStore so the per-user upload rate limiter can actually count (the
+    # test env default is null_store).
+    @original_cache = Rails.cache
+    Rails.cache = ActiveSupport::Cache::MemoryStore.new
+    Rails.cache.clear
+  end
+
+  teardown do
+    Rails.cache = @original_cache
   end
 
   test "confirm merges items into inventory and flips status to confirmed" do
@@ -77,5 +87,22 @@ class ScanSessionsControllerTest < ActionDispatch::IntegrationTest
   test "tenant isolation: cannot cancel another family's scan session" do
     patch cancel_scan_session_url(scan_sessions(:bianchi_scan))
     assert_response :not_found
+  end
+
+  test "6th scan upload within a minute is rate limited and does not create a session or enqueue a job" do
+    5.times do
+      post scan_sessions_url
+      assert_response :redirect
+    end
+
+    assert_no_difference "ScanSession.count" do
+      assert_no_enqueued_jobs only: ProcessScanJob do
+        post scan_sessions_url
+      end
+    end
+
+    assert_redirected_to new_scan_session_path
+    follow_redirect!
+    assert_match I18n.t("flash.scan_sessions.rate_limited"), response.body
   end
 end

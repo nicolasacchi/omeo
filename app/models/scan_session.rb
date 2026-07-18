@@ -19,16 +19,27 @@ class ScanSession < ApplicationRecord
   scope :for_family, ->(family) { where(family: family) }
 
   # Idempotent confirm: merge the reviewed items into the family inventory and
-  # flip status, atomically. Re-entry (double-click, retried request, stale
-  # callback) finds a non-pending_review status and no-ops, so inventory is
-  # never double-counted. Single source of truth for all three callers (web
-  # controller, AI router, conversation handler).
+  # flip status, atomically. Two concurrent confirms (e.g. web + Telegram
+  # racing on separate Ruby objects) must not both merge and double-count
+  # granules, so the pending_review -> confirmed transition is claimed via a
+  # compare-and-swap `update_all` *inside* the transaction (SQLite gives no row
+  # locking on `lock!`/SELECT FOR UPDATE, so an in-memory `pending_review?`
+  # check before the transaction is a TOCTOU race). Only the caller whose CAS
+  # affects exactly one row proceeds to merge; the loser reloads and returns
+  # false without touching inventory. If the merge itself raises, the
+  # transaction rolls back and the CAS claim is undone with it, leaving the
+  # session back in pending_review for a retry.
   def confirm_and_merge!
-    return false unless pending_review?
-
     transaction do
+      claimed = self.class.where(id: id, status: self.class.statuses[:pending_review])
+        .update_all(status: self.class.statuses[:confirmed], updated_at: Time.current) == 1
+      unless claimed
+        reload
+        return false
+      end
+
       InventoryMerger.new(family).merge_scan_items(scan_items)
-      confirmed!
+      reload
     end
     true
   end

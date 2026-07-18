@@ -38,4 +38,36 @@ class ScanSessionTest < ActiveSupport::TestCase
   test "has failed status" do
     assert_includes ScanSession.statuses.keys, "failed"
   end
+
+  test "confirm_and_merge! is idempotent: a second confirm on the same object returns false and does not double-merge" do
+    session = @family.scan_sessions.create!(user: @user, source: :web, status: :pending_review)
+    session.scan_items.create!(remedy_name: "Testscan Remedyone", potency: "30", scale: "CH", brand: "Boiron", confidence: 0.9, estimated_granules: 40, corrected: false)
+
+    assert session.confirm_and_merge!
+    remedy = @family.remedies.find_by!(name: RemedyNormalizer.normalize("Testscan Remedyone"), potency: "30", scale: "CH")
+    assert_equal 40, remedy.remaining_granules
+
+    refute session.confirm_and_merge!, "re-confirming an already-confirmed session must return false"
+    assert_equal 40, remedy.reload.remaining_granules, "second confirm must not re-merge granules"
+    assert_equal 1, @family.remedies.where(name: remedy.name, potency: "30", scale: "CH").count
+  end
+
+  test "confirm_and_merge! loses the CAS race to a concurrent confirm on a separate Ruby object and does not double-merge" do
+    session = @family.scan_sessions.create!(user: @user, source: :web, status: :pending_review)
+    session.scan_items.create!(remedy_name: "Testscan Remedytwo", potency: "30", scale: "CH", brand: "Boiron", confidence: 0.9, estimated_granules: 55, corrected: false)
+
+    # A second in-memory copy of the same row, standing in for a concurrent
+    # request (e.g. web confirm racing a Telegram confirm) that read the row
+    # while it was still pending_review.
+    racer = ScanSession.find(session.id)
+
+    assert session.confirm_and_merge!
+    assert racer.pending_review?, "racer's copy is intentionally stale to simulate the race"
+
+    refute racer.confirm_and_merge!, "the CAS must fail because the row was already claimed"
+    assert racer.confirmed?, "confirm_and_merge! reloads the record even when it loses the CAS"
+
+    remedy = @family.remedies.find_by!(name: RemedyNormalizer.normalize("Testscan Remedytwo"), potency: "30", scale: "CH")
+    assert_equal 55, remedy.remaining_granules, "the losing racer must not have merged a second time"
+  end
 end

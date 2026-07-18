@@ -19,9 +19,17 @@ class Vision::GlmAdapterTest < ActiveSupport::TestCase
     assert_equal "Arnica Montana", results[0][:remedy_name]  # fuzzy matched from dictionary
   end
 
-  test "parse_response returns empty array on invalid JSON" do
+  test "parse_response raises TransientError on unparseable non-blank content" do
+    # Non-blank content that yields nothing is retryable, not a genuine empty
+    # tray (see Vision::TransientError taxonomy + review finding L3).
     adapter = Vision::GlmAdapter.new
-    results = adapter.send(:parse_response, "not json at all")
-    assert_equal [], results
+    assert_raises(Vision::TransientError) do
+      adapter.send(:parse_response, "not json at all")
+    end
+  end
+
+  test "parse_response returns empty array when the model genuinely returns []" do
+    adapter = Vision::GlmAdapter.new
+    assert_equal [], adapter.send(:parse_response, "[]")
   end
 end

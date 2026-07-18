@@ -1,0 +1,46 @@
+# Data export (review P2: no export/print anywhere; no data portability).
+# Kept in its own file per project convention -- config/locales/en.yml is not
+# edited directly. Extends the existing `remedies.index` / `prescriptions.show`
+# view namespaces with new (non-colliding) keys for the CSV export links and
+# the print affordance, plus a new `export.*` namespace for CSV column headers
+# and boolean cell values (app/controllers/remedies_controller.rb#index and
+# app/controllers/prescriptions_controller.rb#index/#show).
+en:
+  remedies:
+    index:
+      export_csv: "Export CSV"
+      export_csv_aria: "Export inventory as CSV"
+  prescriptions:
+    show:
+      print: "Print"
+      print_aria: "Open a print-friendly version of this prescription"
+      print_hint: "Ready to print -- use your browser's Print (Ctrl/Cmd+P) to print or save as PDF."
+      export_csv: "Export CSV"
+      export_csv_aria: "Export prescription history as CSV"
+  export:
+    csv:
+      # Quoted keys: bare `yes:`/`no:` are parsed as YAML 1.1 booleans
+      # (true/false), not the strings "yes"/"no" -- silently breaking the
+      # `t("export.csv.yes")` / `t("export.csv.no")` lookups below.
+      "yes": "Yes"
+      "no": "No"
+    remedies:
+      headers:
+        name: "Name"
+        potency: "Potency"
+        scale: "Scale"
+        remaining_granules: "Remaining Granules"
+        total_granules: "Total Granules"
+        fill_percent: "Fill %"
+        brands: "Brands"
+        low_stock: "Low Stock"
+    prescriptions:
+      headers:
+        created_at: "Created At"
+        remedy: "Remedy"
+        member: "Member"
+        protocol: "Protocol"
+        total_deducted: "Total Deducted (granules)"
+        status: "Status"
+        started_at: "Started At"
+        created_by: "Created By"
