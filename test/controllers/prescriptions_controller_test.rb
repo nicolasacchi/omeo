@@ -180,4 +180,45 @@ class PrescriptionsControllerTest < ActionDispatch::IntegrationTest
     rx.reload
     assert_equal "cancelled", rx.status
   end
+
+  test "index paginates results and page 2 shows the remainder" do
+    remedy = remedies(:belladonna)
+    family = families(:rossi)
+    user = users(:marco)
+    25.times do
+      Prescription.create!(family: family, remedy: remedy, user: user,
+                            granules_per_dose: 1, doses_per_day: 1, days: 1, status: :completed)
+    end
+    # 2 fixtures (rossi) + 25 new = 27 total for this family.
+
+    get prescriptions_url
+    assert_response :success
+    assert_equal 24, response.body.scan('class="block p-4"').size
+
+    get prescriptions_url(page: 2)
+    assert_response :success
+    assert_equal 3, response.body.scan('class="block p-4"').size
+  end
+
+  test "pagination does not leak other families' prescriptions" do
+    remedy = remedies(:belladonna)
+    family = families(:rossi)
+    user = users(:marco)
+    25.times do
+      Prescription.create!(family: family, remedy: remedy, user: user,
+                            granules_per_dose: 1, doses_per_day: 1, days: 1, status: :completed)
+    end
+    # A prescription belonging to a different family should never leak onto
+    # marco's (rossi) paginated pages, no matter how many rossi records exist.
+    Prescription.create!(family: families(:bianchi), remedy: remedies(:bianchi_arnica), user: users(:luigi),
+                          granules_per_dose: 1, doses_per_day: 1, days: 1, status: :completed)
+
+    get prescriptions_url
+    assert_response :success
+    assert_no_match "Arnica Montana", response.body
+
+    get prescriptions_url(page: 2)
+    assert_response :success
+    assert_no_match "Arnica Montana", response.body
+  end
 end

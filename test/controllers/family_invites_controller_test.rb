@@ -61,4 +61,21 @@ class FamilyInvitesControllerTest < ActionDispatch::IntegrationTest
     new_user.reload
     assert_nil new_user.family_id
   end
+
+  test "create sends the invite email and keeps the accept link in the flash" do
+    sign_in @marco
+
+    assert_emails 1 do
+      post family_invites_path, params: { family_invite: { email: "friend@test.com" } }
+    end
+
+    assert_redirected_to settings_path
+
+    invite = FamilyInvite.find_by!(email: "friend@test.com")
+
+    mail = ActionMailer::Base.deliveries.last
+    assert_equal [ "friend@test.com" ], mail.to
+
+    assert_match invite.token, flash[:notice]
+  end
 end

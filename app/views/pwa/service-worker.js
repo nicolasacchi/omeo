@@ -1,5 +1,13 @@
-const CACHE_NAME = "remedium-v1"
-const SHELL_URLS = ["/"]
+const CACHE_NAME = "remedium-v2"
+
+// Static, unauthenticated assets only. "/" itself is NOT precached: it
+// renders per-session dynamic content (the signed-in inventory dashboard vs.
+// the signed-out marketing page), and precaching it would let one family's
+// authenticated snapshot get served back later -- to that same browser
+// offline, or worse to a different account signed in afterwards on a shared
+// device. Keeping the shell to icons/manifest avoids ever caching stale
+// inventory.
+const SHELL_URLS = [ "/manifest.json", "/icon.png", "/icon.svg" ]
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -16,9 +24,21 @@ self.addEventListener("activate", (event) => {
 })
 
 self.addEventListener("fetch", (event) => {
-  if (event.request.method !== "GET") return
+  const { request } = event
 
+  // Only handle same-origin GETs. Non-GET requests (form posts, Turbo
+  // patch/delete) must always hit the network untouched, and cross-origin
+  // requests (e.g. the vision/AI providers, CDNs) are never ours to cache or
+  // intercept.
+  if (request.method !== "GET") return
+  if (new URL(request.url).origin !== self.location.origin) return
+
+  // Network-first: always try a live response so authenticated, dynamic
+  // pages (inventory, prescriptions, scans) never serve stale data while
+  // online. The cache is only consulted as an offline fallback, and nothing
+  // here ever writes a dynamic response into it at runtime -- it can only
+  // ever return what was precached above.
   event.respondWith(
-    fetch(event.request).catch(() => caches.match(event.request))
+    fetch(request).catch(() => caches.match(request))
   )
 })

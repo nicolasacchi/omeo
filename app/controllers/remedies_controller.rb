@@ -3,17 +3,21 @@ class RemediesController < ApplicationController
   before_action :require_family!
   before_action :set_remedy, only: [ :show, :edit, :update ]
 
-  def index
-    @remedies = current_family.remedies.order(:name)
-    @remedies = @remedies.name_matches(params[:q].to_s.strip.first(50)) if params[:q].present?
+  SORT_OPTIONS = %w[name fill recent].freeze
 
-    case params[:sort]
+  def index
+    scope = current_family.remedies.order(:name)
+    scope = scope.name_matches(params[:q].to_s.strip.first(50)) if params[:q].present?
+
+    @sort = params[:sort].presence_in(SORT_OPTIONS) || "name"
+    case @sort
     when "fill"
-      @remedies = @remedies.by_fill
+      scope = scope.by_fill
     when "recent"
-      @remedies = @remedies.order(updated_at: :desc)
+      scope = scope.order(updated_at: :desc)
     end
 
+    @pagy, @remedies = pagy(scope)
     @low_stock = current_family.remedies.low_stock(current_family.low_stock_threshold_percent)
   end
 

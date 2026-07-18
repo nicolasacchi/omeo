@@ -5,7 +5,8 @@ class PrescriptionsController < ApplicationController
   before_action :require_active_prescription!, only: [ :edit, :update ]
 
   def index
-    @prescriptions = current_family.prescriptions.includes(:remedy, :family_member, :user).order(created_at: :desc)
+    scope = current_family.prescriptions.includes(:remedy, :family_member, :user).order(created_at: :desc)
+    @pagy, @prescriptions = pagy(scope)
   end
 
   def new

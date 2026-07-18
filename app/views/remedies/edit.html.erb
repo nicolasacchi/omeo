@@ -4,11 +4,11 @@
   <%= form_with model: @remedy, url: remedy_path(@remedy), method: :patch, class: "space-y-4" do |f| %>
     <%= render "devise/shared/error_messages", resource: @remedy %>
     <div>
-      <label class="block text-sm font-medium text-stone-700 mb-1"><%= t(".remaining_label") %></label>
+      <%= f.label :remaining_granules, t(".remaining_label"), class: "block text-sm font-medium text-stone-700 mb-1" %>
       <%= f.number_field :remaining_granules, min: 0, max: @remedy.total_granules, class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" %>
     </div>
     <div>
-      <label class="block text-sm font-medium text-stone-700 mb-1"><%= t(".brands_label") %></label>
+      <%= f.label :brands, t(".brands_label"), class: "block text-sm font-medium text-stone-700 mb-1" %>
       <%= f.text_field :brands, class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500", placeholder: t(".brands_placeholder") %>
     </div>
     <div class="flex gap-3">

@@ -126,6 +126,53 @@ class PrescriptionTest < ActiveSupport::TestCase
     assert_equal before, @remedy.reload.remaining_granules, "cancelled prescription must not re-deduct"
   end
 
+  test "due_for_completion includes an active prescription whose course has fully elapsed" do
+    rx = @family.prescriptions.create!(
+      remedy: @remedy, user: @user,
+      granules_per_dose: 3, doses_per_day: 3, days: 3
+    )
+    rx.update_column(:started_at, 4.days.ago) # 3-day course, started 4 days ago
+
+    assert_includes Prescription.due_for_completion, rx
+  end
+
+  test "due_for_completion excludes an active prescription still within its window" do
+    rx = @family.prescriptions.create!(
+      remedy: @remedy, user: @user,
+      granules_per_dose: 3, doses_per_day: 3, days: 5
+    )
+    rx.update_column(:started_at, 1.day.ago) # 5-day course, only 1 day in
+
+    refute_includes Prescription.due_for_completion, rx
+  end
+
+  test "due_for_completion excludes a cancelled prescription even past its window" do
+    rx = @family.prescriptions.create!(
+      remedy: @remedy, user: @user,
+      granules_per_dose: 3, doses_per_day: 3, days: 3
+    )
+    rx.update_column(:started_at, 10.days.ago)
+    rx.update!(status: :cancelled)
+
+    refute_includes Prescription.due_for_completion, rx
+  end
+
+  test "complete_course! flips status to completed without touching stock" do
+    rx = @family.prescriptions.create!(
+      remedy: @remedy, user: @user,
+      granules_per_dose: 3, doses_per_day: 3, days: 3
+    )
+    rx.deduct_from_inventory! # belladonna 65 -> 38
+    remaining_before = @remedy.reload.remaining_granules
+    total_deducted_before = rx.total_deducted
+
+    rx.complete_course!
+
+    assert rx.completed?
+    assert_equal remaining_before, @remedy.reload.remaining_granules
+    assert_equal total_deducted_before, rx.total_deducted
+  end
+
   test "recalculate_and_reconcile_inventory swaps remedies" do
     other = remedies(:nux_vomica) # 12 remaining
     rx = @family.prescriptions.create!(

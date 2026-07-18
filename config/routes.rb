@@ -24,7 +24,7 @@ Rails.application.routes.draw do
       patch :confirm
       patch :cancel
     end
-    resources :scan_items, only: [ :update ], shallow: true
+    resources :scan_items, only: [ :update, :destroy ], shallow: true
   end
   resources :prescriptions, only: [ :index, :new, :create, :show, :edit, :update ] do
     member do

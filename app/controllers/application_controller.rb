@@ -3,6 +3,7 @@ class ApplicationController < ActionController::Base
   stale_when_importmap_changes
 
   include Tenantable
+  include Pagy::Backend
 
   protected
 

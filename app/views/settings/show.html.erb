@@ -66,12 +66,19 @@
         </div>
       <% end %>
       <% @pending_invites.each do |invite| %>
-        <div class="flex justify-between items-center py-1">
-          <div class="flex items-center gap-2">
-            <span class="text-sm text-stone-400"><%= invite.email %></span>
-            <span class="px-1.5 py-0.5 text-[10px] font-medium rounded-full bg-amber-100 text-amber-700"><%= t(".invited_badge") %></span>
+        <div class="flex flex-col gap-1.5 py-2 border-t border-stone-100 first:border-t-0 first:pt-0">
+          <div class="flex justify-between items-center">
+            <div class="flex items-center gap-2">
+              <span class="text-sm text-stone-400"><%= invite.email %></span>
+              <span class="px-1.5 py-0.5 text-[10px] font-medium rounded-full bg-amber-100 text-amber-700"><%= t(".invited_badge") %></span>
+            </div>
+            <%= button_to family_invite_path(invite), method: :delete, class: "text-xs text-red-500 hover:text-red-700 inline-flex items-center gap-0.5" do %><%= icon(:x_mark, css_class: "w-3.5 h-3.5") %><%= t(".cancel") %><% end %>
           </div>
-          <%= button_to family_invite_path(invite), method: :delete, class: "text-xs text-red-500 hover:text-red-700 inline-flex items-center gap-0.5" do %><%= icon(:x_mark, css_class: "w-3.5 h-3.5") %><%= t(".cancel") %><% end %>
+          <div>
+            <label for="invite_link_<%= invite.id %>" class="sr-only"><%= t(".invite_link_aria", email: invite.email) %></label>
+            <input type="text" id="invite_link_<%= invite.id %>" value="<%= accept_family_invite_url(invite.token) %>" readonly
+                   class="w-full text-xs font-mono text-stone-500 bg-stone-50 border border-stone-200 rounded-md px-2 py-1 focus:border-emerald-500 focus:ring-emerald-500 focus:outline-none">
+          </div>
         </div>
       <% end %>
     </div>

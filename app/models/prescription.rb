@@ -28,6 +28,17 @@ class Prescription < ApplicationRecord
 
   scope :for_family, ->(family) { where(family: family) }
 
+  # Active courses whose prescribed length has elapsed (started_at + days is
+  # in the past) and so are due to flip to :completed. The cutoff is
+  # per-record (days varies per prescription), so it's computed in Ruby
+  # against a small, already-narrowed SQL result rather than as a SQL
+  # date/interval expression -- SQLite has no Postgres-style INTERVAL
+  # arithmetic, and hand-rolled date-function SQL for a per-row offset is a
+  # portability/maintenance trap for little gain at this scale.
+  scope :due_for_completion, -> {
+    active.where.not(started_at: nil).select { |p| p.started_at + p.days.days < Time.current }
+  }
+
   def calculate_total_deducted
     self.total_deducted = granules_per_dose * doses_per_day * days
   end
@@ -158,6 +169,16 @@ class Prescription < ApplicationRecord
       remedy.update!(remaining_granules: new_remaining)
       true
     end
+  end
+
+  # Flips a course to :completed once its prescribed length has run out.
+  # Unlike cancel_and_restore!, the course ran its full course as prescribed
+  # -- every deducted granule was consumed as intended -- so this is purely a
+  # status transition: it must NOT restore/adjust remedy stock and must NOT
+  # touch reminders (already delivered, or simply never scheduled past the
+  # course end). Used by CompletePrescriptionsJob.
+  def complete_course!
+    update!(status: :completed)
   end
 
   def unused_granules_estimate
