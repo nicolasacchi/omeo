@@ -5,6 +5,7 @@ class TelegramWebhookController < ApplicationController
   MAX_BODY_BYTES = 1.megabyte
   SCAN_RATE_LIMIT_PER_MINUTE = 5
   LINK_RATE_LIMIT_PER_MINUTE = 10
+  UNLINKED_RATE_LIMIT_PER_MINUTE = 10
 
   def receive
     unless verify_webhook_secret
@@ -54,12 +55,19 @@ class TelegramWebhookController < ApplicationController
     end
 
     if text == "/start"
+      # Shares a per-chat_id budget with the unlinked-reply branch below: drop
+      # silently once over limit rather than replying, so a flood of /start
+      # can't keep the outbound Bot API call amplification alive.
+      return if rate_limited?("telegram_unlinked_rate:#{chat_id}", UNLINKED_RATE_LIMIT_PER_MINUTE)
       handle_start(chat_id)
       return
     end
 
     user = User.find_by(telegram_chat_id: chat_id)
     unless user
+      # Same shared budget: an unlinked chat hammering the webhook gets no
+      # reply once throttled (silent drop, not an error reply).
+      return if rate_limited?("telegram_unlinked_rate:#{chat_id}", UNLINKED_RATE_LIMIT_PER_MINUTE)
       reply(chat_id, "Please link your account first.\nUse /link &lt;token&gt; with the token from your Remedium settings page.")
       return
     end

@@ -332,6 +332,44 @@ module Telegram
       assert_nil conv.reload.state_data["pending_prescription"]
     end
 
+    test "confirm_prescription claims the pending payload once: an immediate second 'yes' finds nothing pending and creates no second prescription" do
+      remedy = @family.remedies.create!(name: "DoubleConfirmRx", potency: "30", scale: "CH", total_granules: 200, remaining_granules: 200)
+
+      stub_llm({ "action" => "create_prescription", "params" => {
+        "remedy_name" => "DoubleConfirmRx", "potency" => "30", "scale" => "CH",
+        "members" => [], "granules_per_dose" => 3, "doses_per_day" => 3, "days" => 3
+      } })
+      @router.process("prescribe DoubleConfirmRx")
+
+      stub_llm({ "action" => "confirm_prescription", "params" => {} })
+      @router.process("yes")
+      assert_equal 1, @family.prescriptions.where(remedy: remedy).count
+
+      @router.process("yes")
+      assert_equal 1, @family.prescriptions.where(remedy: remedy).count, "second confirm must not double-create"
+      assert_match(/No pending prescription/i, Thread.current[:_sent].last[:text])
+    end
+
+    test "confirm_adjustment claims the pending payload once: an immediate second 'yes' finds nothing pending and writes no second audit row" do
+      remedy = @family.remedies.create!(name: "DoubleConfirmAdj", potency: "30", scale: "CH", total_granules: 80, remaining_granules: 60)
+
+      stub_llm({ "action" => "adjust_inventory", "params" => {
+        "remedy_name" => "DoubleConfirmAdj", "potency" => "30", "scale" => "CH",
+        "new_granules" => 40, "adjustment_type" => "spillage"
+      } })
+      @router.process("I spilled some DoubleConfirmAdj")
+
+      stub_llm({ "action" => "confirm_adjustment", "params" => {} })
+      @router.process("yes")
+      assert_equal 1, InventoryAdjustment.where(remedy: remedy).count
+      assert_equal 40, remedy.reload.remaining_granules
+
+      @router.process("yes")
+      assert_equal 1, InventoryAdjustment.where(remedy: remedy).count, "second confirm must not double-adjust"
+      assert_equal 40, remedy.reload.remaining_granules
+      assert_match(/No pending adjustment/i, Thread.current[:_sent].last[:text])
+    end
+
     test "show_inventory caps the listing and notes the remainder" do
       45.times { |i| @family.remedies.create!(name: "Remedy#{format('%03d', i)}", potency: "30", scale: "CH", total_granules: 80, remaining_granules: 80) }
       stub_llm({ "action" => "show_inventory", "params" => {} })

@@ -108,6 +108,34 @@ class TelegramWebhookControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  # --- unlinked-chat flood throttle (S4) ---
+
+  test "unknown chat_id is throttled after 10 messages: the 11th gets no reply and still returns ok" do
+    chat_id = "777001"
+    10.times do |i|
+      post_message(chat_id: chat_id, text: "hello #{i}")
+      assert_response :ok
+    end
+    assert_equal 10, Thread.current[:_webhook_sent].size
+
+    post_message(chat_id: chat_id, text: "hello 11")
+    assert_response :ok
+    assert_equal 10, Thread.current[:_webhook_sent].size,
+      "11th message must be dropped silently (no outbound reply) once throttled"
+  end
+
+  test "/start shares the unlinked-chat throttle budget with the unlinked-reply branch" do
+    chat_id = "777002"
+    5.times { post_message(chat_id: chat_id, text: "/start") }
+    5.times { |i| post_message(chat_id: chat_id, text: "random #{i}") }
+    assert_equal 10, Thread.current[:_webhook_sent].size
+
+    post_message(chat_id: chat_id, text: "/start")
+    assert_response :ok
+    assert_equal 10, Thread.current[:_webhook_sent].size,
+      "the 11th hit (a /start) must be dropped once the shared budget is exhausted"
+  end
+
   # --- callback query whitelist ---
 
   test "unknown callback data mutates no pending state" do

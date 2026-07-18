@@ -1,9 +1,24 @@
 require "test_helper"
 
 class ProcessScanJobTest < ActiveJob::TestCase
+  # A minimal but real, decodable JPEG. ProcessScanJob's Vips-based
+  # preprocessing no longer has a silent "ship the undecoded original"
+  # fallback (see the preprocessing-failure test below), so fixtures need
+  # actual image bytes rather than an arbitrary placeholder string.
+  #
+  # Computed lazily (NOT as an eager class-body constant): libvips is not
+  # fork-safe once initialized. Parallel testing forks workers from a parent
+  # that has already loaded every test file; touching Vips at load time would
+  # initialize libvips in the parent, and the forked children then deadlock on
+  # the inherited-but-dead threadpool the first time they call into libvips.
+  # Memoizing per-process defers the first Vips call into each forked worker.
+  def self.tiny_jpeg_bytes
+    @tiny_jpeg_bytes ||= Vips::Image.black(4, 4).jpegsave_buffer(Q: 80)
+  end
+
   setup do
     @session = families(:rossi).scan_sessions.create!(user: users(:marco), source: :web, status: :processing)
-    @session.image.attach(io: StringIO.new("fake-jpeg-bytes"), filename: "tubes.jpg", content_type: "image/jpeg")
+    @session.image.attach(io: StringIO.new(self.class.tiny_jpeg_bytes), filename: "tubes.jpg", content_type: "image/jpeg")
     @original_instance = Vision::Adapter.method(:instance)
 
     @sent = []
@@ -77,7 +92,7 @@ class ProcessScanJobTest < ActiveJob::TestCase
 
   test "telegram scan posts formatted, HTML-escaped results and moves conversation to review" do
     session = families(:rossi).scan_sessions.create!(user: users(:marco), source: :telegram, status: :processing)
-    session.image.attach(io: StringIO.new("fake-jpeg-bytes"), filename: "t.jpg", content_type: "image/jpeg")
+    session.image.attach(io: StringIO.new(self.class.tiny_jpeg_bytes), filename: "t.jpg", content_type: "image/jpeg")
     conversation = users(:marco).telegram_conversations.create!(
       chat_id: "555", flow: "scan_correction", scan_session_id: session.id,
       state: { "scan_session_id" => session.id, "messages" => [], "step" => "waiting" },
@@ -125,7 +140,26 @@ class ProcessScanJobTest < ActiveJob::TestCase
     assert @session.reload.failed?
   end
 
+  test "an image preprocessing failure marks the session failed instead of shipping the undecoded original" do
+    with_thumbnail_buffer_raising(Vips::Error.new("corrupt image")) do
+      assert_raises(Vips::Error) { ProcessScanJob.new.perform(@session.id) }
+    end
+    assert @session.reload.failed?
+    # No vision call should have happened -- preprocessing failed first.
+    assert_equal 0, @session.scan_items.count
+  end
+
   private
+
+  # Stub Vips::Image.thumbnail_buffer (dispatched dynamically via
+  # method_missing, so there's no pre-existing singleton method to save/
+  # restore) to raise, for the duration of the block.
+  def with_thumbnail_buffer_raising(error)
+    Vips::Image.define_singleton_method(:thumbnail_buffer) { |*_args, **_opts| raise error }
+    yield
+  ensure
+    Vips::Image.singleton_class.send(:remove_method, :thumbnail_buffer)
+  end
 
   # Override Vision::Adapter.instance to return a fake whose #analyze raises.
   def with_vision_raising(error_class)

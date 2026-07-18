@@ -354,13 +354,17 @@ module Telegram
 
     def dispatch_confirm_prescription
       conversation = find_or_create_conversation
-      pending = conversation.state_data["pending_prescription"]
+      # Claim (atomically pop) the pending payload BEFORE acting so two rapid
+      # "yes" messages can't both read the same pending prescription and
+      # double-create it — see TelegramConversation#claim_pending!. If a
+      # downstream step fails (expired, remedy gone, insufficient stock), the
+      # claim stays consumed by design: the user re-issues the request.
+      pending = conversation.claim_pending!("pending_prescription")
 
       return reply("No pending prescription to confirm.") unless pending
 
       created = Time.parse(pending["created_at"].to_s) rescue nil
       if created.nil? || created < 10.minutes.ago
-        conversation.update_state!("pending_prescription" => nil)
         return reply("Prescription expired. Please create a new one.")
       end
 
@@ -371,7 +375,6 @@ module Telegram
       member_ids = pending["member_ids"] || (pending["member_id"] ? [ pending["member_id"] ] : [])
       members = member_ids.map { |id| @family.family_members.find_by(id: id) }.compact
       if member_ids.any? && members.empty?
-        conversation.update_state!("pending_prescription" => nil)
         return reply("Members no longer in family. Please create a new prescription.")
       end
 
@@ -394,13 +397,11 @@ module Telegram
           end
         end
       rescue Prescription::InsufficientStock
-        conversation.update_state!("pending_prescription" => nil)
         return reply("Stock changed — only #{remedy.reload.remaining_granules}g available now. Please try again.")
       end
 
       # Single low-stock check after the whole batch (not per-Rx).
       LowStockChecker.check_after_change(remedy)
-      conversation.update_state!("pending_prescription" => nil)
 
       first = created_rx.first
       summary = if created_rx.length > 1
@@ -538,13 +539,14 @@ module Telegram
 
     def dispatch_confirm_adjustment
       conversation = find_or_create_conversation
-      pending = conversation.state_data["pending_adjustment"]
+      # Claim (atomically pop) the pending payload BEFORE acting — see
+      # dispatch_confirm_prescription / TelegramConversation#claim_pending!.
+      pending = conversation.claim_pending!("pending_adjustment")
 
       return reply("No pending adjustment to confirm.") unless pending
 
       created = Time.parse(pending["created_at"].to_s) rescue nil
       if created.nil? || created < 10.minutes.ago
-        conversation.update_state!("pending_adjustment" => nil)
         return reply("Adjustment expired. Please try again.")
       end
 
@@ -558,7 +560,6 @@ module Telegram
         user: @user,
         reason: pending["reason"]
       )
-      conversation.update_state!("pending_adjustment" => nil)
       LowStockChecker.check_after_change(remedy)
 
       reply("Stock adjusted!\n#{remedy.display_name}: #{remedy.remaining_granules}/#{remedy.total_granules}g (#{adjustment.signed_delta}g)")

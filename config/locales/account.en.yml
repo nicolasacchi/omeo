@@ -1,0 +1,18 @@
+en:
+  account:
+    # Shown wherever a record's creator (prescriptions.user, etc.) has since
+    # deleted their account -- user_id is nullified, not the record itself
+    # (see app/models/user.rb, C1).
+    deleted_user_label: "(account deleted)"
+    # Overrides Devise's default `devise.registrations.destroyed` flash for
+    # our custom Users::RegistrationsController#destroy (see
+    # app/controllers/users/registrations_controller.rb), which passes
+    # `scope: "account.registrations"` explicitly so it resolves here instead.
+    registrations:
+      destroyed: "Your account has been deleted. Prescriptions and inventory-adjustment history you created stay with your family for their records — only your login was removed."
+  # Lazy-lookup key for app/views/devise/registrations/edit.html.erb
+  # (t(".delete_warning") resolves to devise.registrations.edit.delete_warning).
+  devise:
+    registrations:
+      edit:
+        delete_warning: "Deleting your account only removes your login. Prescriptions and inventory-adjustment history you created stay with your family for their records."

@@ -30,7 +30,7 @@
       </div>
       <div>
         <dt class="text-stone-500"><%= t(".created_by") %></dt>
-        <dd class="font-medium"><%= @prescription.user.email %></dd>
+        <dd class="font-medium"><%= @prescription.user&.email || t("account.deleted_user_label") %></dd>
       </div>
       <div>
         <dt class="text-stone-500"><%= t(".reminders") %></dt>

@@ -5,6 +5,9 @@ production:
   clear_expired_conversations:
     class: ClearExpiredConversationsJob
     schedule: every 10 minutes
+  reap_stuck_scan_sessions:
+    class: ReapStuckScanSessionsJob
+    schedule: every 5 minutes
   clear_solid_queue_finished_jobs:
     command: "SolidQueue::Job.clear_finished_in_batches(sleep_between_batches: 0.3)"
     schedule: every hour at minute 12
@@ -19,3 +22,6 @@ development:
   clear_expired_conversations:
     class: ClearExpiredConversationsJob
     schedule: every 10 minutes
+  reap_stuck_scan_sessions:
+    class: ReapStuckScanSessionsJob
+    schedule: every 5 minutes

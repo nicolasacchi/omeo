@@ -75,6 +75,33 @@ class CheckRemindersJobTest < ActiveJob::TestCase
     assert_equal 1, reminder.delivery_attempts
   end
 
+  test "an undeliverable telegram reminder (user has no linked chat_id) stays unclaimed and due" do
+    # marco (rossi) has no telegram_chat_id.
+    rx = Prescription.create!(
+      family: families(:rossi), remedy: remedies(:belladonna), user: users(:marco),
+      granules_per_dose: 3, doses_per_day: 3, days: 3, reminders_enabled: true
+    )
+    reminder = rx.reminders.create!(scheduled_at: 1.hour.ago, channel: :telegram)
+
+    CheckRemindersJob.new.perform
+
+    assert_empty @sent, "must not attempt to send an undeliverable reminder"
+    reminder.reload
+    assert_nil reminder.delivered_at, "must not be claimed as delivered"
+    assert_equal 0, reminder.delivery_attempts, "must not burn a delivery attempt on an undeliverable reminder"
+  end
+
+  test "a web_push reminder is not claimed or attempted (channel not yet implemented)" do
+    reminder = @rx.reminders.create!(scheduled_at: 1.hour.ago, channel: :web_push)
+
+    CheckRemindersJob.new.perform
+
+    assert_empty @sent
+    reminder.reload
+    assert_nil reminder.delivered_at
+    assert_equal 0, reminder.delivery_attempts
+  end
+
   test "gives up (keeps the claim) after the final delivery attempt" do
     TelegramNotifier.singleton_class.define_method(:send_message) { |**_a| false }
     reminder = @rx.reminders.create!(

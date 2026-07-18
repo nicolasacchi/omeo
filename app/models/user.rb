@@ -1,11 +1,20 @@
 class User < ApplicationRecord
   devise :database_authenticatable, :registerable,
-         :recoverable, :rememberable, :validatable
+         :recoverable, :rememberable, :validatable, :lockable
 
   belongs_to :family, optional: true
   has_many :scan_sessions, dependent: :destroy
-  has_many :prescriptions, dependent: :destroy
+  # Nullify, not destroy: a self-delete must never cascade into OTHER family
+  # members' prescriptions/reminders or the inventory-adjustment audit trail.
+  # user_id is nullable on both tables specifically so the record (and its
+  # dependents, e.g. Prescription's reminders) survive with a nil creator.
+  has_many :prescriptions, dependent: :nullify
+  has_many :inventory_adjustments, dependent: :nullify
   has_many :telegram_conversations, dependent: :destroy
+  # Invites this user SENT (invited_by_id FK) -- destroying them on account
+  # deletion is fine, unlike prescriptions/adjustments there's no shared
+  # family data at stake here, just a pending invite.
+  has_many :family_invites, foreign_key: :invited_by_id, dependent: :destroy
 
   # One Telegram chat maps to exactly one user; otherwise the webhook's
   # find_by(telegram_chat_id:) could resolve to the wrong family. Backed by a

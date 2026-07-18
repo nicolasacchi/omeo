@@ -1,0 +1,8 @@
+# New i18n keys for the scan-pipeline robustness pass (decompression-bomb fix,
+# stuck-scan reaper, cancel-while-processing escape hatch). Kept in its own
+# file per project convention — config/locales/en.yml is owned elsewhere.
+en:
+  scan_sessions:
+    show:
+      cancel_processing: "Cancel"
+      cancel_processing_confirm: "Cancel this scan? It's still being analyzed."
