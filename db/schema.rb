@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_06_13_192401) do
+ActiveRecord::Schema[8.1].define(version: 2026_07_18_090004) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -45,6 +45,23 @@ ActiveRecord::Schema[8.1].define(version: 2026_06_13_192401) do
     t.integer "estimated_granules"
     t.string "tube_type"
     t.datetime "updated_at", null: false
+  end
+
+  create_table "dose_events", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.integer "family_id", null: false
+    t.integer "prescription_id", null: false
+    t.datetime "recorded_at", null: false
+    t.integer "reminder_id"
+    t.integer "source", default: 0, null: false
+    t.integer "status", default: 0, null: false
+    t.datetime "updated_at", null: false
+    t.integer "user_id"
+    t.index ["family_id"], name: "index_dose_events_on_family_id"
+    t.index ["prescription_id", "recorded_at"], name: "index_dose_events_on_prescription_id_and_recorded_at"
+    t.index ["prescription_id"], name: "index_dose_events_on_prescription_id"
+    t.index ["reminder_id"], name: "index_dose_events_on_reminder_id"
+    t.index ["user_id"], name: "index_dose_events_on_user_id"
   end
 
   create_table "families", force: :cascade do |t|
@@ -86,7 +103,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_06_13_192401) do
     t.string "reason", limit: 500
     t.integer "remedy_id", null: false
     t.datetime "updated_at", null: false
-    t.integer "user_id", null: false
+    t.integer "user_id"
     t.index ["family_id"], name: "index_inventory_adjustments_on_family_id"
     t.index ["remedy_id"], name: "index_inventory_adjustments_on_remedy_id"
     t.index ["user_id"], name: "index_inventory_adjustments_on_user_id"
@@ -107,17 +124,30 @@ ActiveRecord::Schema[8.1].define(version: 2026_06_13_192401) do
     t.integer "status", default: 0, null: false
     t.integer "total_deducted", default: 0, null: false
     t.datetime "updated_at", null: false
-    t.integer "user_id", null: false
+    t.integer "user_id"
     t.index ["family_id"], name: "index_prescriptions_on_family_id"
     t.index ["family_member_id"], name: "index_prescriptions_on_family_member_id"
     t.index ["remedy_id"], name: "index_prescriptions_on_remedy_id"
     t.index ["user_id"], name: "index_prescriptions_on_user_id"
   end
 
+  create_table "push_subscriptions", force: :cascade do |t|
+    t.string "auth_key", null: false
+    t.datetime "created_at", null: false
+    t.text "endpoint", null: false
+    t.string "p256dh_key", null: false
+    t.datetime "updated_at", null: false
+    t.string "user_agent"
+    t.integer "user_id", null: false
+    t.index ["endpoint"], name: "index_push_subscriptions_on_endpoint", unique: true
+    t.index ["user_id"], name: "index_push_subscriptions_on_user_id"
+  end
+
   create_table "remedies", force: :cascade do |t|
     t.text "brands"
     t.datetime "created_at", null: false
     t.integer "family_id", null: false
+    t.datetime "last_low_stock_alert_at"
     t.string "name", null: false
     t.string "potency", null: false
     t.integer "remaining_granules", default: 0, null: false
@@ -188,21 +218,30 @@ ActiveRecord::Schema[8.1].define(version: 2026_06_13_192401) do
     t.datetime "created_at", null: false
     t.string "email", default: "", null: false
     t.string "encrypted_password", default: "", null: false
+    t.integer "failed_attempts", default: 0, null: false
     t.integer "family_id"
+    t.string "locale", default: "en", null: false
+    t.datetime "locked_at"
     t.datetime "remember_created_at"
     t.datetime "reset_password_sent_at"
     t.string "reset_password_token"
     t.string "telegram_chat_id"
     t.string "telegram_link_token"
+    t.string "unlock_token"
     t.datetime "updated_at", null: false
     t.index ["email"], name: "index_users_on_email", unique: true
     t.index ["family_id"], name: "index_users_on_family_id"
     t.index ["reset_password_token"], name: "index_users_on_reset_password_token", unique: true
     t.index ["telegram_chat_id"], name: "index_users_on_telegram_chat_id", unique: true, where: "telegram_chat_id IS NOT NULL"
+    t.index ["unlock_token"], name: "index_users_on_unlock_token", unique: true
   end
 
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
   add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
+  add_foreign_key "dose_events", "families"
+  add_foreign_key "dose_events", "prescriptions"
+  add_foreign_key "dose_events", "reminders"
+  add_foreign_key "dose_events", "users"
   add_foreign_key "family_invites", "families"
   add_foreign_key "family_invites", "users", column: "invited_by_id"
   add_foreign_key "family_members", "families"
@@ -213,6 +252,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_06_13_192401) do
   add_foreign_key "prescriptions", "family_members"
   add_foreign_key "prescriptions", "remedies"
   add_foreign_key "prescriptions", "users"
+  add_foreign_key "push_subscriptions", "users"
   add_foreign_key "remedies", "families"
   add_foreign_key "reminders", "prescriptions"
   add_foreign_key "scan_items", "scan_sessions"

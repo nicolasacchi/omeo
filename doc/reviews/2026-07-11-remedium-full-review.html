@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="kb-category" content="review">
+<meta name="kb-tags" content="status:open, project:omeo, severity:high, review, security, llm-prompts, roadmap, rails">
+<title>Remedium Full Review 2026-07-11 — Security, LLM Usage, Correctness, Roadmap</title>
+<style>
+:root{
+  --bg:#f8faf7;--surface:#eef2ec;--fg:#1c211d;--muted:#535b55;
+  --rule:#d5ddd4;--accent:#2f6b4f;--accent-fg:#ffffff;
+  --warn:#815400;--danger:#9c2c25;--ok:#25604a;
+  --fs-body:1.0625rem;--fs-small:.85rem;--lh:1.6;--maxw:48rem;
+  --serif:ui-serif,Georgia,"Times New Roman",serif;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --mono:ui-monospace,"SF Mono","Cascadia Code",Menlo,Consolas,monospace;
+  --radius:6px;--focus:2px solid var(--accent);
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#141815;--surface:#1d231e;--fg:#e4e8e2;--muted:#a4ada3;
+    --rule:#2b332c;--accent:#85c9a3;--accent-fg:#0e1410;
+    --warn:#dcb459;--danger:#ef8078;--ok:#79c9a0;}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation-duration:.001ms!important;transition-duration:.001ms!important}
+}
+:focus-visible{outline:var(--focus);outline-offset:2px}
+.skip-link{position:absolute;left:-9999px;top:0;background:var(--fg);color:var(--bg);padding:.5rem 1rem;z-index:100;font:600 var(--fs-small)/1 var(--mono);text-transform:uppercase;letter-spacing:.05em;text-decoration:none}
+.skip-link:focus{left:.5rem;top:.5rem}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--sans);line-height:var(--lh);font-size:var(--fs-body)}
+.artifact{max-width:var(--maxw);margin:0 auto;padding:3rem 1.25rem 6rem}
+h1,h2,h3{line-height:1.25;font-weight:650;scroll-margin-top:24px}
+h1{font-size:1.85rem;margin:.2em 0 .3em}
+h2{font-size:1.3rem;margin:2.2em 0 .6em;padding-top:.4em;border-top:1px solid var(--rule)}
+h3{font-size:1.05rem;margin:1.6em 0 .4em}
+p,li{font-family:var(--serif)}
+a{color:var(--accent);text-underline-offset:2px}
+a:focus-visible{outline:var(--focus);outline-offset:2px;border-radius:2px}
+.kicker{font-family:var(--sans);font-size:.78rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);display:flex;align-items:center;gap:.5ch}
+.kicker .dot{width:.5rem;height:.5rem;border-radius:50%;background:var(--accent);display:inline-block}
+.kicker .sep,.meta-strip .sep{color:var(--rule)}
+.lede{font-family:var(--serif);font-size:1.15rem;margin:.4em 0 1em}
+.meta-strip{font-family:var(--sans);font-size:.82rem;color:var(--muted);display:flex;flex-wrap:wrap;gap:.6ch;align-items:center;margin-bottom:1.5rem}
+.tag{font-family:var(--mono);font-size:.78rem;background:var(--surface);border:1px solid var(--rule);border-radius:4px;padding:.05em .45em}
+code{font-family:var(--mono);font-size:.88em;background:var(--surface);border-radius:4px;padding:.08em .35em}
+pre{background:var(--surface);border:1px solid var(--rule);border-radius:8px;padding:1rem;overflow:auto;font-size:.85rem;line-height:1.5}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;font-family:var(--sans);font-size:.88rem;margin:1em 0}
+th,td{border:1px solid var(--rule);padding:.45em .6em;text-align:left;vertical-align:top}
+th{background:var(--surface);font-weight:600}
+.sev{font-family:var(--mono);font-size:.75rem;font-weight:700;border-radius:4px;padding:.1em .4em;white-space:nowrap}
+.sev--high{color:var(--danger);border:1px solid var(--danger)}
+.sev--med{color:var(--warn);border:1px solid var(--warn)}
+.sev--low{color:var(--muted);border:1px solid var(--rule)}
+.callout{font-family:var(--serif);border:1px solid var(--rule);border-left:4px solid var(--accent);border-radius:var(--radius);background:color-mix(in srgb,var(--accent) 7%,var(--bg));padding:.8em 1em;margin:1.2em 0}
+.callout-label{font-family:var(--sans);font-weight:650;font-size:.72rem;letter-spacing:.05em;text-transform:uppercase;color:var(--accent);display:block;margin-bottom:.3em}
+.callout--warn{border-left-color:var(--warn);background:color-mix(in srgb,var(--warn) 9%,var(--bg))}
+.callout--warn .callout-label{color:var(--warn)}
+.callout--danger{border-left-color:var(--danger);background:color-mix(in srgb,var(--danger) 9%,var(--bg))}
+.callout--danger .callout-label{color:var(--danger)}
+.callout--ok{border-left-color:var(--ok);background:color-mix(in srgb,var(--ok) 9%,var(--bg))}
+.callout--ok .callout-label{color:var(--ok)}
+main:focus{outline:none}
+</style>
+<template id="kb-prompt">
+REVIEW: Remedium (omeo) full pass 2026-07-11 — third deep review. Baseline: main@c38739f, 200 tests green.
+
+THESIS
+Prior hardening (2026-05, 2026-06) holds; what remains is (a) a small set of real security/correctness bugs concentrated in the scan pipeline and confirm flows, (b) prompt-architecture fixes where the router is asked to reason about state it cannot see, and (c) a product that under-delivers its own plumbing (PWA never registered, completed status never set, reminders silently dropped for non-Telegram users).
+
+RESOLVED POSITIONS
+- P0 fixes (do first, ~1 day): rate-limit POST /scans (app/controllers/scan_sessions_controller.rb, mirror TelegramWebhookController#rate_limited?); Vips shrink-on-load via Vips::Image.thumbnail_buffer in app/jobs/process_scan_job.rb#preprocess_image; lock!+re-check inside ScanSession#confirm_and_merge! (app/models/scan_session.rb:26) and atomic claim of pending_prescription/pending_adjustment in Telegram::AiRouter dispatch_confirm_* (mirror CheckRemindersJob claim pattern); throttle unlinked-chat + /start branch in telegram_webhook_controller.rb; guard user self-delete (dependent: :restrict_with_error on prescriptions/scan_sessions + custom Devise RegistrationsController#destroy that checks the return value); enable Devise :lockable or add rack-attack login throttle.
+- LLM fixes (P0/P1): inject boolean pending-state flags (pending_prescription/pending_adjustment/pending_scan) as a system line in AiRouter#build_messages — booleans only, preserves no-inventory-in-prompt invariant; raise Vision::TransientError on unparseable non-blank vision content instead of returning [] (base_adapter.rb parse_response); make adjust_inventory delta-based (amount/fraction) computed server-side, fix the few-shot example that fabricates new_granules:40; default thinking:disabled in Telegram::LlmClient when api_url includes moonshot (polarity currently inverted vs KimiAdapter); add cancel_pending action; clamp vision confidence/brand/tube_type/remedy_name; log usage tokens + latency in both call sites; add "no tubes -> return []" instruction to vision PROMPT.
+- Product P1 (make existing plumbing work): register the service worker (navigator.serviceWorker.register missing from app/javascript/application.js — PWA offline dead); CompletePrescriptionsJob (status completed is never set by any code); ReapStuckScanSessionsJob (processing has no TTL) + Cancel button in processing branch; stop claiming delivered_at before the telegram-channel check in CheckRemindersJob (web-only reminders silently swallowed); low-stock alert cooldown (last_low_stock_alert_at); wire sort/search UI (controller params exist, no UI); invite email mailer; f.label across custom forms; Telegram inline confirm/cancel keyboards (callback plumbing exists, no sender).
+- P2 features: web-push reminders (reminders.channel web_push enum exists unused); dose adherence ("taken/skip" + course progress); dashboard home; member profile pages; multi-member web prescriptions (bot has it, web doesn't); manual remedy CRUD; family activity feed; CSV/printable export; Italian locale (bot understands IT, replies EN; web is en-only but fully keyed).
+- P3 bets: expiry-date OCR + alerts; kits/locations; restock shopping list; materia-medica reference pages from RemedyDictionary's 500+ names; usage analytics; Telegram voice; multi-photo scans; prescription templates.
+- Deliberately OUT: symptom-to-remedy advice — the bot's medical-question refusal is a design position, keep it.
+
+OPEN QUESTIONS
+- Invite email-match vs no :confirmable (anyone registering the invited address joins the family): fix by emailing invites from the app, or enable :confirmable? Needs SMTP creds decision.
+- Eval harness scope: rake eval:router + eval:vision with golden data from doc/prompt-testing-results.md — worth building before the next provider/prompt change?
+
+FILES THIS WILL TOUCH
+- app/controllers/scan_sessions_controller.rb, app/controllers/telegram_webhook_controller.rb — rate limits
+- app/jobs/process_scan_job.rb — thumbnail_buffer, unparseable retry
+- app/models/scan_session.rb, app/services/telegram/ai_router.rb — confirm races, pending flags, delta adjust, cancel_pending
+- app/services/vision/base_adapter.rb — parse_response, field clamps, prompt no-tubes rule
+- app/services/telegram/llm_client.rb — thinking polarity, usage logging
+- app/models/user.rb + custom registrations controller — deletion cascade
+- app/javascript/application.js — service worker registration
+- app/jobs/ (new): complete_prescriptions_job.rb, reap_stuck_scan_sessions_job.rb + config/recurring.yml
+- app/services/low_stock_checker.rb + migration — cooldown
+
+NEXT ACTION
+Branch review-fixes-2026-07; implement P0 security/correctness fixes with tests (concurrent-confirm test, rate-limit test, cascade test); then LLM fixes; run bin/rails test + npx playwright test.
+
+VERIFY
+bin/rails test (200+ green); grep -n "thumbnail_buffer" app/jobs/process_scan_job.rb; concurrent confirm test proves single merge.
+</template>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<main id="main">
+<article class="artifact">
+<header>
+  <div class="kicker"><span class="dot"></span>review <span class="sep">&middot;</span> omeo / Remedium</div>
+  <h1>Remedium Full Review 2026-07-11 — Security, LLM Usage, Correctness, Roadmap</h1>
+  <p class="lede">Third deep pass: the 2026-05/06 hardening holds; what's new is 2 HIGH security findings and 3 HIGH correctness bugs (all in the scan/confirm pipeline), a router prompt that reasons about state it cannot see, and a product whose best plumbing — PWA, reminders, completion, buttons — is wired but never switched on.</p>
+  <div class="meta-strip">
+    <span>2026-07-11</span><span class="sep">&middot;</span>
+    <span class="tag">status:open</span><span class="sep">&middot;</span>
+    <span class="tag">project:omeo</span><span class="sep">&middot;</span>
+    <span class="tag">baseline main@c38739f · 200 tests green</span>
+  </div>
+</header>
+
+<section>
+<h2 id="overview">Overview and method</h2>
+<p>Remedium is a Rails 8.1 multi-tenant family homeopathy inventory manager (SQLite, Devise, Solid Queue, Hotwire, Telegram bot, Kimi K2.6 / GLM vision-OCR). This is the <strong>third</strong> full review (after 2026-05 and 2026-06-13, both merged). Method: four parallel specialist agents (security · LLM usage · code quality · product surface), findings cross-checked against source; the top findings were independently re-verified by reading the code. Baseline: clean <code>main</code> at <code>c38739f</code>, <code>bin/rails test</code> = 200 runs, 526 assertions, 0 failures.</p>
+<table>
+<tr><th>Dimension</th><th>Verdict</th></tr>
+<tr><td>Security</td><td>Solid core (tenant scoping, webhook auth, injection defense all hold) — but the <em>web</em> scan path missed the rate-limit/image-hardening the Telegram path got. 2 HIGH, 4 MED.</td></tr>
+<tr><td>Correctness</td><td>Locking discipline is good where applied; the three confirm flows never got it. 3 HIGH, 3 MED.</td></tr>
+<tr><td>LLM usage</td><td>Strong parsing/whitelist/error-taxonomy layers; the prompts themselves have 3 structural flaws. No evals, no token observability.</td></tr>
+<tr><td>Product</td><td>Coherent core loop (scan → review → merge → prescribe → remind), but several shipped features are dead: unregistered service worker, never-assigned <code>completed</code> status, unreachable sort UI, dead callback buttons.</td></tr>
+</table>
+</section>
+
+<section>
+<h2 id="what-holds">What holds from prior reviews (re-verified)</h2>
+<ul>
+<li><strong>Webhook auth</strong>: <code>X-Telegram-Bot-Api-Secret-Token</code> via <code>secure_compare</code> + production boot guard — no bypass found.</li>
+<li><strong>Tenant isolation</strong>: every controller consistently scopes through <code>current_family.&lt;assoc&gt;.find</code>; no unscoped <code>.find</code>/IDOR paths; model-level family validations as defense-in-depth.</li>
+<li><strong>Prompt-injection defense</strong>: system prompt carries zero inventory data; only user-role messages are replayed as history; action whitelist + param clamps neutralize hallucinated actions/values (test-verified).</li>
+<li><strong>Stock integrity under load</strong>: <code>save_and_deduct!</code> / <code>recalculate_and_reconcile_inventory!</code> / <code>cancel_and_restore!</code> lock and re-check correctly; <code>InventoryMerger</code> upsert is race-safe; <code>CheckRemindersJob</code> claim-then-send prevents double delivery.</li>
+<li><strong>XSS</strong>: no <code>raw</code>/<code>html_safe</code> misuse anywhere; <code>TelegramNotifier.escape_html</code> applied on every dynamic value in HTML parse-mode messages.</li>
+<li><strong>Secrets &amp; config</strong>: master key untracked, <code>filter_parameters</code> covers email/token/secret/chat_id, <code>force_ssl</code>, restrictive hosts, non-root Docker user. Gems current (Rails 8.1.3, Devise 5.0.4, Puma 7.2.1); run <code>bundler-audit</code> in CI to make that a verified claim.</li>
+</ul>
+</section>
+
+<section>
+<h2 id="security-findings">Security findings</h2>
+
+<h3 id="s1-web-scan-no-rate-limit"><span class="sev sev--high">HIGH</span> S1 — Web scan upload has zero rate limiting (vision-API cost abuse / worker starvation)</h3>
+<p>The Telegram photo path is limited to 5/min and the AI router to 10/min, but <code>POST /scans</code> (<code>app/controllers/scan_sessions_controller.rb:9</code>) has no limiter at all. Any authenticated member (or stolen session cookie) can script uploads; each enqueues <code>ProcessScanJob</code> → a paid vision call (up to 600&nbsp;s on the GLM fallback) inside the same Puma process that serves web traffic (<code>SOLID_QUEUE_IN_PUMA=true</code>). Unbounded cost + queue starvation. <strong>Fix:</strong> reuse the <code>Rails.cache.increment</code> throttle from <code>TelegramWebhookController#rate_limited?</code>.</p>
+
+<h3 id="s2-vips-decompression-bomb"><span class="sev sev--high">HIGH</span> S2 — Vips decompression bomb: full decode before thumbnail</h3>
+<p><code>ProcessScanJob#preprocess_image</code> (<code>app/jobs/process_scan_job.rb:153</code>) calls <code>Vips::Image.new_from_buffer</code> then <code>thumbnail_image</code> — the image is fully decoded at native resolution before any resize; shrink-on-load only applies to <code>thumbnail_buffer</code>. The only guard is <code>MAX_IMAGE_BYTES</code> = 15MB of <em>compressed</em> size: a highly compressible PNG can decode to gigabytes and OOM-kill the shared Puma/queue process. Note the <code>rescue</code> fallback ("using original") also ships the unresized original to the API. <strong>Fix:</strong> <a href="https://www.rubydoc.info/gems/ruby-vips/Vips/Image#thumbnail_buffer-class_method">Vips::Image.thumbnail_buffer</a><code>(raw_data, MAX_IMAGE_DIMENSION, height:, size: :down)</code>; treat preprocess failure as scan failure rather than falling back to raw bytes.</p>
+
+<h3 id="s3-confirm-toctou"><span class="sev sev--med">MED</span> S3 — Confirm flows have no single-use claim (double-merge / double-prescription)</h3>
+<p>Found independently by both the security and code-quality agents. <code>ScanSession#confirm_and_merge!</code> (<code>app/models/scan_session.rb:26</code>) checks <code>pending_review?</code> on the in-memory record <em>before</em> the transaction, with no <code>lock!</code> — two concurrent confirms (double-tap; or web "Confirm All" racing Telegram <code>confirm_scan</code>, which operate on two separate Ruby objects) both merge, silently doubling every scanned tube's granules. Same shape in <code>AiRouter#dispatch_confirm_prescription</code> / <code>dispatch_confirm_adjustment</code>: pending state is read, acted on, then cleared without lock/CAS — two rapid "yes" messages create two prescriptions (row locking only stops negative stock, not duplicates). The correct pattern already exists in-repo (<code>CheckRemindersJob</code>'s atomic claim; <code>Prescription</code>'s lock-and-recheck). <strong>Fix:</strong> <code>transaction { lock!; return false unless pending_review?; … }</code>, and claim pending payloads atomically before executing.</p>
+
+<h3 id="s4-unlinked-chat-flood"><span class="sev sev--med">MED</span> S4 — Unlinked/unknown Telegram chats are unthrottled</h3>
+<p><code>/link</code>, photos, and the router are throttled, but the fallback branch for unknown <code>chat_id</code>s and <code>/start</code> (<code>telegram_webhook_controller.rb:44-65</code>) is not — anyone on Telegram can flood it; each hit does a DB lookup plus a synchronous outbound Bot-API call inside the request. <strong>Fix:</strong> per-<code>chat_id</code> throttle before the unlinked reply.</p>
+
+<h3 id="s5-no-login-throttle"><span class="sev sev--med">MED</span> S5 — No brute-force protection on login</h3>
+<p>No <code>:lockable</code>, no rack-attack: <code>POST /users/sign_in</code> accepts unlimited attempts against accounts guarding family health data. <strong>Fix:</strong> Devise <code>:lockable</code> or <a href="https://github.com/rack/rack-attack">rack-attack</a> keyed on email+IP.</p>
+
+<h3 id="s6-invite-email-unverified"><span class="sev sev--med">MED</span> S6 — Invite email-match is meaningless without email verification</h3>
+<p><code>FamilyInvites#accept</code> gates on <code>invite.matches_email?(current_user.email)</code>, but without <code>:confirmable</code> nothing proves mailbox ownership — whoever obtains a leaked invite link can register the invited address and join the family's health data. The token (<code>SecureRandom.urlsafe_base64(32)</code>) is strong; the email check is theater. <strong>Fix:</strong> deliver invites via the app's own outbound email (also a UX win — see <a href="#ux-gaps">gaps</a>), or enable <code>:confirmable</code>.</p>
+</section>
+
+<section>
+<h2 id="correctness-findings">Correctness findings</h2>
+
+<h3 id="c1-account-deletion-cascade"><span class="sev sev--high">HIGH</span> C1 — Self-service account deletion destroys other family members' prescriptions and reminders</h3>
+<p><code>User has_many :prescriptions, dependent: :destroy</code> (<code>app/models/user.rb:6-8</code>) + Devise's reachable "Delete account" button: when Mom deletes her account, prescriptions she created <em>for her son</em> are destroyed, their reminders stop silently, and the stock deduction loses its audit trail (no granule credit-back, unlike <code>cancel_and_restore!</code>). <code>FamilyMember</code> already models the right answer (<code>dependent: :nullify</code>). <strong>Fix:</strong> nullify (needs a <code>user_id</code>-optional migration) or <code>restrict_with_error</code> — and note the stock Devise <code>RegistrationsController#destroy</code> ignores the destroy return value, so a restrict needs a controller override or the user is told "deleted" while nothing happened.</p>
+
+<h3 id="c2-stuck-processing-scans"><span class="sev sev--high">HIGH</span> C2 — A killed ProcessScanJob strands scans in <code>processing</code> forever</h3>
+<p>The job's <code>rescue</code> demotes to <code>failed</code> on raised exceptions, but a SIGKILL/OOM/deploy-restart runs no rescue: the session polls a spinner for eternity. The <code>processing</code> branch of <code>scan_sessions/show.html.erb</code> is the only state with no escape action (server-side cancel exists but isn't exposed), and <code>config/recurring.yml</code> has no reaper. <strong>Fix:</strong> recurring <code>ReapStuckScanSessionsJob</code> (processing &gt; 15 min → failed) + a Cancel button in the processing branch.</p>
+
+<h3 id="c3-reminders-silently-swallowed"><span class="sev sev--high">HIGH</span> C3 — Web-configured reminders are claimed as delivered, then dropped</h3>
+<p><code>CheckRemindersJob</code> claims <code>delivered_at</code> <em>before</em> checking <code>reminder.telegram? &amp;&amp; user.telegram_chat_id.present?</code> — a user without Telegram who enables reminders on the web form gets nothing, and the rows are marked delivered so nothing can ever retry or surface the failure. This converts a missing feature (no web reminder channel) into silent data corruption. <strong>Fix:</strong> skip-don't-claim for undeliverable channels now; add a real second channel (web push / email) as the feature fix.</p>
+
+<h3 id="c4-low-stock-spam"><span class="sev sev--med">MED</span> C4 — Low-stock alerts re-fire on every operation, no suppression</h3>
+<p><code>LowStockChecker.check!</code> notifies every linked user each time a chronically-low remedy is touched (prescription create/update, adjustment, Telegram confirms) — the demo data itself models remedies that would spam on every dispense. <strong>Fix:</strong> <code>last_low_stock_alert_at</code> column or cache cooldown (12–24 h), alert on transition-into-low.</p>
+
+<h3 id="c5-labels-not-associated"><span class="sev sev--med">MED</span> C5 — No form label is associated with its input</h3>
+<p>Every custom form (prescription, remedy edit, adjustment, settings) uses bare <code>&lt;label class="…"&gt;</code> without <code>for=</code> — clicking labels does nothing, screen readers get no association. The Devise views do it right (<code>f.label</code> emits the <a href="https://developer.mozilla.org/en-US/docs/Web/HTML/Element/label"><code>for</code> association</a>). <strong>Fix:</strong> mechanical swap to <code>f.label</code> across four views.</p>
+
+<h3 id="c6-family-destroy-landmine"><span class="sev sev--low">LOW</span> C6 — <code>Family#destroy</code> ordering landmine</h3>
+<p><code>Family</code> declares <code>remedies (destroy)</code> before <code>prescriptions (destroy)</code>, while <code>Remedy</code> restricts on prescriptions — any future admin tooling calling <code>family.destroy</code> raises. No caller exists today; flagged for whoever builds one.</p>
+</section>
+
+<section>
+<h2 id="llm-review">LLM usage review</h2>
+<p><strong>Architecture (current):</strong> vision OCR uses one hand-written user-role prompt (<code>Vision::BaseAdapter::PROMPT</code>) through three adapters (Kimi primary — instant mode, temp 0.3, 4 000 tokens; GLM fallback — reasoning, 16 000 tokens, 600 s), with fence-strip → parse → truncation salvage → per-item scale/potency gating → dictionary canonicalization, and a clean <code>TransientError</code>/<code>ApiError</code> retry taxonomy. The Telegram router sends an 11-action JSON-shape system prompt + last 10 user-only turns + a sandwich reinforcement, then whitelists and clamps everything. No structured-output mode, no token/latency instrumentation, no persisted eval harness (one manual bench: <code>doc/prompt-testing-results.md</code>). The whitelist/clamp/error layers are genuinely good; the flaws are in what the prompts ask for.</p>
+
+<h3 id="l1-invisible-pending-state"><span class="sev sev--high">HIGH</span> L1 — The router must disambiguate "yes" against state it cannot see</h3>
+<p>The prompt's rules ("if there is a pending prescription → confirm_prescription; pending scan → confirm_scan") reference <code>conversation.state_data</code>, which never enters the prompt — and the photo→scan flow bypasses the router entirely, so after a scan the ai-chat history contains zero evidence a scan exists. Routing accuracy on the single most common message ("yes"/"ok") is guesswork; dispatchers fail safe but the UX is "Nothing to confirm." <strong>Fix (~5 lines):</strong> append one system line of <em>booleans only</em> — <code>pending_prescription=false, pending_adjustment=false, pending_scan=true</code> — preserving the no-inventory-in-prompt invariant.</p>
+
+<h3 id="l2-fabricated-absolutes"><span class="sev sev--high">HIGH</span> L2 — <code>adjust_inventory</code>'s few-shot example teaches the model to fabricate stock numbers</h3>
+<p>The action requires absolute <code>new_granules</code>, but inventory is (rightly) excluded from the prompt — so for "ho perso metà della belladonna" the example answer <code>"new_granules":40</code> is an invented number presented as ground truth. Users speak in deltas; every such message forces a hallucinated absolute that an inattentive "yes" will commit. <strong>Fix:</strong> relative semantics (<code>amount: -20</code> / <code>fraction_remaining: 0.5</code>) computed server-side against <code>remaining_granules</code>; keep absolutes only for explicit recounts.</p>
+
+<h3 id="l3-unparseable-not-retried"><span class="sev sev--high">HIGH</span> L3 — Unparseable vision output masquerades as an empty tray</h3>
+<p><code>parse_response</code>'s blanket rescue returns <code>[]</code>, so garbled/truncated content — which a re-roll would likely fix — terminates as "could not detect remedies, upload a clearer photo," while a mere HTTP 500 retries 3×. This violates the error taxonomy's own documented invariant ("empty means the model genuinely found nothing"). <strong>Fix:</strong> non-blank content that yields nothing → <code>raise Vision::TransientError</code>; existing <code>retry_on</code> covers it.</p>
+
+<h3 id="l4-thinking-polarity"><span class="sev sev--med">MED</span> L4 — Thinking-mode default polarity is inverted between the two Kimi paths</h3>
+<p>Vision defaults thinking <em>disabled</em> (mandatory for Kimi — the header documents scans going silently empty otherwise); <code>Telegram::LlmClient</code> defaults it <em>enabled</em> unless <code>AI_ROUTER_THINKING=disabled</code>. The documented env-flip provider switch is one forgotten variable away from every chat message answering "I didn't understand that." Also three different temperatures exist for one knob (code 0.1, CLAUDE.md 0.3, Moonshot-doc 0.6). <strong>Fix:</strong> default disabled when <code>api_url</code> includes <code>moonshot</code>; reconcile the temperature docs.</p>
+
+<h3 id="l5-no-cancel-dead-buttons"><span class="sev sev--med">MED</span> L5 — No cancel action; the inline-button plumbing is dead code</h3>
+<p>Three confirm actions, zero cancel: "no" routes to <code>reply</code> and the pending payload survives its full 10-minute window, so a later unrelated "yes" can execute a rejected action. Meanwhile <code>dispatch_callback</code> fully supports confirm/cancel callbacks and <code>TelegramNotifier</code> accepts <code>reply_markup</code> — but no caller ever sends a keyboard. <strong>Fix:</strong> add <code>cancel_pending</code>; attach real <a href="https://core.telegram.org/bots/api#inlinekeyboardmarkup">inline confirm/cancel keyboards</a> to summaries (callbacks bypass the LLM — cheaper and injection-proof than parsing "yes").</p>
+
+<h3 id="l6-unvalidated-vision-fields"><span class="sev sev--med">MED</span> L6 — Vision fields beyond potency/scale accepted unvalidated</h3>
+<p><code>confidence</code> not clamped (a hallucinated <code>9</code> defeats <code>low_confidence?</code>; <code>"high"</code> becomes 0.0), <code>brand</code> untyped/uncapped, <code>tube_type</code> not whitelisted, <code>remedy_name</code> uncapped. <strong>Fix:</strong> four lines of clamp/whitelist in <code>base_adapter.rb:102-109</code>.</p>
+
+<h3 id="l7-no-observability"><span class="sev sev--med">MED</span> L7 — Zero token/cost/latency observability</h3>
+<p>Neither call site reads <code>usage</code> from responses; raw outputs aren't persisted; every past tuning decision ("dropped partial extractions 9→0") was made without captured data. <strong>Fix:</strong> log prompt/completion tokens + elapsed ms (one line each); consider persisting raw vision responses per scan for post-hoc debugging.</p>
+
+<h3 id="l8-no-empty-image-rule"><span class="sev sev--med">MED</span> L8 — Vision prompt never says what to do with a tube-less photo</h3>
+<p>"Extract EVERY visible tube / do not skip any" plus no out-of-domain rule invites hallucinated tubes from a cat photo; a fabricated "Arnica 30 CH" passes every gate. <strong>Fix:</strong> one instruction: <em>if the image contains no homeopathic remedy tubes, return exactly []</em>. (An instruction, not few-shot — doesn't re-tread the reverted calibration-examples experiment.)</p>
+
+<h3 id="l9-smaller-llm-items"><span class="sev sev--low">LOW</span> L9 — Smaller items</h3>
+<ul>
+<li>Router should request <code>response_format: json_object</code> — rejected for vision after testing, never tried for the router, whose historical failure mode is precisely malformed JSON.</li>
+<li>Transport implemented three times (<code>GlmAdapter</code> ≈ copy of <code>OpenaiCompatibleAdapter</code>; <code>LlmClient</code> a third) — drift already visible; make GLM a subclass.</li>
+<li>Truncation salvage drops the last complete tube when only <code>]</code> is missing — try <code>JSON.parse(text + "]")</code> first.</li>
+<li>Fence-strip only matches at position 0 — "Here is the JSON:" prefixed responses fail outright; slice first <code>[</code>/<code>{</code> to last <code>]</code>/<code>}</code> as fallback.</li>
+<li><code>validate_action</code> doesn't sanitize hashes nested in arrays (<code>scan_correction.corrections</code>).</li>
+<li>Mime sniff mislabels HEIC as PNG on the preprocess-failure fallback path; unknown <code>VISION_PROVIDER</code> silently falls back to GLM (3–8 min) with no warning.</li>
+</ul>
+
+<h3 id="eval-harness">Proposed eval harness (before the next prompt/provider change)</h3>
+<p>The project has already done one provider migration and one reverted prompt experiment, both measured by hand. Cheap, incremental: (1) <code>rake eval:router</code> — JSONL golden set seeded from the 11 documented cases in <code>doc/prompt-testing-results.md</code> (<code>{message, pending_flags, expected_action, param_subset}</code>), run against the live client on demand, print pass rate + latency; (2) <code>rake eval:vision</code> — 2–3 fixture photos with expected <code>(name, potency, scale)</code> YAML, scoring precision/recall post-normalizer; (3) CI-safe parse regression — promote the inline raw-response strings in <code>base_adapter_test.rb</code> to fixture files and add captured production outputs (truncated, wrapper-object, fenced).</p>
+</section>
+
+<section>
+<h2 id="ux-gaps">Product reality check — features that exist but don't work</h2>
+<table>
+<tr><th>What ships</th><th>What actually happens</th></tr>
+<tr><td>PWA manifest + service worker + offline caching code</td><td><code>navigator.serviceWorker.register</code> is called nowhere — offline mode never activates. No push despite a reminder-centric app.</td></tr>
+<tr><td><code>completed</code> prescription status + styled grey pill</td><td>No code ever sets it; courses stay <code>active</code> forever.</td></tr>
+<tr><td>Server-side search (<code>params[:q]</code>) + sort (<code>fill</code>/<code>recent</code>) in <code>RemediesController</code></td><td>No UI triggers either; the search box is client-side-only filtering.</td></tr>
+<tr><td>Reminder <code>channel</code> enum with <code>web_push</code></td><td>Never created; Telegram-only delivery, and non-Telegram reminders are claimed-then-dropped (C3).</td></tr>
+<tr><td>Telegram inline confirm/cancel callback handlers</td><td>No message ever attaches a keyboard — unreachable (L5).</td></tr>
+<tr><td>Family invites</td><td>Never emailed; link shown once in a transient flash the inviter must copy manually (also S6).</td></tr>
+</table>
+<p>Other gaps: no manual remedy creation anywhere (scan is the only ingress; capacity/name/potency uneditable after creation); multi-member prescriptions exist on the bot but not the web form; no pagination on any list; no dashboard, per-member view, activity feed, or export; the bot understands Italian but always replies in English, and the web UI is English-only despite being fully i18n-keyed; scan review is confirm-all-or-cancel-all with no per-row skip; after signup the only onboarding is an empty inventory with a Scan button.</p>
+</section>
+
+<section>
+<h2 id="roadmap">Roadmap — make it shine</h2>
+
+<h3 id="p0-fix-now">P0 · Fix now (security + integrity, ~1–2 days)</h3>
+<p>S1 web-scan rate limit · S2 <code>thumbnail_buffer</code> shrink-on-load · S3 lock/claim all three confirm flows · S4 unlinked-chat throttle · S5 login throttling · C1 account-deletion cascade guard · C2 stuck-scan reaper + Cancel button · C3 stop claiming undeliverable reminders · L2 delta-based adjustments · L3 unparseable→retry · L4 thinking polarity. With tests: concurrent-confirm, rate-limit, cascade, reaper.</p>
+
+<h3 id="p1-quick-wins">P1 · Quick wins (switch on what's already built, days)</h3>
+<ul>
+<li><strong>Register the service worker</strong> — one snippet in <code>application.js</code> makes the PWA real.</li>
+<li><strong>CompletePrescriptionsJob</strong> — recurring job flips courses to <code>completed</code> when <code>started_at + days</code> elapses; unlocks "active courses" as a meaningful number.</li>
+<li><strong>L1 pending-state flags</strong> in the router prompt + <strong>L5 <code>cancel_pending</code></strong> + inline keyboards — the bot's confirm UX becomes deterministic.</li>
+<li><strong>Invite mailer</strong> (fixes S6 and the copy-paste flash) + low-stock cooldown (C4).</li>
+<li>Wire sort/search UI; <code>f.label</code> a11y pass (C5); per-row skip in scan review; L6 field clamps; L7 usage logging; L8 no-tubes rule.</li>
+<li><strong>Italian locale</strong>: add <code>it.yml</code> (UI is fully keyed), localize the bot's hardcoded English replies by user language — the bot already <em>understands</em> Italian.</li>
+</ul>
+
+<h3 id="p2-features">P2 · Feature upgrades (the full-featured tier)</h3>
+<ul>
+<li><strong>Web-push dose reminders</strong> — the missing half of the reminder system; <a href="https://web.dev/articles/push-notifications-overview">VAPID web push</a> + the existing <code>web_push</code> enum; makes Remedium useful without Telegram and gives the PWA a reason to exist.</li>
+<li><strong>Dose adherence</strong> — "Taken / Skip" buttons on each reminder (Telegram inline keyboard + web), course progress ("day 2 of 3, dose 5 of 9") on prescription show, adherence history per member. Turns prescriptions from stock-math into actual care tracking.</li>
+<li><strong>Dashboard home</strong> — replace raw inventory as the signed-in root: today's doses, active courses, low-stock count, recent activity, quick actions.</li>
+<li><strong>Member profiles</strong> — per-member page: active courses, prescription history, adherence. Members are currently bare name strings.</li>
+<li><strong>Multi-member prescriptions on web</strong> (bot parity) and <strong>manual remedy CRUD</strong> (create/edit name, potency, scale, capacity — scanning stops being the only door).</li>
+<li><strong>Family activity feed</strong> — unified timeline of adjustments, prescriptions, scans, joins (audit data already exists in <code>InventoryAdjustment</code> + timestamps).</li>
+<li><strong>Export</strong> — CSV of inventory/history; printable prescription sheet. Pagination (<a href="https://github.com/ddnexus/pagy">pagy</a>) on all lists.</li>
+</ul>
+
+<h3 id="p3-bets">P3 · Bigger bets (differentiators)</h3>
+<ul>
+<li><strong>Expiry tracking</strong> — tubes print expiry dates; teach the vision prompt to extract them (one field + one validation), alert alongside low stock. Natural extension of the OCR pipeline.</li>
+<li><strong>Kits &amp; locations</strong> — home kit vs travel kit vs grandma's house; scan-into-a-kit; "where is my Arnica?" — real multi-tube families have exactly this problem, and the bot can answer it.</li>
+<li><strong>Restock list</strong> — low-stock → shopping list → "bought it" creates the inventory adjustment; the missing loop-closer for the low-stock alerts.</li>
+<li><strong>Remedy reference pages</strong> — <code>RemedyDictionary</code> already carries 500+ Boericke names; attach public-domain materia-medica keynotes as read-only reference (with the same non-advice disclaimer posture).</li>
+<li><strong>Usage analytics</strong> — consumption trends, most-used remedies, per-member frequency; the data is all in prescriptions + adjustments.</li>
+<li>Telegram voice messages (transcribe → route); multi-photo scan sessions; prescription templates ("the usual flu protocol"); onboarding checklist (add members → link Telegram → first scan).</li>
+</ul>
+
+<div class="callout callout--warn"><span class="callout-label">Deliberately out of scope</span>Symptom-to-remedy suggestions. The bot's refusal to answer medical questions is a load-bearing design position (safety + prompt-injection surface), not a missing feature. Reference pages (P3) stay descriptive, never prescriptive.</div>
+</section>
+
+<section>
+<h2 id="test-gaps">Test gaps</h2>
+<ul>
+<li><code>user_test.rb</code> and <code>family_test.rb</code> are empty stubs — the C1 cascade would have been caught by one test asserting a family's prescriptions survive a co-member's account deletion.</li>
+<li>No concurrent-confirm coverage (S3): the existing "re-confirm is a no-op" test proves only the sequential case and gives false confidence.</li>
+<li>No <code>LowStockChecker</code> repeated-call test (C4); no <code>FamilyInvite</code> model tests (expiry, <code>matches_email?</code>); no stuck-scan reaper coverage (once built).</li>
+<li>No prompt-behavior evals at all — see <a href="#eval-harness">eval harness</a>.</li>
+</ul>
+</section>
+
+<section>
+<h2 id="next-actions">Suggested execution order</h2>
+<ol>
+<li>Branch <code>review-fixes-2026-07</code>: P0 list with tests (the fixes are small and mostly mirror existing in-repo patterns).</li>
+<li>P1 in one or two follow-up PRs — highest visible-value-per-line in the codebase (service worker, completion job, pending flags, invite mailer, Italian).</li>
+<li>Pick the P2 spine deliberately: web-push reminders + adherence + dashboard form a coherent "care tracking" release; everything else hangs off it.</li>
+<li>Build the eval harness before the next prompt or provider change, not after.</li>
+</ol>
+</section>
+
+</article>
+</main>
+</body>
+</html>
