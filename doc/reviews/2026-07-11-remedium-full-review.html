@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="kb-category" content="review">
-<meta name="kb-tags" content="status:open, project:omeo, severity:high, review, security, llm-prompts, roadmap, rails">
+<meta name="kb-tags" content="status:applied, project:omeo, severity:high, review, security, llm-prompts, roadmap, rails">
 <title>Remedium Full Review 2026-07-11 — Security, LLM Usage, Correctness, Roadmap</title>
 <style>
 :root{
@@ -112,11 +112,18 @@ bin/rails test (200+ green); grep -n "thumbnail_buffer" app/jobs/process_scan_jo
   <p class="lede">Third deep pass: the 2026-05/06 hardening holds; what's new is 2 HIGH security findings and 3 HIGH correctness bugs (all in the scan/confirm pipeline), a router prompt that reasons about state it cannot see, and a product whose best plumbing — PWA, reminders, completion, buttons — is wired but never switched on.</p>
   <div class="meta-strip">
     <span>2026-07-11</span><span class="sep">&middot;</span>
-    <span class="tag">status:open</span><span class="sep">&middot;</span>
+    <span class="tag">status:applied</span><span class="sep">&middot;</span>
     <span class="tag">project:omeo</span><span class="sep">&middot;</span>
     <span class="tag">baseline main@c38739f · 200 tests green</span>
   </div>
 </header>
+
+<section>
+<h2 id="implementation-status">Implementation status — shipped 2026-07-18</h2>
+<div class="callout callout--ok"><span class="callout-label">Applied on branch review-fixes-2026-07</span>
+Every P0/P1/P2 item below was implemented across 6 commits (Waves 0–5) using parallel Sonnet builders under Fable orchestration. Test suite grew <strong>200 → 401</strong> (1218 assertions, 0 failures, parallel); Brakeman 0 warnings; eager-load clean; i18n EN↔IT parity 0 gaps. <strong>Security/correctness (P0):</strong> web-scan rate limit (S1), Vips shrink-on-load (S2), CAS single-use claims on all confirm flows (S3), unlinked-chat throttle (S4), Devise :lockable (S5), account-deletion nullify + custom registrations controller (C1), stuck-scan reaper + cancel button (C2), reminder skip-don't-claim (C3), low-stock cooldown (C4), family-destroy reorder (C6). <strong>LLM:</strong> pending-state boolean flags (L1), delta adjustments (L2), unparseable→TransientError (L3), Moonshot thinking polarity (L4), cancel_pending + inline keyboards (L5), field clamps (L6), usage/latency logging (L7), no-tubes rule (L8), salvage/fence nits (L9), plus a persisted eval harness. <strong>P1:</strong> service worker registered, CompletePrescriptionsJob, invite mailer, sort UI + pagination, f.label a11y, per-row scan skip. <strong>P2:</strong> web-push reminders, dose adherence + course progress, dashboard home + activity feed, multi-member web prescriptions, manual remedy CRUD, Italian localization + bot reply localization, CSV export. <strong>Deferred (P3 bets):</strong> expiry-date OCR, kits/locations, restock list, materia-medica reference, analytics, voice — unchanged as intended.
+</div>
+</section>
 
 <section>
 <h2 id="overview">Overview and method</h2>
