@@ -1,0 +1,53 @@
+# Italian counterpart of devise_views.en.yml. Kept key-for-key in sync with
+# the English source (test/i18n_parity_test.rb enforces parity).
+it:
+  devise_views:
+    sessions:
+      new:
+        subtitle: "Accedi al tuo account"
+        submit: "Accedi"
+    registrations:
+      new:
+        subtitle: "Crea il tuo account"
+        submit: "Registrati"
+      edit:
+        title: "Modifica account"
+        waiting_confirmation: "In attesa di conferma per: %{email}"
+        password_blank_hint: "Lascia vuoto se non vuoi modificarla"
+        current_password_hint: "Ci serve la tua password attuale per confermare le modifiche"
+        submit: "Aggiorna"
+        cancel_account: "Elimina il mio account"
+        delete_account: "Elimina account"
+        delete_confirm: "Sei sicuro? Questa operazione non può essere annullata."
+    passwords:
+      new:
+        subtitle: "Reimposta la password"
+        submit: "Inviami le istruzioni per reimpostare la password"
+      edit:
+        subtitle: "Imposta la nuova password"
+        new_password: "Nuova password"
+        confirm_new_password: "Conferma la nuova password"
+        submit: "Cambia la password"
+    confirmations:
+      new:
+        resend: "Invia di nuovo le istruzioni di conferma"
+    unlocks:
+      new:
+        resend: "Invia di nuovo le istruzioni di sblocco"
+    shared:
+      characters_minimum: "minimo %{count} caratteri"
+    links:
+      log_in: "Accedi"
+      sign_up: "Registrati"
+      forgot_password: "Password dimenticata?"
+      no_confirmation: "Non hai ricevuto le istruzioni di conferma?"
+      no_unlock: "Non hai ricevuto le istruzioni di sblocco?"
+      sign_in_with: "Accedi con %{provider}"
+  activerecord:
+    attributes:
+      user:
+        email: "Email"
+        password: "Password"
+        password_confirmation: "Conferma password"
+        current_password: "Password attuale"
+        remember_me: "Ricordami"

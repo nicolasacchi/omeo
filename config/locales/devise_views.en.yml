@@ -1,0 +1,62 @@
+# User-facing copy for the app's custom Devise HTML views
+# (app/views/devise/**). Kept in its own `devise_views:` namespace, separate
+# from config/locales/devise.{en,it}.yml (the gem's flash/mailer keys) and
+# referenced with EXPLICIT `t("devise_views....")` keys in the views so lazy
+# lookups can't collide with the Devise gem's own `devise.*` namespace.
+#
+# activerecord.attributes.user localizes the `f.label` field names Devise
+# would otherwise humanize to English (Remember me, Current password, ...).
+#
+# Italian counterpart: devise_views.it.yml (kept key-for-key in sync;
+# test/i18n_parity_test.rb enforces this).
+en:
+  devise_views:
+    sessions:
+      new:
+        subtitle: "Sign in to your account"
+        submit: "Sign in"
+    registrations:
+      new:
+        subtitle: "Create your account"
+        submit: "Sign up"
+      edit:
+        title: "Edit Account"
+        waiting_confirmation: "Currently waiting confirmation for: %{email}"
+        password_blank_hint: "Leave blank if you don't want to change it"
+        current_password_hint: "We need your current password to confirm changes"
+        submit: "Update"
+        cancel_account: "Cancel my account"
+        delete_account: "Delete account"
+        delete_confirm: "Are you sure? This cannot be undone."
+    passwords:
+      new:
+        subtitle: "Reset your password"
+        submit: "Send reset instructions"
+      edit:
+        subtitle: "Set your new password"
+        new_password: "New password"
+        confirm_new_password: "Confirm new password"
+        submit: "Change my password"
+    confirmations:
+      new:
+        resend: "Resend confirmation instructions"
+    unlocks:
+      new:
+        resend: "Resend unlock instructions"
+    shared:
+      characters_minimum: "%{count} characters minimum"
+    links:
+      log_in: "Log in"
+      sign_up: "Sign up"
+      forgot_password: "Forgot your password?"
+      no_confirmation: "Didn't receive confirmation instructions?"
+      no_unlock: "Didn't receive unlock instructions?"
+      sign_in_with: "Sign in with %{provider}"
+  activerecord:
+    attributes:
+      user:
+        email: "Email"
+        password: "Password"
+        password_confirmation: "Password confirmation"
+        current_password: "Current password"
+        remember_me: "Remember me"
