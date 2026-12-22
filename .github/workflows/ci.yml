@@ -147,7 +147,7 @@ jobs:
         run: npx playwright test
 
       - name: Keep Playwright report from failed E2E runs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: playwright-report
