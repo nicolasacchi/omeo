@@ -2,8 +2,8 @@
 
 ## Overview
 
-Tested improved LLM prompts against real production data after applying techniques from
-`~/project/research/` (85+ prompt engineering techniques). Two prompts were upgraded:
+Tested improved LLM prompts after applying techniques from a separate research collection
+(85+ prompt engineering techniques). Two prompts were upgraded:
 the Vision prompt (GLM-4.6v, tube photo analysis) and the AI Router prompt (GLM-4.6, Telegram
 intent classification).
 
@@ -58,7 +58,7 @@ intent classification).
 | "mostrami l inventario" | show_inventory | show_inventory | 18.0s |
 | "quanta belladonna ho?" | show_remedy | show_remedy(Belladonna) | 5.6s |
 | "ho perso meta del tubo di arnica 30ch" | adjust_inventory | adjust_inventory(Arnica,30,CH,spillage) | 26.2s |
-| "prendi 3 granuli di nux vomica per marco, 2 volte al giorno per 5 giorni" | create_prescription | create_prescription(Nux Vomica,marco,3,2,5) | 21.2s |
+| "prendi 3 granuli di nux vomica per marco, 2 volte al giorno per 5 giorni" | create_prescription | create_prescription(Nux Vomica,Marco,3,2,5) | 21.2s |
 | "cosa sta finendo?" | show_stock_alerts | show_stock_alerts | 2.3s |
 | "chi sono i membri della famiglia?" | show_members | show_members | 5.1s |
 | "ciao come stai?" | reply | reply("Ciao!...") | 20.9s |

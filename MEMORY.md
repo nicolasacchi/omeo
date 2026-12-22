@@ -7,14 +7,6 @@
 - Faraday for HTTP (vision API calls)
 - LLM: OpenRouter free (nvidia/nemotron-3.5-super-vl:free) primary, Proton Lumo (lumo-max) fallback, for text and photos
 
-## Key Paths
-- App: ~/project/omeo
-- Traefik: ~/traefik/docker-compose.yml
-- Env vars: ~/traefik/.env (REMEDIUM_* prefix)
-- namectl: ~/project/dns-tool
-- Domain: homeo.scc.im
-- Git remote: (private remote)
-
 ## Dev Setup
 - `bundle config set --local path 'vendor/bundle'` (system gems are read-only)
 - Rails binary needs: `export PATH="$HOME/.local/share/gem/ruby/3.4.0/bin:$PATH"`
@@ -45,6 +37,3 @@
 ## Tests
 - See CLAUDE.md § Testing for full details
 - Minitest (suite grew 100 → 163 in the 2026-05 review)
-
-## Reviews
-- [Review 2026-05 deferrals](review-2026-05-deferrals.md) [STALE: file not found] — full-project review fixes (branch review-fixes-2026-05) + what was deliberately deferred (AiRouter decomposition, i18n, CSP unsafe_inline, fill-sort)

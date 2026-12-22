@@ -35,6 +35,16 @@ Live at **https://homeo.scc.im**
 - Faraday for API HTTP calls
 - Docker, Traefik reverse proxy
 
+## Documentation
+
+| File | What it covers |
+|------|----------------|
+| [cli/README.md](cli/README.md) | The `remedium` command: install, log in, commands |
+| [doc/api.md](doc/api.md) | The JSON API: authentication, every endpoint, error codes, limits |
+| [CLAUDE.md](CLAUDE.md) | Architecture, conventions, testing and deployment, for developers and coding agents |
+| [doc/eval-harness.md](doc/eval-harness.md) | Measuring a prompt, model or provider change |
+| [doc/prompt-testing-results.md](doc/prompt-testing-results.md), [doc/reviews/](doc/reviews) | Past tests and reviews, kept as history |
+
 ## Development Setup
 
 ```bash
@@ -81,18 +91,23 @@ bin/rails eval:router         # Scores the bot's understanding with the real LLM
 
 ## API and CLI
 
-The API is documented in [doc/api.md](doc/api.md), the CLI in [cli/README.md](cli/README.md).
+An external agent only needs the CLI and a token, not the Rails app. From a clone of this repository, with Go 1.27 or newer:
 
 ```bash
 bin/build-cli                                 # builds cli/bin/remedium
-remedium login                                # token from Settings -> API access
+mkdir -p ~/.local/bin && install -m 755 cli/bin/remedium ~/.local/bin/
+remedium login                                # asks for a token from Settings -> API access, or set REMEDIUM_TOKEN
+remedium guide                                # how an LLM agent should work with the data
+```
+
+An agent without a shell can call the API directly. Give every agent its own token, so that it can be revoked alone.
+
+```bash
 remedium status
 remedium remedies list --low
 remedium scans upload tray.jpg --no-llm       # the calling agent reads the photo itself
 remedium ask "cosa sta finendo?"              # uses the app's LLM
 ```
-
-`remedium guide` explains to an LLM agent how to work with the data.
 
 ## Docker Deployment
 

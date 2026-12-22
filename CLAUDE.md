@@ -117,6 +117,7 @@ All confirm/merge flows use compare-and-swap claims (SQLite `lock!` acquires no 
 - **Scan ownership**: session verified against user's family
 - **Account deletion**: prescriptions/inventory_adjustments `dependent: :nullify` (user_id nullable) so a co-member's self-delete never destroys shared family history or others' reminders
 - **Image DoS**: `thumbnail_buffer` shrink-on-load caps decode memory (see Vision API section)
+- **No personal data in the repo**: no real names, prescriptions, tube photos, tokens, server addresses or home paths, in docs, fixtures and commit messages alike. Examples use invented people (Marco, Sofia)
 
 ### Background Jobs (Solid Queue)
 - `ProcessScanJob` -- vision call, on its own `scans` queue and worker (2 s polling). Every other queue is polled every 30 s on purpose (slow HDDs) and must be listed in `config/queue.yml`, or its jobs never run
