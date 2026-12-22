@@ -48,7 +48,7 @@ gem "telegram-bot-ruby"
 gem "faraday"
 
 # Pagination (inventory, prescriptions, activity feed)
-gem "pagy", "~> 9.3"
+gem "pagy", "~> 43.8"
 
 # Web Push (VAPID) dose reminders for the PWA
 gem "web-push", "~> 3.0"
