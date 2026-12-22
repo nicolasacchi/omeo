@@ -11,6 +11,8 @@ class ApplicationController < ActionController::Base
   # a thread-local and Puma reuses threads across requests/tenants.
   around_action :switch_locale
 
+  helper_method :pending_invite, :sign_up_allowed?
+
   protected
 
   def after_sign_in_path_for(resource)
@@ -28,6 +30,18 @@ class ApplicationController < ActionController::Base
   end
 
   private
+
+  # Accounts are created by invitation. Only the first one of a new
+  # installation, which nobody could invite, needs none.
+  def sign_up_allowed?
+    pending_invite.present? || User.none?
+  end
+
+  # The invite whose link this visitor opened, while it is still valid.
+  def pending_invite
+    token = session[:pending_invite_token]
+    FamilyInvite.pending.find_by(token: token) if token.present?
+  end
 
   def switch_locale(&action)
     I18n.with_locale(resolve_locale, &action)

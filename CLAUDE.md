@@ -106,6 +106,7 @@ All confirm/merge flows use compare-and-swap claims (SQLite `lock!` acquires no 
 - `config/initializers/telegram_bot.rb` -- `require 'telegram/bot'` (explicit require needed)
 
 ### Security
+- **Sign-up by invitation**: `ApplicationController#sign_up_allowed?` needs an open, valid `FamilyInvite` (or an installation without users); the account always gets the invited address
 - **Webhook auth**: `X-Telegram-Bot-Api-Secret-Token` header verified on every request
 - **Prompt injection defense**: no inventory data in LLM system prompt, sandwich reinforcement
 - **Rate limiting**: 10 LLM calls/user/min; web scan uploads 5/min; Telegram photos 5/min; unlinked-chat + `/start` 10/min per chat_id (silent drop over limit) — every request path that costs money or does synchronous work is throttled
@@ -157,7 +158,7 @@ app/views/prescriptions/_form.html.erb              # Shared prescription form
 
 ## Testing
 
-- **Local CI**: `.githooks/pre-commit` (RuboCop and gofmt on staged files) and `.githooks/pre-push` (`bin/ci`), enabled per clone by `bin/setup`. They are the gate that counts: GitHub Actions refuses jobs once the account's free minutes for private repos are used up. Do not use `--no-verify` to get past a failure.
+- **Local CI**: `.githooks/pre-commit` (RuboCop and gofmt on staged files) and `.githooks/pre-push` (`bin/ci`), enabled per clone by `bin/setup`. GitHub Actions repeats the checks on pull requests and on `main`. Do not use `--no-verify` to get past a failure.
 - Framework: Minitest (Rails default). `config.i18n.raise_on_missing_translations = true`
   in test + development, so any missing i18n key fails the build / 500s in dev.
 - **E2E**: Playwright (`e2e/*.spec.js`, `playwright.config.js`). Run with `npx playwright test`

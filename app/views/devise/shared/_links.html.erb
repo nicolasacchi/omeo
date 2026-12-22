@@ -3,7 +3,7 @@
     <p><%= link_to t("devise_views.links.log_in"), new_session_path(resource_name), class: "text-emerald-700 hover:text-emerald-800 font-medium" %></p>
   <% end %>
 
-  <%- if devise_mapping.registerable? && controller_name != 'registrations' %>
+  <%- if devise_mapping.registerable? && controller_name != 'registrations' && sign_up_allowed? %>
     <p><%= link_to t("devise_views.links.sign_up"), new_registration_path(resource_name), class: "text-emerald-700 hover:text-emerald-800 font-medium" %></p>
   <% end %>
 

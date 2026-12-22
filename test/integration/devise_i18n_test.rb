@@ -30,6 +30,7 @@ class DeviseI18nTest < ActionDispatch::IntegrationTest
   end
 
   test "sign-up page renders Italian copy when Accept-Language prefers Italian" do
+    open_invite
     get new_user_registration_path, headers: IT_HEADER
     assert_response :success
 
@@ -39,6 +40,7 @@ class DeviseI18nTest < ActionDispatch::IntegrationTest
   end
 
   test "sign-up page renders English copy by default" do
+    open_invite
     get new_user_registration_path
     assert_response :success
 
@@ -49,10 +51,19 @@ class DeviseI18nTest < ActionDispatch::IntegrationTest
   test "shared auth links localize to Italian" do
     # The sign-in page renders the shared links partial (Sign up / Forgot
     # password), the strings most likely to leak English from a partial.
+    open_invite
     get new_user_session_path, headers: IT_HEADER
     assert_response :success
 
     assert_includes @response.body, I18n.t("devise_views.links.sign_up", locale: :it)
     assert_includes @response.body, I18n.t("devise_views.links.forgot_password", locale: :it)
+  end
+
+  private
+
+  # Sign-up is by invitation.
+  def open_invite
+    invite = families(:rossi).family_invites.create!(email: "invitee@test.com", invited_by: users(:marco))
+    get accept_family_invite_path(invite.token)
   end
 end

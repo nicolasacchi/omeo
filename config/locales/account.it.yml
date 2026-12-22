@@ -9,6 +9,7 @@ it:
     # app/controllers/users/registrations_controller.rb), which passes
     # `scope: "account.registrations"` explicitly so it resolves here instead.
     registrations:
+      invite_only: "Su Remedium ci si registra solo su invito. Chiedi il link a qualcuno della famiglia."
       destroyed: "Il tuo account è stato eliminato. Le prescrizioni e la cronologia delle modifiche all'inventario che hai creato restano alla tua famiglia per i loro archivi — è stato rimosso solo il tuo accesso."
   # Lazy-lookup key for app/views/devise/registrations/edit.html.erb
   # (t(".delete_warning") resolves to devise.registrations.edit.delete_warning).

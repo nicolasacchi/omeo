@@ -2,8 +2,6 @@
 
 Multi-tenant homeopathy remedy inventory & prescription tracker with AI-powered photo scanning, a natural language Telegram bot, a JSON API with a CLI for external agents, and PWA support.
 
-Live at **https://homeo.scc.im**
-
 ## Features
 
 - **AI Photo Scanning** -- Upload photos of remedy tubes, on the web or in Telegram; a vision model extracts names, potencies, scales, and brands. Review and correct the result, then add everything or only the remedies you do not have yet. Failed scans can be retried.
@@ -151,12 +149,12 @@ The bot uses AI-powered natural language understanding. Just talk to it:
 
 ### Account Linking
 
-1. Sign up at https://homeo.scc.im
-2. Go to Settings, click "Generate Link Token"
-3. In Telegram, send `/link <token>` to the bot
+1. In the app, open Settings and click "Generate Link Token"
+2. In Telegram, send `/link <token>` to the bot
 
 ## Security
 
+- Sign-up by invitation: only the first account of a new installation can be created without one
 - Webhook secret verification (rejects unauthorized requests)
 - AI prompt injection defense (no data in system prompt, sandwich reinforcement)
 - Rate limiting (10 AI calls per user per minute)
