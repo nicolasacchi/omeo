@@ -9,6 +9,9 @@ class Remedy < ApplicationRecord
   validates :total_granules, numericality: { greater_than_or_equal_to: 0 }
   validates :remaining_granules, numericality: { greater_than_or_equal_to: 0, less_than_or_equal_to: :total_granules }
   validates :name, uniqueness: { scope: [ :family_id, :potency, :scale ] }
+  validates :location, length: { maximum: 80 }
+
+  normalizes :location, with: ->(value) { value.squish.presence }
 
   scope :for_family, ->(family) { where(family: family) }
   # Case-insensitive substring match on name, with LIKE wildcards in the user's
@@ -20,6 +23,12 @@ class Remedy < ApplicationRecord
   scope :low_stock, ->(threshold_percent) {
     where("total_granules > 0 AND (remaining_granules * 100.0 / total_granules) < ?", threshold_percent)
   }
+  # Needs buying: below the family's threshold, or explicitly put on the list.
+  scope :to_restock, ->(threshold_percent) {
+    low_stock(threshold_percent).or(where.not(restock_requested_at: nil))
+  }
+  # Already expired counts too: it is the most urgent case.
+  scope :expiring_within, ->(period) { where(expires_on: ..period.from_now.to_date) }
   scope :by_name, -> { order(:name) }
   # Order by fill ratio in SQL (ascending) instead of materializing the whole
   # collection and sorting in Ruby.
@@ -75,6 +84,24 @@ class Remedy < ApplicationRecord
 
   def display_name
     "#{name} #{potency}#{scale}"
+  end
+
+  def expired?
+    expires_on.present? && expires_on < Date.current
+  end
+
+  # A newly bought tube: capacity and stock both grow, the remedy leaves the
+  # shopping list, and the audit log shows where the granules came from.
+  def add_tube!(granules:, user:)
+    Remedy.transaction do
+      lock!
+      previous = remaining_granules
+      update!(total_granules: total_granules + granules, remaining_granules: previous + granules, restock_requested_at: nil)
+      inventory_adjustments.create!(
+        family: family, user: user, adjustment_type: :restock,
+        previous_granules: previous, new_granules: remaining_granules
+      )
+    end
   end
 
   # Atomically record a stock adjustment (audit row) and set remaining_granules,

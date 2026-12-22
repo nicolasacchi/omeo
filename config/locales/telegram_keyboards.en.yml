@@ -1,0 +1,9 @@
+en:
+  telegram:
+    keyboards:
+      scan_only_new: "🆕 Add only the new ones (%{count})"
+      scan_add_all: "➕ Add all (%{count})"
+      scan_cancel: "❌ Discard"
+      dose_taken: "✅ Taken"
+      dose_skipped: "⏭ Skipped"
+      dose_snooze: "⏰ Remind me in 30 min"

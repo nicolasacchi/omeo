@@ -3,7 +3,10 @@ class InventoryAdjustment < ApplicationRecord
   belongs_to :remedy
   belongs_to :user
 
-  enum :adjustment_type, { spillage: 0, lost_tube: 1, recount: 2, damage: 3, other: 4, prescription_cancelled: 5 }
+  enum :adjustment_type, { spillage: 0, lost_tube: 1, recount: 2, damage: 3, other: 4, prescription_cancelled: 5, restock: 6 }
+
+  # The types a person can pick; the rest are written by the app itself.
+  MANUAL_TYPES = %w[spillage lost_tube recount damage other].freeze
 
   validates :previous_granules, :new_granules, presence: true
   validates :new_granules, numericality: { greater_than_or_equal_to: 0 }

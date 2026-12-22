@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_07_18_090004) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_22_100001) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -60,7 +60,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_07_18_090004) do
     t.index ["family_id"], name: "index_dose_events_on_family_id"
     t.index ["prescription_id", "recorded_at"], name: "index_dose_events_on_prescription_id_and_recorded_at"
     t.index ["prescription_id"], name: "index_dose_events_on_prescription_id"
-    t.index ["reminder_id"], name: "index_dose_events_on_reminder_id"
+    t.index ["reminder_id"], name: "index_dose_events_on_reminder_id", unique: true, where: "reminder_id IS NOT NULL"
     t.index ["user_id"], name: "index_dose_events_on_user_id"
   end
 
@@ -154,6 +154,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_07_18_090004) do
     t.string "scale", null: false
     t.integer "total_granules", default: 0, null: false
     t.datetime "updated_at", null: false
+    t.string "location", limit: 80
+    t.date "expires_on"
+    t.datetime "restock_requested_at"
     t.index ["family_id", "name", "potency", "scale"], name: "index_remedies_on_family_id_and_name_and_potency_and_scale", unique: true
     t.index ["family_id"], name: "index_remedies_on_family_id"
     t.check_constraint "remaining_granules >= 0", name: "remaining_granules_non_negative"

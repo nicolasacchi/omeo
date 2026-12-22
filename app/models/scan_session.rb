@@ -29,7 +29,12 @@ class ScanSession < ApplicationRecord
   # false without touching inventory. If the merge itself raises, the
   # transaction rolls back and the CAS claim is undone with it, leaving the
   # session back in pending_review for a retry.
-  def confirm_and_merge!
+  #
+  # Merging ADDS granules, so confirming a second photo of the same tray would
+  # double the stock: `only_new: true` skips items the inventory already has.
+  # Returns the merged remedies (possibly empty), or false when not claimed.
+  def confirm_and_merge!(only_new: false)
+    merged = nil
     transaction do
       claimed = self.class.where(id: id, status: self.class.statuses[:pending_review])
         .update_all(status: self.class.statuses[:confirmed], updated_at: Time.current) == 1
@@ -38,10 +43,30 @@ class ScanSession < ApplicationRecord
         return false
       end
 
-      InventoryMerger.new(family).merge_scan_items(scan_items)
+      items = only_new ? scan_items.to_a - known_items : scan_items
+      merged = InventoryMerger.new(family).merge_scan_items(items)
       reload
     end
-    true
+    merged
+  end
+
+  # Scan items whose remedy (name + potency + scale) is already in inventory.
+  def known_items
+    inventory = family.remedies.pluck(:name, :potency, :scale).to_set
+    scan_items.select { |item| inventory.include?(InventoryMerger.key_for(item)) }
+  end
+
+  # Claims a failed or empty scan for another run on the stored photo. The CAS
+  # keeps a double click from enqueueing two vision calls.
+  def restart_processing!
+    return false unless retryable?
+
+    self.class.where(id: id, status: status)
+      .update_all(status: self.class.statuses[:processing], updated_at: Time.current) == 1 && reload
+  end
+
+  def retryable?
+    image.attached? && (failed? || (pending_review? && scan_items.none?))
   end
 
   private

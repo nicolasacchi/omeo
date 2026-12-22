@@ -3,16 +3,24 @@ class InventoryMerger
     @family = family
   end
 
+  DEFAULT_POTENCY = "30"
+  DEFAULT_SCALE = "CH"
+
+  # The inventory identity [name, potency, scale] a scan item merges into.
+  def self.key_for(item)
+    [ RemedyNormalizer.normalize(item.remedy_name), item.potency.presence || DEFAULT_POTENCY, item.scale.presence || DEFAULT_SCALE ]
+  end
+
   def merge_scan_items(scan_items)
     results = []
     scan_items.each do |item|
-      name = RemedyNormalizer.normalize(item.remedy_name)
+      name, potency, scale = self.class.key_for(item)
       next if name.blank?
 
       granules = item.estimated_granules || BrandDefault.estimate_granules(item.brand, item.tube_type.presence || "granules")
       next if granules.nil? || granules <= 0
 
-      remedy = upsert_remedy(name: name, potency: item.potency || "30", scale: item.scale || "CH", granules: granules)
+      remedy = upsert_remedy(name: name, potency: potency, scale: scale, granules: granules)
       remedy.add_brand(item.brand) if item.brand.present?
       results << remedy
     end

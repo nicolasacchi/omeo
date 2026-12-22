@@ -34,7 +34,9 @@ gem "solid_cable"
 gem "bootsnap", require: false
 
 # Use Active Storage variants [https://guides.rubyonrails.org/active_storage_overview.html#transforming-images]
-gem "image_processing", "~> 1.2"
+gem "image_processing", "~> 2.0"
+# libvips bindings: ProcessScanJob calls Vips directly, Active Storage uses it for variants
+gem "ruby-vips", "~> 2.3"
 
 # Auth
 gem "devise"

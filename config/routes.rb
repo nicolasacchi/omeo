@@ -20,8 +20,12 @@ Rails.application.routes.draw do
   post "invites/:token/accept", to: "family_invites#accept", as: :do_accept_family_invite
 
   resources :remedies, only: [ :index, :new, :create, :show, :edit, :update ], path: "inventory" do
+    # Shopping list: request/dismiss a restock, or add a newly bought tube.
+    resource :restock, only: [ :create, :update, :destroy ]
     resources :inventory_adjustments, only: [ :new, :create ], as: :adjustments, path: "adjustments"
   end
+
+  get "shopping-list", to: "restocks#index", as: :shopping_list
 
   # Web Push (VAPID) dose reminders for the PWA
   resources :push_subscriptions, only: [ :create, :destroy ]
@@ -29,9 +33,10 @@ Rails.application.routes.draw do
 
   # Dose adherence — record a taken/skipped dose
   resources :dose_events, only: [ :create ]
-  resources :scan_sessions, only: [ :new, :create, :show ], path: "scans" do
+  resources :scan_sessions, only: [ :index, :new, :create, :show ], path: "scans" do
     member do
       patch :confirm
+      patch :retry
       patch :cancel
     end
     resources :scan_items, only: [ :update, :destroy ], shallow: true
@@ -42,7 +47,7 @@ Rails.application.routes.draw do
       get :duplicate
     end
   end
-  resources :family_members, only: [ :create, :destroy ]
+  resources :family_members, only: [ :create, :show, :destroy ]
   resources :family_invites, only: [ :create, :destroy ]
   resource :settings, only: [ :show, :update ] do
     post :generate_telegram_token
