@@ -53,3 +53,6 @@
 # Ignore Docker-related files
 /.dockerignore
 /Dockerfile*
+
+# The CLI is a separate Go program.
+/cli
