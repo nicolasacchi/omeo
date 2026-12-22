@@ -608,6 +608,37 @@ class RemedyDictionary
     nil
   end
 
+  # Names to suggest for something typed, best first: the name itself, the one it
+  # abbreviates, names starting with it, names with a later word starting with
+  # it, then close spellings. Shorter names win within a group.
+  def self.search(query, limit: 10)
+    typed = query.to_s.squish.downcase
+    return [] if typed.empty?
+
+    abbreviated = RemedyNormalizer::DOWNCASE_LOOKUP[typed]
+    word_count = typed.split.size
+    ranked = REMEDIES_DOWNCASED.filter_map do |downcased, canonical|
+      rank =
+        if downcased == typed then 0
+        elsif canonical == abbreviated then 1
+        elsif downcased.start_with?(typed) then 2
+        elsif downcased.include?(" #{typed}") then 3
+        elsif (distance = misspelling_distance(typed, downcased.split.first(word_count).join(" "))) then 3 + distance
+        end
+      [ rank, canonical.length, canonical ] if rank
+    end
+    ranked.min(limit).map(&:last)
+  end
+
+  # Edits between two spellings, nil when they are too different or too short to tell.
+  def self.misspelling_distance(typed, name)
+    return if typed.length < 5 || (name.length - typed.length).abs > 2
+
+    distance = levenshtein(typed, name)
+    distance if distance <= 2
+  end
+  private_class_method :misspelling_distance
+
   def self.levenshtein(s, t)
     m = s.length
     n = t.length

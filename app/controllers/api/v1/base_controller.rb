@@ -9,6 +9,8 @@ module Api
       RATE_LIMIT_PER_MINUTE = 120
       DEFAULT_PER_PAGE = 50
       MAX_PER_PAGE = 200
+      # Keeps the offset inside SQLite's integer range.
+      MAX_PAGE = 1_000_000
 
       before_action :authenticate_token!
       before_action :require_family!
@@ -66,13 +68,26 @@ module Api
       end
 
       def rate_limited?(key, limit)
-        count = Rails.cache.increment(key, 1, expires_in: 1.minute, initial: 0)
+        count = with_cache { |cache| cache.increment(key, 1, expires_in: 1.minute, initial: 0) }
         count.present? && count > limit
+      end
+
+      # Throttling and replays are safeguards: a cache outage must not take the
+      # API down with it. Returns nil when the cache fails.
+      def with_cache
+        yield Rails.cache
+      rescue StandardError => error
+        Rails.logger.error("API cache unavailable: #{error.class}: #{error.message}")
+        nil
       end
 
       def render_rate_limited
         response.headers["Retry-After"] = "60"
         render_error :too_many_requests, "rate_limited", "Too many requests. Retry in a minute."
+      end
+
+      def family_json
+        current_family.slice(:id, :name, :low_stock_threshold_percent)
       end
 
       def render_data(data, status: :ok, meta: nil)
@@ -81,8 +96,9 @@ module Api
 
       # Paginates with ?page= and ?per_page=, serializing each record with the block.
       def render_page(scope, &serializer)
-        per_page = params.fetch(:per_page, DEFAULT_PER_PAGE).to_i.clamp(1, MAX_PER_PAGE)
-        pagy, records = pagy(scope, limit: per_page, page: [ params[:page].to_i, 1 ].max, overflow: :empty_page)
+        per_page = params.fetch(:per_page, DEFAULT_PER_PAGE).to_s.to_i.clamp(1, MAX_PER_PAGE)
+        page = params[:page].to_s.to_i.clamp(1, MAX_PAGE)
+        pagy, records = pagy(scope, limit: per_page, page: page, overflow: :empty_page)
         render_data records.map(&serializer),
           meta: { page: pagy.page, per_page: per_page, pages: pagy.pages, total: pagy.count }
       end

@@ -1,16 +1,15 @@
 # Remedium - Project Memory
 
 ## Stack
-- Rails 8.1.3, Ruby 3.4.8, SQLite, Tailwind CSS v4
+- Rails 8.1, Ruby 3.4, SQLite, Tailwind CSS v4
 - Devise auth, Solid Queue/Cache/Cable
 - telegram-bot-ruby gem (NOT telegram-bot, which is incompatible with Rails 8.1)
 - Faraday for HTTP (vision API calls)
-- Vision: Kimi K2.6 (Moonshot, instant mode) primary; GLM-4.6V fallback via VISION_PROVIDER=glm
-- AI Router: Kimi K2.6 text routing; GLM-4.6 fallback via unsetting AI_ROUTER_* env
+- LLM: OpenRouter free (nvidia/nemotron-3.5-super-vl:free) primary, Proton Lumo (lumo-max) fallback, for text and photos
 
 ## Key Paths
 - App: ~/project/omeo
-- Traefik: ~/traefik/docker-compose.yml [STALE: file not found]
+- Traefik: ~/traefik/docker-compose.yml
 - Env vars: ~/traefik/.env (REMEDIUM_* prefix)
 - namectl: ~/project/dns-tool
 - Domain: homeo.scc.im
@@ -22,16 +21,8 @@
 - Solid Queue runs in Puma: `SOLID_QUEUE_IN_PUMA=true`
 
 ## LLM Providers
-- See CLAUDE.md § LLM Providers for full details
-- Primary: Moonshot Kimi K2.6 at https://api.moonshot.ai/v1/chat/completions [SHIPPED 2026-04-25]
-- Fallback: GLM-4.6 (text) and GLM-4.6V (vision) via env flip
-- Kimi instant mode: extra_body.thinking.type=disabled (5–20s vision response vs GLM's 3–8min)
-- Kimi vision tuning: max_tokens=4000, read_timeout=120s, temperature=0.3
-- Kimi text tuning: max_tokens=1500, timeout=30s, temperature=0.3
-- Image preprocessing: 1024px + sharpen(sigma:1.0) + JPEG q80 (validated for GLM, revalidate for Kimi)
-- KIMI_API_KEY env var shared with hermes service (no REMEDIUM_ prefix needed)
-- Kimi prompt tuning: strict-field rules + scale-code recap [SHIPPED 2026-04-25]
-- Kimi K2.6 thinking flag location and temperature constraint fix [SHIPPED 2026-04-25]
+- See CLAUDE.md § LLM Providers
+- Kimi and GLM removed: no account access / no credit [SHIPPED 2026-12-22]
 - Few-shot calibration examples reverted — apples-to-apples test showed regression [2026-04-25]
 
 ## Architecture
@@ -50,7 +41,6 @@
 - Hardening: transactions, secure_compare, authorization, indexes [SHIPPED 2026-03-26]
 - Security and concurrency hardening sweep [SHIPPED 2026-04-24]
 - Skip webhook secret guard during Docker asset precompile [SHIPPED 2026-04-24]
-- LLM provider switched from GLM to Kimi K2.6 [SHIPPED 2026-04-25]
 
 ## Tests
 - See CLAUDE.md § Testing for full details

@@ -4,8 +4,8 @@ class Reminder < ApplicationRecord
   STALE_AFTER = 3.hours
 
   belongs_to :prescription
-  # The recorded outcome outlives the reminder row: editing a prescription
-  # rebuilds its reminders, and must not erase (or be blocked by) doses taken.
+  # The recorded outcome outlives the reminder row: removing a reminder must
+  # not erase (or be blocked by) the dose taken.
   has_one :dose_event, dependent: :nullify
 
   enum :channel, { telegram: 0, web_push: 1 }

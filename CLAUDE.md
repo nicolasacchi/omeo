@@ -5,12 +5,16 @@
 ```bash
 bundle config set --local path 'vendor/bundle'  # First time only
 bin/dev                    # Start dev server (Puma + Tailwind)
-bin/rails test             # Run all tests (401 tests, Minitest, parallel)
+bin/rails test             # Run all tests (Minitest, parallel)
 bin/rails db:migrate       # Run pending migrations
 bin/rails db:seed          # Seed brand defaults + demo data
 bin/rails console          # Rails console
 bin/rails eval:router      # LLM router eval vs golden set (key-gated, on-demand)
 bin/rails eval:vision      # Vision OCR eval vs golden photos (key-gated, on-demand)
+LLM_PROVIDERS=lumo bin/rails eval:router   # Score a single provider
+bin/build-cli              # Build the Go CLI into cli/bin/remedium
+(cd cli && go vet ./... && go test ./...)  # CLI checks
+bin/rails "api:token[email,name,write]"    # Issue an API token (printed once)
 ```
 
 > **Parallel-test fork-safety:** libvips is NOT fork-safe once initialized.
@@ -29,19 +33,20 @@ bin/rails eval:vision      # Vision OCR eval vs golden photos (key-gated, on-dem
 ### Key Models
 - `Family` -- tenant root. Has users, remedies, prescriptions, scan sessions
 - `User` -- Devise auth. Belongs to family. Optional `telegram_chat_id`
-- `Remedy` -- pooled by `[family_id, name, potency, scale]` unique index
-- `Prescription` -- deducts `granules_per_dose * doses_per_day * days` from remedy. Supports edit/update with inventory reconciliation, duplicate (represcribe), and cancel.
+- `Remedy` -- pooled by `[family_id, name, potency, scale]` unique index. Also `location`, `expires_on`, `restock_requested_at` (shopping list = low stock OR requested, scope `to_restock`). `add_tube!` grows capacity and stock with an audited `restock` adjustment
+- `Prescription` -- deducts `granules_per_dose * doses_per_day * days` from remedy. `.prescribe!` (create, multi-member, all or nothing) and `#revise!` (edit) are the only write paths for web, bot and API; `#log_dose!` ties a dose to today's open reminder so it is not counted twice. Supports edit/update with inventory reconciliation, duplicate (represcribe), and cancel.
 - `ScanSession` -- holds image (ActiveStorage), status enum, has many `ScanItem`s
 - `ScanItem` -- raw OCR result per detected tube
 - `InventoryAdjustment` -- audit log for stock corrections (spillage, lost_tube, recount, damage, other). Records previous/new granules, delta, reason, user.
 - `TelegramConversation` -- stores AI chat history + pending actions as JSON, 30-min expiry
-- `DoseEvent` -- adherence record (taken/skipped, web/telegram source) tied to a prescription. Powers course-progress + adherence % on the prescription show page and the Telegram `record_dose` action.
+- `DoseEvent` -- adherence record (taken/skipped; web/telegram/api source) tied to a prescription, at most one per reminder (`Reminder#record_outcome!`, unique index). Powers course-progress + adherence % on the prescription show page and the Telegram `record_dose` action.
+- `ApiToken` -- bearer token of an external agent or the CLI; acts as its user, `read` or `write`, only a SHA-256 digest is stored.
 - `PushSubscription` -- a browser Web Push (VAPID) endpoint for a user. Reminders fan out to Telegram AND web push.
 
 ### Dashboard, Lifecycle & Reminders (2026-07)
 - **Dashboard** (`dashboard#index`, authenticated root) -- today's due doses, active-course count, low-stock, quick actions; `dashboard#activity` is a merged reverse-chron family feed (prescriptions, adjustments, scans).
 - **Prescription lifecycle** -- `CompletePrescriptionsJob` (hourly) flips `active -> completed` when `started_at + days` elapses (pure status transition, no granule restore). `Prescription#status` `completed` is now actually reached.
-- **Reminders are multi-channel** -- `CheckRemindersJob` claims each due reminder once (CAS) then fans out to Telegram (if linked) AND web push (if configured+subscribed). If the user has NO channel, it SKIPS without claiming (so nothing is silently swallowed). Prunes 410/404 push subs.
+- **Reminders are multi-channel** -- `CheckRemindersJob` claims each due reminder once (CAS) then fans out to Telegram (if linked) AND web push (if configured+subscribed). If the user has NO channel, it SKIPS without claiming (so nothing is silently swallowed). Prunes 410/404 push subs. `Reminder.due` ignores cancelled prescriptions and anything older than 3 hours (no burst after downtime). Telegram reminders carry Taken / Skipped / Later buttons.
 - **Web Push** -- VAPID keys from `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`/`VAPID_SUBJECT` (app boots fine without them; `WebPushConfig.configured?`). Subscribe UI in Settings; `push_controller.js` + service-worker push handlers.
 - **Stuck-scan reaper** -- `ReapStuckScanSessionsJob` (every 5 min) fails scans stuck `processing` past 20 min (crashed/killed jobs).
 - **Low-stock cooldown** -- `Remedy#last_low_stock_alert_at` suppresses repeat alerts for 24h; resets when stock recovers.
@@ -52,22 +57,25 @@ All confirm/merge flows use compare-and-swap claims (SQLite `lock!` acquires no 
 ### i18n
 - Bilingual EN/IT. `config.i18n.available_locales = [:en, :it]`, `fallbacks = true` (partial IT is safe — falls back to EN, never raises). Per-request locale from `user.locale` -> `Accept-Language` -> default (ApplicationController `around_action`). Language selector in Settings. Bot replies localize by the linked user's locale (the LLM system prompt stays English — it's model instruction, not user copy). `test/i18n_parity_test.rb` asserts zero key gaps between EN and IT.
 
+### LLM layer
+- `app/services/llm/provider.rb` -- provider registry and failover order (`LLM_PROVIDERS`, default `openrouter,lumo`); a provider without a key is skipped
+- `app/services/llm/client.rb` -- the only HTTP transport for chat completions; logs one `llm.usage` line per call, never keys or prompts
+- `Telegram::LlmClient` (text, 12 s per provider) and `Vision::Adapter` (photos, 90 s per provider) walk the chain; the first usable answer wins
+- To add a provider, add an entry to `Llm::Provider::REGISTRY`. No other code knows provider names.
+
 ### Vision API (Scan Pipeline)
-- `app/services/vision/base_adapter.rb` -- prompt + JSON parsing + RemedyDictionary fuzzy matching
-- `app/services/vision/glm_adapter.rb` -- ZhipuAI GLM-4.6V via coding plan endpoint
-- `app/services/vision/openai_compatible_adapter.rb` -- any OpenAI-compatible endpoint
-- `app/services/vision/adapter.rb` -- factory, selects based on `ENV["VISION_PROVIDER"]`
-- **API endpoint**: `https://open.bigmodel.cn/api/coding/paas/v4/chat/completions` (coding plan, NOT `/api/paas/v4/`)
+- `app/services/vision/base_adapter.rb` -- prompt + JSON parsing; `app/services/vision/tube.rb` -- normalizes one reading (dictionary match, dilution notation such as `10 MK` -> `XMK K`, clamps), shared with the API
 - **Image preprocessing** (`ProcessScanJob`): `Vips::Image.thumbnail_buffer` shrink-on-load to 1024px (NOT `new_from_buffer`+`thumbnail_image` — that fully decodes first and is a decompression-bomb OOM vector), sharpen(sigma:1.0), JPEG q80, strip EXIF. Output is ALWAYS JPEG; preprocess failure fails the scan (no "ship the undecoded original" fallback).
-- **Response handling**: max_tokens=16000 (reasoning model needs room), partial JSON salvage for truncated responses. **Empty-vs-unparseable taxonomy**: a genuinely-parsed `[]` returns `[]` ("model found nothing"); NON-BLANK content that won't parse raises `Vision::TransientError` (retried) rather than masquerading as empty. Item fields are clamped (confidence 0..1, brand ≤100c, tube_type whitelist, name ≤120c). Usage tokens + elapsed_ms are logged.
+- **Response handling**: max_tokens=16000, partial JSON salvage for truncated responses. **Empty-vs-unparseable taxonomy**: a genuinely-parsed `[]` returns `[]` ("model found nothing"); NON-BLANK content that won't parse raises `Vision::TransientError` (retried) rather than masquerading as empty. Item fields are clamped (confidence 0..1, brand ≤100c, tube_type whitelist, name ≤120c). Usage tokens + elapsed_ms are logged.
 - **Evals**: `rake eval:vision` (golden photos) + `test/services/vision/parse_regression_test.rb` (CI-safe, raw-response fixtures). See `doc/eval-harness.md`.
 
 ### Scan Flow
 1. Upload image -> `ScanSessionsController#create` -> `ProcessScanJob` enqueued
 2. Job preprocesses image (Vips: resize, sharpen, compress) -> base64 encode
-3. Vision adapter calls GLM API -> parses JSON -> RemedyDictionary fuzzy match
+3. Vision adapter calls the LLM chain -> parses JSON -> normalizes each tube
 4. Creates `ScanItem` records -> status -> `pending_review`
-5. User reviews/corrects -> "Confirm All" -> `InventoryMerger` merges into `Remedy` pool
+5. User reviews/corrects -> adds all, or only what the inventory does not have (`confirm_and_merge!(only_new: true)`) -> `InventoryMerger` merges into `Remedy` pool. Merging ADDS granules: a second photo of the same tray must use only-new
+6. Failed or empty scans can be retried (`ScanSession#restart_processing!`)
 
 ### Inventory Adjustments
 - Web: `InventoryAdjustmentsController` -- form on remedy show page, records adjustment + updates stock
@@ -80,11 +88,13 @@ All confirm/merge flows use compare-and-swap claims (SQLite `lock!` acquires no 
 - `app/services/inventory_merger.rb` -- find-or-create remedy pool, add granules, append brands
 
 ### Telegram Bot (AI-Powered)
-- **AI Router** (`app/services/telegram/ai_router.rb`) -- natural language processing via GLM-4.6 LLM
-- Users talk in plain language, LLM returns JSON action, router dispatches to handler. Actions include `create_prescription`, `adjust_inventory` (now DELTA-based: `amount`/`fraction_remaining`, absolute computed server-side — the model no longer fabricates stock numbers), `confirm_*`, `cancel_pending` ("no"/"annulla"), `record_dose` (adherence), and inventory/history reads.
+- **AI Router** (`app/services/telegram/ai_router.rb`) -- natural language processing via the LLM layer
+- Users talk in plain language, LLM returns JSON action, router dispatches to handler. Actions include `create_prescription`, `adjust_inventory` (now DELTA-based: `amount`/`fraction_remaining`, absolute computed server-side — the model no longer fabricates stock numbers), `confirm_*`, `cancel_pending` ("no"/"annulla"), `record_dose` (adherence), `add_tube`, `set_location`, the shopping list, and inventory/history reads. `create_prescription` takes `reminder_times` / `reminders`.
 - **Pending-state flags**: `build_messages` injects one BOOLEANS-ONLY system line (`pending_prescription=`, `pending_adjustment=`, `pending_scan=`) so the model can disambiguate "yes"/"ok" — no inventory data leaks (preserves the no-inventory-in-prompt invariant).
-- **Inline keyboards**: pending-confirmation summaries carry Confirm/Cancel buttons whose `callback_data` matches the webhook's `dispatch_callback` whitelist (bypasses the LLM). The text path ("yes/no/si/annulla") still works; CAS claims make double-clicks safe.
-- Replies localize by the linked user's `locale` (EN/IT). Config default temperature; `LlmClient` defaults `thinking: disabled` for Moonshot URLs (was inverted — a forgotten `AI_ROUTER_THINKING=disabled` would empty every reply). Usage/latency logged. Router eval: `rake eval:router`.
+- **Inline keyboards**: `Telegram::Keyboards` builds them, `Telegram::Callbacks` handles presses without the LLM. Scan and dose buttons carry the record id (`scan:new:12`, `dose:taken:7`), so an old button never acts on a newer record. The text path ("yes/no/si/annulla") still works; CAS claims make double presses safe.
+- **Outlet**: the router and callbacks write to an injected notifier and conversation flow, so `/api/v1/ask` reuses them without Telegram.
+- **Duplicate updates**: an `update_id` already seen is dropped (Telegram re-sends when an answer is slow).
+- Replies localize by the linked user's `locale` (EN/IT). Router eval: `rake eval:router`.
 - Conversation memory: last 10 messages stored for context continuity (the AI-chat conversation is `flow: "ai_chat"`, kept separate from the `scan_correction` conversation)
 - Only `/start`, `/link`, and `/help` are handled directly by the webhook; every other message (including `/inventory`, `/stock`, etc.) is sent to the AI router and interpreted by the LLM — they are not hardcoded shortcuts
 - Photo uploads go directly to scan flow (no LLM needed); the photo and `/link` paths are rate-limited independently of the AI router's 10/min limiter
@@ -108,7 +118,7 @@ All confirm/merge flows use compare-and-swap claims (SQLite `lock!` acquires no 
 - **Image DoS**: `thumbnail_buffer` shrink-on-load caps decode memory (see Vision API section)
 
 ### Background Jobs (Solid Queue)
-- `ProcessScanJob` -- vision API call (Kimi ~5-20s; GLM fallback 2-5 min)
+- `ProcessScanJob` -- vision call, on its own `scans` queue and worker (2 s polling). Every other queue is polled every 30 s on purpose (slow HDDs) and must be listed in `config/queue.yml`, or its jobs never run
 - `CheckRemindersJob` -- every 1 min, multi-channel due-reminder delivery (Telegram + web push), claim-once CAS
 - `CompletePrescriptionsJob` -- hourly, `active -> completed` when the course elapses
 - `ReapStuckScanSessionsJob` -- every 5 min, fails scans stuck `processing` > 20 min
@@ -121,7 +131,11 @@ All confirm/merge flows use compare-and-swap claims (SQLite `lock!` acquires no 
 ```
 app/controllers/concerns/tenantable.rb         # Multi-tenant scoping
 app/services/telegram/ai_router.rb             # AI-powered bot intent routing (sole bot dispatcher)
-app/services/vision/                           # Vision API adapters
+app/services/llm/                              # LLM providers, failover, HTTP client
+app/services/vision/                           # Photo prompt, parsing, tube normalization
+app/controllers/api/v1/                        # JSON API (contract: doc/api.md)
+app/serializers/api/                           # JSON shapes
+cli/                                           # `remedium` CLI (Go, standard library only)
 app/services/inventory_merger.rb               # Scan -> inventory merge logic
 app/services/remedy_normalizer.rb              # Name normalization (120+ mappings)
 app/services/remedy_dictionary.rb              # 500+ remedy names + fuzzy matcher
@@ -141,7 +155,7 @@ app/views/prescriptions/_form.html.erb              # Shared prescription form
 
 ## Testing
 
-- Framework: Minitest (Rails default), 175 tests. `config.i18n.raise_on_missing_translations = true`
+- Framework: Minitest (Rails default). `config.i18n.raise_on_missing_translations = true`
   in test + development, so any missing i18n key fails the build / 500s in dev.
 - **E2E**: Playwright (`e2e/*.spec.js`, `playwright.config.js`). Run with `npx playwright test`
   (first time: `npm install && npx playwright install chromium`). The Playwright `webServer`
@@ -156,7 +170,8 @@ app/views/prescriptions/_form.html.erb              # Shared prescription form
   - `test/services/inventory_merger_test.rb` -- merge existing, create new, brand append
   - `test/services/remedy_dictionary_test.rb` -- fuzzy matching, exact/prefix/edit distance
   - `test/services/remedy_normalizer_test.rb` -- abbreviation expansion
-  - `test/services/vision/glm_adapter_test.rb` -- response parsing, markdown stripping
+  - `test/services/llm/`, `test/services/vision/` -- failover, response parsing, dilution notation
+  - `test/controllers/api/v1/` -- API contract, tenant isolation, idempotency
   - `test/controllers/remedies_controller_test.rb` -- tenant scoping isolation
   - `test/controllers/prescriptions_controller_test.rb` -- deduction + insufficient stock, edit, update (inventory reconciliation), duplicate, cancel
   - `test/models/inventory_adjustment_test.rb` -- adjustment validation, types, scopes
@@ -164,7 +179,7 @@ app/views/prescriptions/_form.html.erb              # Shared prescription form
 
 ## Deployment
 
-- Docker image built from `Dockerfile` (multi-stage, ruby:3.4.8-slim, jemalloc, vips)
+- Docker image built from `Dockerfile` (multi-stage, ruby slim, jemalloc, vips)
 - Runs in `~/traefik/docker-compose.yml` as `remedium` service
 - Domain: `homeo.scc.im`
 - Traefik handles HTTPS via Let's Encrypt DNS challenge
@@ -175,29 +190,27 @@ app/views/prescriptions/_form.html.erb              # Shared prescription form
 ```bash
 cd ~/traefik
 docker compose build remedium
-docker compose up -d remedium
+docker compose up -d --no-deps remedium
 docker compose exec remedium bin/rails telegram:set_webhook  # first time or after secret change
 docker logs remedium -f                                       # view logs
 docker compose exec remedium bin/rails console               # rails console
 ```
 
+## API and CLI
+
+- `doc/api.md` is the contract. Change it together with the endpoint, its tests, and the CLI.
+- Agents driven by their own LLM work on the data directly; only `POST /ask` and photo scans with `analyze: internal` use the app's LLM.
+- `Api::V1::BaseController` handles tokens, scopes, errors, pagination, rate limit (120/min per token) and idempotent POSTs. Every lookup goes through `current_family`.
+- Every POST accepts an `Idempotency-Key`; the CLI always sends one, so its retries are safe.
+- The CLI never prints a token, refuses plain http except to localhost, and never follows redirects.
+
 ## LLM Providers
 
-Both vision OCR and Telegram intent routing run through pluggable adapters.
-Primary provider is **Moonshot Kimi K2.6**; **GLM-4.6** is kept wired as fallback.
+| Provider | Model | Role | Notes |
+|---|---|---|---|
+| OpenRouter | `nvidia/nemotron-3.5-super-vl:free` | primary, text and photos | Reasoning model: `reasoning.effort=low` is required, otherwise calls take minutes. Free endpoint: expect 429/503 |
+| Proton Lumo | `lumo-max` | fallback | `lumo-lite` failed on a real tray |
 
-### Kimi K2.6 (primary, since 2026-04-25)
-- **Endpoint**: `https://api.moonshot.ai/v1/chat/completions` (OpenAI-compatible)
-- **Model**: `kimi-k2.6` for both vision + text (native multimodal)
-- **Mode**: instant (`extra_body.thinking.type=disabled`) — fast, deterministic, perfect for our JSON dispatch
-- **Vision tuning**: `max_tokens=4000`, `read_timeout=120s`, `temperature=0.3`
-- **Text tuning**: `max_tokens=1500`, `timeout=30s`, `temperature=0.3`
-- **Image preprocessing unchanged**: 1024px + sharpen sigma 1.0 + JPEG q80 (validated for GLM, revalidate after Kimi rollout)
+Measured 2026-12-22: router eval 22/23 for Nemotron (one timeout, mean 2.9 s). Lumo reads a 40-tube tray in 6-8 s with the same accuracy as the previous provider. Nemotron's image input was down that day (`content safety screening is temporarily unavailable`), so photos were served by Lumo.
 
-Switch to Kimi via env (`VISION_PROVIDER=kimi`, `AI_ROUTER_API_URL=…/v1/chat/completions`, `AI_ROUTER_MODEL=kimi-k2.6`).
-
-### GLM (fallback, ZhipuAI Coding Pro Monthly)
-- **Coding endpoint**: `https://open.bigmodel.cn/api/coding/paas/v4/chat/completions` (NOT `/api/paas/v4/`)
-- **Vision model**: `glm-4.6v` (reasoning, 16000 max_tokens, 600s timeout — slow but high recall)
-- **Text model**: `glm-4.6`
-- **Rollback**: set `VISION_PROVIDER=glm`, unset `AI_ROUTER_*` env vars, redeploy
+The free quota is per OpenRouter account and shared with the other apps on this host.

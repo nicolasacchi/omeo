@@ -201,6 +201,22 @@ class PrescriptionTest < ActiveSupport::TestCase
     assert_equal 11, other.remaining_granules   # deducted 1
   end
 
+  test "a prescription whose creator is gone can still be cancelled" do
+    rx = prescriptions(:active_belladonna)
+    rx.update_column(:user_id, nil)
+
+    assert Prescription.find(rx.id).cancel_and_restore!(acting_user: users(:sofia))
+    assert rx.reload.cancelled?
+  end
+
+  test "revise! reconciles against the committed plan, not a stale copy" do
+    stale = Prescription.find(prescriptions(:active_belladonna).id)
+    Prescription.find(stale.id).revise!(days: 5) # 27 -> 45: belladonna 65 -> 47
+
+    stale.revise!(days: 3)
+    assert_equal 65, @remedy.reload.remaining_granules
+  end
+
   # --- Dose adherence tracking ---
 
   test "total_scheduled_doses is doses_per_day times days" do

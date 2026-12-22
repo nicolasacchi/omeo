@@ -1,4 +1,7 @@
 class Remedy < ApplicationRecord
+  # How far ahead an expiry date is worth pointing out.
+  EXPIRY_WARNING = 60.days
+
   belongs_to :family
   has_many :prescriptions, dependent: :restrict_with_error
   has_many :inventory_adjustments, dependent: :restrict_with_error

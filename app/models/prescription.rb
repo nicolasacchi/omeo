@@ -10,7 +10,9 @@ class Prescription < ApplicationRecord
   belongs_to :family
   belongs_to :remedy
   belongs_to :family_member, optional: true
-  belongs_to :user
+  # Nil once the creator deleted their account; the course can still be
+  # edited, cancelled and completed.
+  belongs_to :user, optional: true
 
   has_many :reminders, dependent: :destroy
   has_many :dose_events, dependent: :destroy
@@ -76,17 +78,20 @@ class Prescription < ApplicationRecord
   end
 
   # Applies edited attributes, moving stock between the old and the new plan
-  # and rebuilding the reminders still to come. Raises NotActive,
-  # InsufficientStock or ActiveRecord::RecordInvalid.
+  # and rebuilding the reminders; answered ones stay with their dose. Raises
+  # NotActive, InsufficientStock or ActiveRecord::RecordInvalid.
   def revise!(attributes)
-    old_remedy = remedy
-    old_total = total_deducted
-    assign_attributes(attributes)
-
     Prescription.transaction do
+      # Re-read inside the transaction: a concurrent edit may have moved the
+      # stock this one is about to reconcile against.
+      lock!
+      old_remedy = remedy
+      old_total = total_deducted
+      assign_attributes(attributes)
+
       validate!
       recalculate_and_reconcile_inventory!(old_remedy, old_total)
-      reminders.destroy_all
+      reminders.where.missing(:dose_event).destroy_all
       schedule_reminders!
     end
     LowStockChecker.check_after_change(remedy)
@@ -132,11 +137,14 @@ class Prescription < ApplicationRecord
     return unless reminders_enabled? && reminder_times.present?
 
     start = started_at || Time.current
+    # A dose taken early leaves an answered reminder that is still to come.
+    existing = reminders.pluck(:scheduled_at)
     days.times do |day_offset|
       reminder_times.each do |time_str|
         hour, minute = time_str.split(":").map(&:to_i)
         scheduled = (start + day_offset.days).change(hour: hour, min: minute)
-        reminders.create!(scheduled_at: scheduled, channel: :telegram) if scheduled > Time.current
+        next if scheduled <= Time.current || existing.include?(scheduled)
+        reminders.create!(scheduled_at: scheduled, channel: :telegram)
       end
     end
   end
@@ -276,10 +284,11 @@ class Prescription < ApplicationRecord
   # Taken doses as a percentage of the scheduled course length, rounded to
   # the nearest whole percent. Guards the zero-scheduled edge case (an
   # unsaved/degenerate Prescription) so callers never hit a ZeroDivisionError.
-  def adherence_percent
+  # Lists pass the +taken+ count they already have.
+  def adherence_percent(taken = nil)
     scheduled = total_scheduled_doses
     return 0 if scheduled.zero?
-    ((doses_taken.to_f / scheduled) * 100).round
+    (((taken || doses_taken).to_f / scheduled) * 100).round
   end
 
   # Where the course SHOULD be right now on its prescribed schedule (1-based

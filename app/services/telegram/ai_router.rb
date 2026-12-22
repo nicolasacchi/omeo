@@ -37,15 +37,37 @@ module Telegram
       confirm_adjustment cancel_adjustment
     ].freeze
 
-    def initialize(user, chat_id)
+    # Conversation flow => the source recorded on doses logged through it. Each
+    # flow keeps its own pending proposals, so a "yes" in one never confirms
+    # what was proposed in the other.
+    FLOW_SOURCES = { "ai_chat" => :telegram, "api_chat" => :api }.freeze
+
+    # How the last #process went, for callers that need more than the replies:
+    # the dispatched action, why nothing was understood (:rate_limited or
+    # :llm_unavailable) and the exception behind a "something went wrong" reply.
+    attr_reader :last_action, :failure, :error
+
+    # `notifier` receives the replies through send_message(chat_id:, text:, reply_markup: nil),
+    # as Telegram HTML.
+    def initialize(user, chat_id, notifier: TelegramNotifier, flow: "ai_chat")
       @user = user
       @chat_id = chat_id
+      @notifier = notifier
+      @flow = flow
+      @source = FLOW_SOURCES.fetch(flow)
       @family = user.family
       @locale = resolve_locale(user)
     end
 
+    # "provider/model" that answered the last #process; nil when none did.
+    def model
+      llm_client.answered_by
+    end
+
     def process(text)
+      @failure = @error = nil
       if rate_limited?
+        @failure = :rate_limited
         return reply(t("telegram.ai_router.errors.rate_limited"))
       end
 
@@ -59,6 +81,7 @@ module Telegram
       action = validate_action(action)
       dispatch(action)
     rescue => e
+      @error = e
       Rails.logger.error("AiRouter error: #{e.class} #{e.message}\n#{e.backtrace&.first(6)&.join("\n")}")
       reply(t("telegram.ai_router.errors.general"))
     end
@@ -199,10 +222,9 @@ module Telegram
 
     def call_llm(conversation)
       case (content = llm_client.chat(build_messages(conversation)))
-      when :timeout
-        fallback_reply(t("telegram.ai_router.errors.llm_timeout"))
-      when :error
-        fallback_reply(t("telegram.ai_router.errors.llm_error"))
+      when :timeout, :error
+        @failure = :llm_unavailable
+        fallback_reply(t("telegram.ai_router.errors.llm_#{content}"))
       else
         Rails.logger.info("AiRouter LLM response: #{content&.first(300)}")
         parse_action(content)
@@ -533,32 +555,18 @@ module Telegram
       end
 
       reminder_times = pending["reminder_times"].presence
-      created_rx = []
-      target_records = members.empty? ? [ nil ] : members
       begin
-        Prescription.transaction do
-          target_records.each do |m|
-            rx = @family.prescriptions.build(
-              remedy: remedy,
-              user: @user,
-              family_member: m,
-              granules_per_dose: pending["granules_per_dose"],
-              doses_per_day: pending["doses_per_day"],
-              days: pending["days"],
-              reminders_enabled: reminder_times.present?,
-              reminder_times: reminder_times
-            )
-            rx.save_and_deduct!
-            rx.schedule_reminders!
-            created_rx << rx
-          end
-        end
+        created_rx = Prescription.prescribe!(
+          family: @family, user: @user, remedy: remedy, members: members,
+          granules_per_dose: pending["granules_per_dose"],
+          doses_per_day: pending["doses_per_day"],
+          days: pending["days"],
+          reminders_enabled: reminder_times.present?,
+          reminder_times: reminder_times
+        )
       rescue Prescription::InsufficientStock
         return reply(t("telegram.ai_router.prescription.stock_changed", remaining: remedy.reload.remaining_granules))
       end
-
-      # Single low-stock check after the whole batch (not per-Rx).
-      LowStockChecker.check_after_change(remedy)
 
       first = created_rx.first
       summary = if created_rx.length > 1
@@ -737,7 +745,7 @@ module Telegram
       end
 
       prescription = candidates.first
-      prescription.log_dose!(status: status, user: @user, source: :telegram)
+      prescription.log_dose!(status: status, user: @user, source: @source)
 
       verb = status == "taken" ? t("telegram.ai_router.record_dose.logged_taken") : t("telegram.ai_router.record_dose.logged_skipped")
       person = prescription.family_member ? t("telegram.ai_router.for_suffix", name: prescription.family_member.name) : ""
@@ -972,7 +980,8 @@ module Telegram
     def rate_limited?
       key = "telegram_rate:#{@user.id}"
       count = Rails.cache.increment(key, 1, expires_in: 1.minute, initial: 0)
-      count > RATE_LIMIT_PER_MINUTE
+      # nil when the cache store can't count: a throttle must not break the chat.
+      count.present? && count > RATE_LIMIT_PER_MINUTE
     end
 
     # --- Security: input sanitization ---
@@ -993,12 +1002,12 @@ module Telegram
     end
 
     def find_or_create_conversation
-      conv = @user.telegram_conversations.active.where(flow: "ai_chat").order(:id).last
+      conv = @user.telegram_conversations.active.where(flow: @flow).order(:id).last
       return conv if conv
 
       @user.telegram_conversations.create!(
         chat_id: @chat_id,
-        flow: "ai_chat",
+        flow: @flow,
         state: { "messages" => [] },
         expires_at: 30.minutes.from_now
       )
@@ -1006,8 +1015,10 @@ module Telegram
 
     # The scan-correction conversation (created on photo upload) carries the
     # scan_session_id. Kept distinct from the ai_chat conversation so chat /
-    # prescription / adjustment state never co-mingles with scan state.
+    # prescription / adjustment state never co-mingles with scan state. It
+    # belongs to the Telegram chat: no other flow may confirm or edit its scan.
     def scan_conversation
+      return unless @source == :telegram
       @user.telegram_conversations.active.where(flow: "scan_correction").order(:id).last
     end
 
@@ -1061,7 +1072,7 @@ module Telegram
       # interpolates DB-sourced names/brands that may contain < > & — escape the
       # whole message so HTML-mode parsing can't reject it. (Apostrophes are left
       # intact; Telegram does not support the numeric entity CGI.escapeHTML emits.)
-      TelegramNotifier.send_message(chat_id: @chat_id, text: TelegramNotifier.escape_html(text), reply_markup: reply_markup)
+      @notifier.send_message(chat_id: @chat_id, text: TelegramNotifier.escape_html(text), reply_markup: reply_markup)
       text
     end
 

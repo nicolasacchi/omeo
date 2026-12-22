@@ -1,18 +1,7 @@
 module Vision
   # The label-reading prompt and the parsing of the model's answer.
   class BaseAdapter
-    CANONICAL_SCALES = %w[CH K LM DH D X].freeze
-    POTENCY_PATTERN = /\A(?:\d{1,4}|MK|XMK|LMK|1M|10M|CM|MM)\z/.freeze
-    # Korsakov high potencies as labels and models write them => our potency code
-    # (always scale K).
-    KORSAKOV_CODES = {
-      "MK" => "MK", "1MK" => "MK",
-      "XMK" => "XMK", "10MK" => "XMK",
-      "LMK" => "LMK", "50MK" => "LMK"
-    }.freeze
-    POTENCY_WITH_SCALE = /\A(.+?)(CH|LM|DH|K|D|X)\z/
-    VALID_TUBE_TYPES = %w[granules globuli].freeze
-    DEFAULT_CONFIDENCE = 0.5
+    CANONICAL_SCALES = Tube::SCALES
     # Sentinel returned internally by parse_json_lenient when neither a direct
     # JSON.parse, a prose/fence-stripped reparse, nor truncated-JSON salvage
     # produced anything usable. Distinct from a legitimate Ruby `nil` (e.g. the
@@ -91,45 +80,12 @@ module Vision
       items.filter_map do |item|
         next unless item.is_a?(Hash)
 
-        remedy_name = item["remedy_name"].to_s.strip.first(120)
-        next if remedy_name.blank?
+        tube = Tube.new(item)
+        next tube.to_h if tube.identified?
 
-        potency, scale = canonical_dilution(item["potency"], item["scale"])
-        unless CANONICAL_SCALES.include?(scale) && potency.match?(POTENCY_PATTERN)
-          Rails.logger.warn("Vision: rejecting #{remedy_name.inspect} non-canonical potency=#{item["potency"].inspect} scale=#{item["scale"].inspect}")
-          next
-        end
-
-        matched = RemedyDictionary.find_match(remedy_name)
-        remedy_name = matched if matched
-
-        {
-          remedy_name: remedy_name,
-          potency: potency,
-          scale: scale,
-          brand: clamp_brand(item["brand"]),
-          tube_type: clamp_tube_type(item["tube_type"]),
-          confidence: clamp_confidence(item["confidence"])
-        }
+        Rails.logger.warn("Vision: rejecting #{item["remedy_name"].inspect} potency=#{item["potency"].inspect} scale=#{item["scale"].inspect}")
+        nil
       end
-    end
-
-    # Models often put a high-potency code in the scale ("10" + "MK") or leave the
-    # scale glued to the potency ("30CH"). Returns [ potency, scale ] in our
-    # notation where the reading is unambiguous; anything else (such as "30CH" +
-    # "K") comes back non-canonical for the caller to reject.
-    def canonical_dilution(raw_potency, raw_scale)
-      potency, scale = [ raw_potency, raw_scale ].map { |raw| raw.to_s.gsub(/[[:space:]]+/, "").upcase }
-
-      if scale.empty? || scale == "K"
-        code = KORSAKOV_CODES[potency]
-        return [ code, "K" ] if code
-      end
-      return potency.match(POTENCY_WITH_SCALE)&.captures || [ potency, scale ] if scale.empty?
-
-      potency = potency.delete_suffix(scale)
-      code = KORSAKOV_CODES["#{potency}#{scale}"] if scale.end_with?("MK")
-      code ? [ code, "K" ] : [ potency, scale ]
     end
 
     def strip_fences(text)
@@ -235,29 +191,6 @@ module Vision
       end
 
       []
-    end
-
-    # Confidence must end up a Float in [0.0, 1.0]. Models occasionally emit
-    # out-of-range numbers (e.g. "9" meaning "very sure") or non-numeric
-    # strings (e.g. "high") despite the prompt's explicit "0.0 to 1.0" spec;
-    # clamp the former, default the latter rather than let either through or
-    # blow up the caller.
-    def clamp_confidence(raw)
-      Float(raw).clamp(0.0, 1.0)
-    rescue ArgumentError, TypeError
-      DEFAULT_CONFIDENCE
-    end
-
-    # Brand must be a plain string (some models emit a nested object or an
-    # array instead of the expected free-text manufacturer name). Cap length
-    # generously so a run-on/garbled value can't bloat storage.
-    def clamp_brand(raw)
-      return nil unless raw.is_a?(String)
-      raw.strip.first(100).presence
-    end
-
-    def clamp_tube_type(raw)
-      VALID_TUBE_TYPES.include?(raw) ? raw : "granules"
     end
 
     def build_messages(base64_image)

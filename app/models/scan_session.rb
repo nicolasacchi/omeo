@@ -1,4 +1,10 @@
 class ScanSession < ApplicationRecord
+  # Its items can only change, and be merged, while it is pending review.
+  class NotReviewable < StandardError
+    def initialize(message = "The scan is not waiting for review.") = super
+  end
+
+  MAX_ITEMS = 100
   MAX_IMAGE_BYTES = 15.megabytes
   ACCEPTED_CONTENT_TYPES = %w[image/jpeg image/png image/webp image/heic image/heif].freeze
 
@@ -50,10 +56,65 @@ class ScanSession < ApplicationRecord
     merged
   end
 
+  # The [name, potency, scale] identities a family already owns.
+  def self.inventory_keys(family)
+    family.remedies.pluck(:name, :potency, :scale).to_set
+  end
+
   # Scan items whose remedy (name + potency + scale) is already in inventory.
-  def known_items
-    inventory = family.remedies.pluck(:name, :potency, :scale).to_set
+  def known_items(inventory = self.class.inventory_keys(family))
     scan_items.select { |item| inventory.include?(InventoryMerger.key_for(item)) }
+  end
+
+  # Unsaved items for tubes somebody else read (Vision::Tube::FIELDS). All or
+  # nothing: raises RecordInvalid naming every bad field, "items[2].scale".
+  def read_items(readings)
+    if !readings.is_a?(Array) || readings.empty?
+      errors.add(:items, "must be a non-empty list of tubes")
+    elsif readings.size > MAX_ITEMS
+      add_too_many_items_error
+    else
+      tubes = readings.map { |reading| Vision::Tube.new(reading) if reading.is_a?(Hash) }
+      tubes.each_with_index do |tube, index|
+        next errors.add(:"items[#{index}]", "must be an object") unless tube
+
+        tube.errors.each { |field, message| errors.add(:"items[#{index}].#{field}", message) }
+      end
+    end
+    raise ActiveRecord::RecordInvalid, self if errors.any?
+
+    tubes.map { |tube| ScanItem.from_reading(tube.to_h, estimated_granules: tube.estimated_granules) }
+  end
+
+  def add_items!(readings)
+    raise NotReviewable unless pending_review?
+
+    items = read_items(readings)
+    while_reviewable! do
+      if scan_items.count + items.size > MAX_ITEMS
+        add_too_many_items_error
+        raise ActiveRecord::RecordInvalid, self
+      end
+      items.each { |item| item.update!(scan_session: self) }
+    end
+  end
+
+  # Runs a change to the items only if the scan is still pending review. The
+  # update comes first because it takes SQLite's write lock: a concurrent
+  # confirm either finished before (and we raise) or merges the changed items.
+  def while_reviewable!
+    transaction do
+      raise NotReviewable unless self.class.pending_review.where(id: id).update_all(updated_at: Time.current) == 1
+
+      yield
+    end
+    reload
+  end
+
+  # Compare-and-swap, so a cancel can never undo a completed merge.
+  def cancel_unmerged!
+    self.class.where(id: id, status: [ :processing, :pending_review, :failed ])
+      .update_all(status: self.class.statuses[:cancelled], updated_at: Time.current) == 1 && reload
   end
 
   # Claims a failed or empty scan for another run on the stored photo. The CAS
@@ -70,6 +131,10 @@ class ScanSession < ApplicationRecord
   end
 
   private
+
+  def add_too_many_items_error
+    errors.add(:items, "can't be more than #{MAX_ITEMS} per scan")
+  end
 
   def acceptable_image
     return unless image.attached?

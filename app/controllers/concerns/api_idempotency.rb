@@ -23,24 +23,25 @@ module ApiIdempotency
     cache_key = "api_idempotency:#{current_token.id}:#{Digest::SHA256.hexdigest("#{request.path}\n#{idempotency_key}")}"
     fingerprint = idempotency_fingerprint
 
-    claimed = Rails.cache.write(cache_key, { fingerprint: fingerprint }, unless_exist: true, expires_in: PENDING_WINDOW)
+    claimed = with_cache { |cache| cache.write(cache_key, { fingerprint: fingerprint }, unless_exist: true, expires_in: PENDING_WINDOW) }
     # No stored entry despite a refused claim means the cache is unavailable:
     # serve the request rather than block it.
-    if !claimed && (previous = Rails.cache.read(cache_key))
+    if !claimed && (previous = with_cache { |cache| cache.read(cache_key) })
       return replay(previous, fingerprint)
     end
 
     begin
       yield
     rescue StandardError
-      Rails.cache.delete(cache_key)
+      with_cache { |cache| cache.delete(cache_key) }
       raise
     end
 
     if response.successful?
-      Rails.cache.write(cache_key, { fingerprint: fingerprint, status: response.status, body: response.body }, expires_in: REPLAY_WINDOW)
+      answer = { fingerprint: fingerprint, status: response.status, body: response.body }
+      with_cache { |cache| cache.write(cache_key, answer, expires_in: REPLAY_WINDOW) }
     else
-      Rails.cache.delete(cache_key)
+      with_cache { |cache| cache.delete(cache_key) }
     end
   end
 

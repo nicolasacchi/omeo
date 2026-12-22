@@ -96,6 +96,9 @@ Rails.application.routes.draw do
       # The app's own LLM; every other endpoint works on the data directly.
       post "ask", to: "ask#create"
       post "ask/choice", to: "ask#choice"
+
+      # Unknown paths answer in the API's own error shape.
+      match "*path", to: "meta#not_found", via: :all
     end
   end
 

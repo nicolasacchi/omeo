@@ -1,0 +1,6 @@
+it:
+  scan_sessions:
+    index:
+      source_api: "API"
+    show:
+      empty_api: "Questa scansione non contiene tubi."

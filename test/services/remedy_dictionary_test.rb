@@ -39,6 +39,29 @@ class RemedyDictionaryTest < ActiveSupport::TestCase
     assert_equal "Sulphur", RemedyDictionary.find_match("Sulphur 30CH")
   end
 
+  test "search ranks the exact name, then beginnings, then later words" do
+    assert_equal [ "Sulphur", "Sulphur Iodatum" ], RemedyDictionary.search("sulphur").first(2)
+    assert_equal [ "Belladonna", "Bellis Perennis" ], RemedyDictionary.search("Bell")
+    assert_equal "Nux Vomica", RemedyDictionary.search("vomica").first
+  end
+
+  test "search puts the name an abbreviation stands for first" do
+    assert_equal "Nux Vomica", RemedyDictionary.search("Nux-v.").first
+    assert_equal "Sulphur", RemedyDictionary.search("Sulfur").first
+  end
+
+  test "search finds misspelled names, closest first, also from their first word" do
+    assert_equal "Stramonium", RemedyDictionary.search("Stramonum").first
+    assert_equal "Arnica Montana", RemedyDictionary.search("Arnika").first
+  end
+
+  test "search answers nothing for an empty query and at most the limit" do
+    assert_equal [], RemedyDictionary.search(nil)
+    assert_equal [], RemedyDictionary.search("  ")
+    assert_equal [], RemedyDictionary.search("zzzzzzzz")
+    assert_equal 3, RemedyDictionary.search("a", limit: 3).size
+  end
+
   test "dictionary contains common remedies" do
     %w[Belladonna Bryonia Sulphur Phosphorus Lycopodium\ Clavatum Nux\ Vomica
        Arsenicum\ Album Calcarea\ Carbonica Sepia\ Officinalis Silicea\ Terra

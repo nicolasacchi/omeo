@@ -61,7 +61,7 @@
                   </td>
                   <td class="px-4 py-2">
                     <select name="scale" data-inline-edit-target="field" data-action="change->inline-edit#save"
-                            class="border-0 bg-transparent focus:ring-1 focus:ring-emerald-500 rounded p-0.5 text-sm">
+                            class="border-0 bg-transparent focus:ring-1 focus:ring-emerald-500 rounded py-0.5 pl-0.5 pr-8 text-sm">
                       <% Vision::BaseAdapter::CANONICAL_SCALES.each do |s| %>
                         <option value="<%= s %>" <%= 'selected' if item.scale == s %>><%= s %></option>
                       <% end %>
@@ -69,7 +69,7 @@
                   </td>
                   <td class="px-4 py-2">
                     <select name="tube_type" data-inline-edit-target="field" data-action="change->inline-edit#save"
-                            class="border-0 bg-transparent focus:ring-1 focus:ring-emerald-500 rounded p-0.5 text-sm">
+                            class="border-0 bg-transparent focus:ring-1 focus:ring-emerald-500 rounded py-0.5 pl-0.5 pr-8 text-sm">
                       <% %w[granules globuli].each do |type| %>
                         <option value="<%= type %>" <%= 'selected' if (item.tube_type.presence || 'granules') == type %>><%= type %></option>
                       <% end %>
@@ -127,7 +127,7 @@
       </div>
     <% else %>
       <div class="bg-white rounded-xl border border-stone-200 p-8 text-center">
-        <p class="text-stone-600"><%= t(".empty") %></p>
+        <p class="text-stone-600"><%= t(@scan_session.api? ? ".empty_api" : ".empty") %></p>
         <div class="flex flex-wrap gap-3 items-center justify-center mt-3">
           <% if @scan_session.retryable? %>
             <%= button_to retry_scan_session_path(@scan_session), method: :patch, class: "px-4 py-2 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 text-sm font-medium inline-flex items-center gap-1.5" do %><%= icon(:arrow_path) %><%= t(".retry") %><% end %>

@@ -1,16 +1,19 @@
 # Remedium
 
-Multi-tenant homeopathy remedy inventory & prescription tracker with AI-powered photo scanning, natural language Telegram bot, and PWA support.
+Multi-tenant homeopathy remedy inventory & prescription tracker with AI-powered photo scanning, a natural language Telegram bot, a JSON API with a CLI for external agents, and PWA support.
 
 Live at **https://homeo.scc.im**
 
 ## Features
 
-- **AI Photo Scanning** -- Upload photos of remedy tubes; Vision AI (Kimi K2.6 by default, GLM-4.6V as fallback) extracts remedy names, potencies, scales, and brands. Image preprocessing (1024px, sharpen, q80) for optimal OCR. Review/correct results, then merge into inventory.
-- **Inventory Dashboard** -- Grid view with fill bars (green/amber/red), search, sort, low stock alerts.
+- **AI Photo Scanning** -- Upload photos of remedy tubes, on the web or in Telegram; a vision model extracts names, potencies, scales, and brands. Review and correct the result, then add everything or only the remedies you do not have yet. Failed scans can be retried.
+- **Inventory** -- Grid view with fill bars (green/amber/red), search, sort, low stock alerts, where each remedy is kept, and expiry dates.
+- **Shopping List** -- Remedies running low or requested; "Bought" adds the new tube to the stock.
+- **Dashboard and Member Pages** -- Today's doses with Taken/Skip buttons, scans to review, expiring remedies; courses and adherence per family member.
 - **Prescriptions** -- Create prescriptions that deduct granules from inventory. Server-side stock validation, max 500 granules per prescription.
-- **Dose Reminders** -- Schedule Telegram reminders for prescription doses. Checked every minute via Solid Queue.
-- **AI Telegram Bot** -- Natural language interface powered by Kimi K2.6 (instant mode). Talk to the bot in plain language: "how much belladonna do I have?", "prescribe arnica for Marco, 3 granules twice a day for 5 days", "what's running low?". Photo scanning also works via Telegram.
+- **Dose Reminders** -- Telegram (with Taken / Skipped / Later buttons) and web push.
+- **AI Telegram Bot** -- Talk to it in plain Italian or English: "quanta belladonna ho?", "prescrivi arnica a Marco, 3 granuli due volte al giorno per 5 giorni, ricordamelo alle 8 e alle 20", "ho comprato un tubo di arnica 30ch", "dov'è la mia arnica?".
+- **API and CLI** -- External agents read and write everything through `/api/v1` or the `remedium` command, without going through the app's own LLM. See [API and CLI](#api-and-cli).
 - **Remedy Dictionary** -- 500+ homeopathic remedy names with fuzzy matching (Levenshtein distance) for OCR correction. 120+ abbreviation/spelling variant mappings.
 - **Multi-Tenant** -- Families as tenants. All data scoped via `current_user.family`. No cross-family data leaks.
 - **Inventory Adjustments** -- Track lost, spilled, or damaged tubes with a full audit log. Adjust stock from the web UI or via natural language in Telegram.
@@ -21,13 +24,14 @@ Live at **https://homeo.scc.im**
 
 ## Stack
 
-- Ruby 3.4.8, Rails 8.1.3
+- Ruby 3.4, Rails 8.1
 - SQLite (primary, queue, cache, cable)
 - Solid Queue, Solid Cache, Solid Cable
 - Tailwind CSS v4, Hotwire (Turbo + Stimulus)
 - Devise authentication
 - telegram-bot-ruby gem
-- Moonshot Kimi K2.6 (vision + text routing, primary) with ZhipuAI GLM-4.6 as fallback
+- OpenRouter (`nvidia/nemotron-3.5-super-vl:free`) for vision and text, Proton Lumo as fallback
+- Go (standard library only) for the CLI
 - Faraday for API HTTP calls
 - Docker, Traefik reverse proxy
 
@@ -52,25 +56,11 @@ Visit http://localhost:3000. Demo account: `demo@remedium.test` / `password123`
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `VISION_PROVIDER` | Vision adapter: `kimi`, `glm`, or `openai_compatible` | `glm` |
-| `KIMI_API_KEY` | Moonshot API key (when `VISION_PROVIDER=kimi`) | required |
-| `KIMI_MODEL` | Kimi vision model | `kimi-k2.6` |
-| `KIMI_API_URL` | Moonshot endpoint | `https://api.moonshot.ai/v1/chat/completions` |
-| `VISION_MAX_TOKENS` | Max tokens for vision response | `4000` |
-| `VISION_READ_TIMEOUT` | HTTP read timeout (seconds) | `120` |
-| `VISION_TEMPERATURE` | Sampling temperature | `0.3` |
-| `VISION_THINKING` | Set to `disabled` for Kimi instant mode | unset |
-| `GLM_API_KEY` | ZhipuAI API key (fallback) | -- |
-| `GLM_MODEL` | GLM vision model | `glm-4.6v` |
-| `VISION_API_KEY` | API key for openai-compatible fallback | -- |
-| `VISION_API_URL` | Endpoint for openai-compatible fallback | DeepSeek |
-| `VISION_MODEL` | Model name for openai-compatible fallback | `deepseek-chat` |
-| `AI_ROUTER_API_URL` | Telegram intent-routing endpoint | GLM coding endpoint |
-| `AI_ROUTER_API_KEY` | Telegram intent-routing key (falls back to `GLM_API_KEY`) | -- |
-| `AI_ROUTER_MODEL` | Telegram intent-routing model | `glm-4.6` |
-| `AI_ROUTER_MAX_TOKENS` | Max tokens for routing response | `2000` |
-| `AI_ROUTER_TEMPERATURE` | Sampling temperature | `0.1` |
-| `AI_ROUTER_THINKING` | Set to `disabled` for Kimi instant mode | unset |
+| `LLM_PROVIDERS` | LLM providers in failover order | `openrouter,lumo` |
+| `OPENROUTER_API_KEY` | OpenRouter key; the provider is skipped without it | -- |
+| `LUMO_API_KEY` | Proton Lumo key; the provider is skipped without it | -- |
+| `OPENROUTER_TEXT_MODEL`, `OPENROUTER_VISION_MODEL` | Model overrides | `nvidia/nemotron-3.5-super-vl:free` |
+| `LUMO_TEXT_MODEL`, `LUMO_VISION_MODEL` | Model overrides | `lumo-max` |
 | `TELEGRAM_BOT_TOKEN` | Telegram bot token from @BotFather | required for bot |
 | `TELEGRAM_WEBHOOK_SECRET` | Secret for webhook verification | required in production |
 | `APP_DOMAIN` | Production domain | `homeo.scc.im` |
@@ -81,10 +71,26 @@ Visit http://localhost:3000. Demo account: `demo@remedium.test` / `password123`
 ## Testing
 
 ```bash
-bin/rails test               # Run all tests (~80)
-bin/rails test test/models/  # Model tests only
-bin/rails test test/services/ # Service tests only
+bin/rails test                # Rails tests
+npx playwright test           # Browser tests
+(cd cli && go test ./...)     # CLI tests
+bin/rails eval:router         # Scores the bot's understanding with the real LLM
 ```
+
+## API and CLI
+
+The API is documented in [doc/api.md](doc/api.md), the CLI in [cli/README.md](cli/README.md).
+
+```bash
+bin/build-cli                                 # builds cli/bin/remedium
+remedium login                                # token from Settings -> API access
+remedium status
+remedium remedies list --low
+remedium scans upload tray.jpg --no-llm       # the calling agent reads the photo itself
+remedium ask "cosa sta finendo?"              # uses the app's LLM
+```
+
+`remedium guide` explains to an LLM agent how to work with the data.
 
 ## Docker Deployment
 
@@ -96,7 +102,7 @@ cd ~/traefik
 docker compose build remedium
 
 # Deploy
-docker compose up -d remedium
+docker compose up -d --no-deps remedium
 
 # Set Telegram webhook (first time or after secret change)
 docker compose exec remedium bin/rails telegram:set_webhook
@@ -124,7 +130,7 @@ The bot uses AI-powered natural language understanding. Just talk to it:
 | "I lost half of my Belladonna" | Adjusts inventory with reason logged |
 | (send a photo) | Scans remedy tubes via Vision AI |
 
-Slash commands still work as shortcuts: `/inventory` `/stock` `/history` `/members` `/help`
+`/help` shows examples. Confirmations come with buttons.
 
 ### Account Linking
 
@@ -141,3 +147,4 @@ Slash commands still work as shortcuts: `/inventory` `/stock` `/history` `/membe
 - Action whitelist on LLM responses
 - Prescription confirmation with nonce and expiry
 - Tenant isolation on all data queries
+- API tokens are stored as digests, are read-only by default, and can be revoked in Settings

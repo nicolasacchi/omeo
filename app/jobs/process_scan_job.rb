@@ -7,7 +7,6 @@ class ProcessScanJob < ApplicationJob
   MAX_DOWNLOAD_BYTES = 15.megabytes
   DOWNLOAD_TIMEOUT = 30
   DOWNLOAD_OPEN_TIMEOUT = 5
-  MAX_SCAN_ITEMS = 100
   # Telegram rejects messages above 4096 characters.
   MAX_TELEGRAM_TEXT = 3900
 
@@ -53,8 +52,8 @@ class ProcessScanJob < ApplicationJob
     results = call_vision_with_typing(scan_session, base64_image)
 
     Rails.logger.info("ProcessScanJob: Vision API returned #{results.length} results")
-    if results.length > MAX_SCAN_ITEMS
-      Rails.logger.warn("ProcessScanJob: capping #{results.length} results at #{MAX_SCAN_ITEMS}; #{results.length - MAX_SCAN_ITEMS} dropped")
+    if results.length > ScanSession::MAX_ITEMS
+      Rails.logger.warn("ProcessScanJob: capping #{results.length} results at #{ScanSession::MAX_ITEMS}; #{results.length - ScanSession::MAX_ITEMS} dropped")
     end
 
     # Atomic swap: destroy any partial items from prior attempts, rebuild, flip
@@ -66,17 +65,8 @@ class ProcessScanJob < ApplicationJob
       next false unless ScanSession.processing.where(id: scan_session.id)
         .update_all(status: ScanSession.statuses[:pending_review], updated_at: Time.current) == 1
       scan_session.scan_items.destroy_all
-      results.first(MAX_SCAN_ITEMS).each do |result|
-        item = scan_session.scan_items.build(
-          remedy_name: RemedyNormalizer.normalize(result[:remedy_name]) || result[:remedy_name],
-          potency: result[:potency],
-          scale: result[:scale],
-          brand: result[:brand],
-          tube_type: result[:tube_type],
-          confidence: result[:confidence]
-        )
-        item.auto_fill_granules!
-        item.save!
+      results.first(ScanSession::MAX_ITEMS).each do |result|
+        ScanItem.from_reading(result).update!(scan_session: scan_session)
       end
       true
     end

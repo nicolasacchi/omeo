@@ -1,0 +1,30 @@
+en:
+  activerecord:
+    models:
+      api_token: "API token"
+    attributes:
+      api_token:
+        name: "Name"
+  flash:
+    api_tokens:
+      revoked: "API token revoked."
+  settings:
+    api_access:
+      title: "API access"
+      intro: "Tokens let an external agent or the remedium command-line tool work with your family's data as you."
+      issued: "Token \"%{name}\" created. Copy it now: it will not be shown again."
+      login_hint: "To use it with the command-line tool, run this command and paste the token when asked:"
+      access:
+        read: "Read only"
+        write: "Read and write"
+      created_on: "Created %{date}"
+      last_used_on: "Last used %{date}"
+      never_used: "Never used"
+      revoke: "Revoke"
+      revoke_confirm: "Revoke \"%{name}\"? Whatever uses it stops working."
+      name_label: "Name"
+      name_placeholder: "e.g. Laptop"
+      access_label: "Access"
+      password_label: "Your current password"
+      create: "Create token"
+      wrong_password: "The current password is wrong."

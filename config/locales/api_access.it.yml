@@ -1,0 +1,30 @@
+it:
+  activerecord:
+    models:
+      api_token: "token API"
+    attributes:
+      api_token:
+        name: "Nome"
+  flash:
+    api_tokens:
+      revoked: "Token API revocato."
+  settings:
+    api_access:
+      title: "Accesso API"
+      intro: "Con un token un agente esterno o il programma da terminale remedium può lavorare sui dati della tua famiglia a tuo nome."
+      issued: "Token \"%{name}\" creato. Copialo adesso: non verrà più mostrato."
+      login_hint: "Per usarlo da terminale, esegui questo comando e incolla il token quando richiesto:"
+      access:
+        read: "Sola lettura"
+        write: "Lettura e scrittura"
+      created_on: "Creato il %{date}"
+      last_used_on: "Ultimo uso il %{date}"
+      never_used: "Mai usato"
+      revoke: "Revoca"
+      revoke_confirm: "Revocare \"%{name}\"? Chi lo usa smetterà di funzionare."
+      name_label: "Nome"
+      name_placeholder: "es. Portatile"
+      access_label: "Accesso"
+      password_label: "La tua password attuale"
+      create: "Crea token"
+      wrong_password: "La password attuale non è corretta."

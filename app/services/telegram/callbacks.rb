@@ -4,9 +4,12 @@ module Telegram
   class Callbacks
     SNOOZE_PERIOD = 30.minutes
 
-    def initialize(user, chat_id)
+    # See AiRouter for `notifier` and `flow`.
+    def initialize(user, chat_id, notifier: TelegramNotifier, flow: "ai_chat")
       @user = user
       @chat_id = chat_id
+      @notifier = notifier
+      @flow = flow
       @family = user.family
     end
 
@@ -14,7 +17,9 @@ module Telegram
     # data is unknown or names a record this family does not have. The latter
     # sends no reply, so it reveals nothing about other families' records.
     def handle(data)
-      return AiRouter.new(@user, @chat_id).dispatch_callback!(data) if AiRouter::CALLBACK_ACTIONS.include?(data)
+      if AiRouter::CALLBACK_ACTIONS.include?(data)
+        return AiRouter.new(@user, @chat_id, notifier: @notifier, flow: @flow).dispatch_callback!(data)
+      end
 
       text =
         case data
@@ -27,7 +32,7 @@ module Telegram
         return false
       end
 
-      TelegramNotifier.send_message(chat_id: @chat_id, text: text)
+      @notifier.send_message(chat_id: @chat_id, text: text)
       true
     end
 
@@ -87,7 +92,7 @@ module Telegram
 
     def record_dose(reminder, status)
       unless reminder.dose_event&.status == status
-        reminder.record_outcome!(status: status, user: @user, source: :telegram)
+        reminder.record_outcome!(status: status, user: @user, source: AiRouter::FLOW_SOURCES.fetch(@flow))
       end
 
       prescription = reminder.prescription

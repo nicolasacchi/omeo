@@ -4,7 +4,6 @@ class RemediesController < ApplicationController
   before_action :set_remedy, only: [ :show, :edit, :update ]
 
   SORT_OPTIONS = %w[name fill recent].freeze
-  EXPIRY_WARNING = 60.days
 
   helper_method :family_locations, :expiry_state
 
@@ -92,7 +91,7 @@ class RemediesController < ApplicationController
   def expiry_state(remedy)
     if remedy.expired?
       :expired
-    elsif remedy.expires_on && remedy.expires_on <= EXPIRY_WARNING.from_now.to_date
+    elsif remedy.expires_on && remedy.expires_on <= Remedy::EXPIRY_WARNING.from_now.to_date
       :soon
     end
   end
