@@ -195,6 +195,21 @@ module Telegram
              "assistant inventory text must not be re-fed to LLM"
     end
 
+    test "build_messages sends the current message on its own, apart from the ones already handled" do
+      conv = @user.telegram_conversations.create!(
+        chat_id: @chat_id, flow: "ai_chat",
+        state: { "messages" => [ "ho comprato un tubo di sulphur", "chi c'è in famiglia?", "grazie!" ].map { |text| { "role" => "user", "content" => text } } },
+        expires_at: 30.minutes.from_now
+      )
+
+      from_user = @router.send(:build_messages, conv).select { |m| m[:role] == "user" }.map { |m| m[:content] }
+      assert_equal 2, from_user.size
+      assert_equal "grazie!", from_user.last
+      assert_includes from_user.first, "ALREADY handled"
+      assert_includes from_user.first, "- ho comprato un tubo di sulphur\n- chi c'è in famiglia?"
+      refute_includes from_user.first, "grazie!"
+    end
+
     # --- adjust_inventory / confirm_adjustment ---
 
     test "adjust_inventory then confirm_adjustment writes one audit row and updates stock" do
@@ -352,7 +367,7 @@ module Telegram
       built = @router.send(:build_messages, conv)
 
       assert_equal AiRouter::REINFORCEMENT, built.last[:content], "reinforcement must remain the final message"
-      flags_msg = built[-2]
+      flags_msg = built.find { |m| m[:content].start_with?("Context flags:") }
       assert_equal "system", flags_msg[:role]
       assert_match(/\AContext flags: pending_prescription=true, pending_adjustment=false, pending_scan=false\z/, flags_msg[:content])
       refute_includes flags_msg[:content], "ContextRemedy"
@@ -377,7 +392,7 @@ module Telegram
       )
 
       built = @router.send(:build_messages, conv)
-      flags_msg = built[-2][:content]
+      flags_msg = built.find { |m| m[:content].start_with?("Context flags:") }[:content]
       assert_match(/pending_prescription=false/, flags_msg)
       assert_match(/pending_adjustment=true/, flags_msg)
       assert_match(/pending_scan=true/, flags_msg)
@@ -394,7 +409,7 @@ module Telegram
         chat_id: @chat_id, flow: "ai_chat", state: { "messages" => [] }, expires_at: 30.minutes.from_now
       )
 
-      flags_msg = @router.send(:build_messages, conv)[-2][:content]
+      flags_msg = @router.send(:build_messages, conv).find { |m| m[:content].start_with?("Context flags:") }[:content]
       assert_match(/pending_scan=false/, flags_msg)
     end
 

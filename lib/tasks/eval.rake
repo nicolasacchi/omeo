@@ -77,11 +77,11 @@ module EvalHarness
     # must not edit ai_router.rb to make them public). Returns
     # [raw_llm_content, validated_action_or_nil, "provider/model"]; nil action
     # means no provider answered (:timeout/:error), not a parse/whitelist miss.
-    def route(user, message, pending_flags)
+    def route(user, message, pending_flags, history: [])
       conversation = user.telegram_conversations.create!(
         chat_id: "eval-harness",
         flow: "ai_chat",
-        state: { "messages" => [ { "role" => "user", "content" => message } ] },
+        state: { "messages" => [ *history, message ].map { |text| { "role" => "user", "content" => text } } },
         expires_at: 30.minutes.from_now
       )
       apply_pending_flags!(conversation, pending_flags)
@@ -145,7 +145,7 @@ namespace :eval do
       cases.each_with_index do |c, i|
         t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         begin
-          content, action, answered_by = EvalHarness::Router.route(user, c["message"], c["pending_flags"])
+          content, action, answered_by = EvalHarness::Router.route(user, c["message"], c["pending_flags"], history: Array(c["history"]))
         rescue => e
           elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0
           puts "##{i + 1} ERROR (#{elapsed.round(2)}s) #{c["message"].inspect} — #{e.class}: #{e.message}"

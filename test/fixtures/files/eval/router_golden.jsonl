@@ -21,3 +21,8 @@
 {"message":"ho saltato la dose di arnica di oggi","pending_flags":{},"expected_action":"record_dose","expected_params_subset":{"remedy_name":"arnica","status":"skipped"}}
 {"message":"no, annulla","pending_flags":{"pending_prescription":true},"expected_action":"cancel_pending","expected_params_subset":{}}
 {"message":"si","pending_flags":{"pending_adjustment":true},"expected_action":"confirm_adjustment","expected_params_subset":{}}
+{"history":["quanta belladonna ho?","prescrivi belladonna 30ch a Marco, 3 granuli 2 volte al giorno per 3 giorni","quanta belladonna ho?"],"message":"prescrivi belladonna 30ch a Marco, 3 granuli 2 volte al giorno per 3 giorni, ricordamelo alle 9 e alle 21","pending_flags":{},"expected_action":"create_prescription","expected_params_subset":{"remedy_name":"belladonna","reminder_times":["09:00","21:00"]}}
+{"history":["prescrivi arnica 30ch a Giulia, 3 granuli 3 volte al giorno per 5 giorni","cosa devo comprare?"],"message":"mostrami l'inventario","pending_flags":{},"expected_action":"show_inventory","expected_params_subset":{}}
+{"history":["ho comprato un tubo di sulphur 200k","chi sono i membri della famiglia?"],"message":"grazie!","pending_flags":{},"expected_action":"reply","expected_params_subset":{}}
+{"history":["quanta arnica 30ch ho?"],"message":"mettila nella lista della spesa","pending_flags":{},"expected_action":"add_to_shopping_list","expected_params_subset":{"remedy_name":"arnica"}}
+{"history":["quanta belladonna 30ch ho?"],"message":"ne ho rovesciati 10 granuli","pending_flags":{},"expected_action":"adjust_inventory","expected_params_subset":{"remedy_name":"belladonna","amount":-10}}

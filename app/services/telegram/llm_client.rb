@@ -3,7 +3,7 @@ module Telegram
   # answers wins.
   class LlmClient
     # Runs inside a Telegram webhook request, so give up on a slow provider early.
-    READ_TIMEOUT = 12
+    READ_TIMEOUT = 8
 
     # "provider/model" behind the last answer; nil when nobody answered.
     attr_reader :answered_by

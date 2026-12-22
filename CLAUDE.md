@@ -60,7 +60,7 @@ All confirm/merge flows use compare-and-swap claims (SQLite `lock!` acquires no 
 ### LLM layer
 - `app/services/llm/provider.rb` -- provider registry and failover order (`LLM_PROVIDERS`, default `openrouter,lumo`); a provider without a key is skipped
 - `app/services/llm/client.rb` -- the only HTTP transport for chat completions; logs one `llm.usage` line per call, never keys or prompts
-- `Telegram::LlmClient` (text, 12 s per provider) and `Vision::Adapter` (photos, 90 s per provider) walk the chain; the first usable answer wins
+- `Telegram::LlmClient` (text, 8 s per provider) and `Vision::Adapter` (photos, 90 s per provider) walk the chain; the first usable answer wins
 - To add a provider, add an entry to `Llm::Provider::REGISTRY`. No other code knows provider names.
 
 ### Vision API (Scan Pipeline)

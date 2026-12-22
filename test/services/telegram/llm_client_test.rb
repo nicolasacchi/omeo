@@ -58,7 +58,7 @@ module Telegram
 
     test "gives each provider 12 seconds" do
       requests = with_llm(http(503), answer("hi")) { LlmClient.new.chat([]) }
-      assert_equal [ 12, 12 ], requests.map { |r| r.options.timeout }
+      assert_equal [ 8, 8 ], requests.map { |r| r.options.timeout }
     end
   end
 end

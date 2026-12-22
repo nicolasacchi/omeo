@@ -86,6 +86,8 @@ leave wired into any keyless environment, including CI (it is intentionally
 ```
 
 - `message` — the raw user text.
+- `history` — optional: earlier user messages of the same conversation, oldest
+  first, all already handled. The router must act on `message` only.
 - `pending_flags` — a hash of the server-computed context flags the case wants
   seeded before routing (`{"pending_prescription": true}`, `{"pending_adjustment":
   true}`; `{}` for "nothing pending", which is what all 11 cases seeded from
