@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Builds the remedium CLI as one static binary: cli/bin/remedium
+set -euo pipefail
+cd "$(dirname "$0")/../cli"
+
+version="$(git describe --always --dirty 2>/dev/null || echo dev)"
+CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${version}" -o bin/remedium .
+echo "Built $PWD/bin/remedium (${version})"

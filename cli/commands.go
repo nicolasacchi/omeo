@@ -1,0 +1,621 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"net/url"
+	"strings"
+)
+
+// commands is the whole program, in the order help shows it.
+func commands() []*command {
+	return []*command{
+		{
+			name: "login", local: true,
+			summary: "store the API token on this machine",
+			notes:   "Reads the token from stdin or from a hidden prompt, never from an argument, and checks it before storing it. Create one in the app: Settings, API access.",
+			example: "remedium login < token.txt",
+			flags:   []flagDef{{name: "url", value: "URL", usage: "server address (default " + defaultURL + ")"}},
+			run:     login,
+		},
+		{
+			name: "logout", local: true,
+			summary: "delete the stored token (it stays valid until revoked in the app)",
+			example: "remedium logout",
+			run:     logout,
+		},
+		{
+			name:    "status",
+			summary: "who the token acts as, and what needs attention",
+			example: "remedium status",
+			run:     func(c *call) error { return c.get("/me", statusView) },
+		},
+		{
+			name:    "activity",
+			summary: "what happened recently in the family, newest first",
+			example: "remedium activity --limit 20",
+			flags:   []flagDef{{name: "limit", value: "N", kind: kindInt, field: "limit", usage: "how many entries (default 50, max 200)"}},
+			run: func(c *call) error {
+				return c.get(withQuery("/activity", c.query()), listView("Nothing happened yet.",
+					"WHEN", "at", "KIND", "kind", "RECORD", "{record.type} {record.id}", "DESCRIPTION", "description"))
+			},
+		},
+		{
+			name:    "family show",
+			summary: "the family and its low-stock threshold",
+			example: "remedium family show",
+			run:     func(c *call) error { return c.get("/family", familyView) },
+		},
+		{
+			name:    "family set",
+			summary: "change the family's name or low-stock threshold",
+			example: "remedium family set --low-stock-threshold-percent 25",
+			flags: []flagDef{
+				{name: "name", value: "NAME", field: "name", usage: "family name"},
+				{name: "low-stock-threshold-percent", value: "N", kind: kindInt, field: "low_stock_threshold_percent", usage: "below this share of its capacity a remedy is low"},
+			},
+			run: func(c *call) error {
+				body, err := c.changes()
+				if err != nil {
+					return err
+				}
+				return c.send("PATCH", "/family", body, familyView)
+			},
+		},
+		{
+			name: "members list", paged: true,
+			summary: "the family members remedies are prescribed to",
+			example: "remedium members list",
+			run: func(c *call) error {
+				return c.list("/members", c.query(), listView("No members yet.",
+					"ID", "id", "NAME", "name", "ACTIVE RX", "active_prescriptions"))
+			},
+		},
+		{
+			name: "members show", args: "MEMBER", min: 1, max: 1,
+			summary: "one member",
+			example: "remedium members show Anna",
+			run:     withMember(func(c *call, id int) error { return c.get(path("/members/%d", id), memberView) }),
+		},
+		{
+			name: "members add", args: "NAME", min: 1, max: 1, post: true,
+			summary: "add a member",
+			example: "remedium members add Anna",
+			run: func(c *call) error {
+				return c.send("POST", "/members", map[string]any{"name": c.args[0]}, memberView)
+			},
+		},
+		{
+			name: "members rename", args: "MEMBER NEW_NAME", min: 2, max: 2,
+			summary: "rename a member",
+			example: `remedium members rename Anna "Anna Maria"`,
+			run: withMember(func(c *call, id int) error {
+				return c.send("PATCH", path("/members/%d", id), map[string]any{"name": c.args[1]}, memberView)
+			}),
+		},
+		{
+			name: "members remove", args: "MEMBER", min: 1, max: 1,
+			summary: "remove a member; their prescriptions stay, without a member",
+			example: "remedium members remove Anna",
+			run: withMember(func(c *call, id int) error {
+				return c.send("DELETE", path("/members/%d", id), nil, lineView("Member removed."))
+			}),
+		},
+		{
+			name: "remedies list", args: "[WORDS]", max: -1, paged: true,
+			summary: "the inventory, filtered by words and flags",
+			example: "remedium remedies list belladonna --low-stock",
+			flags: []flagDef{
+				{name: "name", value: "NAME", field: "name", usage: "exact name; abbreviations and known variants work too"},
+				{name: "potency", value: "P", field: "potency", usage: "exact potency, e.g. 30"},
+				{name: "scale", value: "S", field: "scale", usage: "exact scale: CH, K, LM, DH, D or X"},
+				{name: "location", value: "PLACE", field: "location", usage: "exact place"},
+				{name: "low-stock", kind: kindBool, field: "low_stock", usage: "only those running low"},
+				{name: "to-restock", kind: kindBool, field: "to_restock", usage: "only those running low or on the shopping list"},
+				{name: "expiring-days", value: "N", kind: kindInt, field: "expiring_days", usage: "only those that expire within N days, or already did"},
+				{name: "sort", value: "ORDER", field: "sort", choices: []string{"name", "fill", "recent"}, usage: "name (default), fill or recent"},
+			},
+			run: func(c *call) error {
+				q := c.query()
+				if len(c.args) > 0 {
+					q.Set("q", strings.Join(c.args, " "))
+				}
+				return c.list("/remedies", q, listView("No remedy found.",
+					"ID", "id", "REMEDY", "display_name", "GRANULES", "{remaining_granules}/{total_granules}", "FILL", "{fill_percent}%",
+					"LOW", "low_stock", "EXPIRES", "expires_on", "LOCATION", "location"))
+			},
+		},
+		{
+			name: "remedies show", args: "REMEDY", min: 1, max: 1,
+			summary: "one remedy, by id or name",
+			example: `remedium remedies show "belladonna 30ch"`,
+			run:     withRemedy(func(c *call, id int) error { return c.get(path("/remedies/%d", id), remedyView) }),
+		},
+		{
+			name: "remedies add", args: "NAME", min: 1, max: 1, post: true,
+			summary: "add a remedy the inventory does not have yet",
+			notes:   "The server normalizes the name. If the remedy exists the answer is already_exists with its id: use `remedies add-tube` on that one.",
+			example: "remedium remedies add Belladonna --potency 30 --scale CH --total-granules 80 --brand Boiron",
+			flags:   remedyFlags(true),
+			run: func(c *call) error {
+				body := c.fields()
+				body["name"] = c.args[0]
+				return c.send("POST", "/remedies", body, remedyView)
+			},
+		},
+		{
+			name: "remedies edit", args: "REMEDY", min: 1, max: 1,
+			summary: "correct a remedy's data; an empty value clears a field",
+			notes:   "To change the stock use `remedies adjust`: it leaves an audit trail.",
+			example: `remedium remedies edit 12 --location "Kitchen drawer" --expires-on 2027-06-30`,
+			flags:   append([]flagDef{{name: "name", value: "NAME", field: "name", usage: "new name"}}, remedyFlags(false)...),
+			run: func(c *call) error {
+				body, err := c.changes()
+				if err != nil {
+					return err
+				}
+				return withRemedy(func(c *call, id int) error {
+					return c.send("PATCH", path("/remedies/%d", id), body, remedyView)
+				})(c)
+			},
+		},
+		{
+			name: "remedies remove", args: "REMEDY", min: 1, max: 1,
+			summary: "delete a remedy without prescriptions or adjustments",
+			example: "remedium remedies remove 12",
+			run: withRemedy(func(c *call, id int) error {
+				return c.send("DELETE", path("/remedies/%d", id), nil, lineView("Remedy removed."))
+			}),
+		},
+		{
+			name: "remedies adjust", args: "REMEDY", min: 1, max: 1, post: true,
+			summary: "correct the stock: spilled, lost, damaged or recounted granules",
+			notes:   "Give exactly one of --new-granules, --delta and --fraction-remaining.",
+			example: `remedium remedies adjust "belladonna 30ch" --type spillage --delta -10 --reason "dropped the tube"`,
+			flags: []flagDef{
+				{name: "type", value: "TYPE", field: "type", required: true, choices: []string{"spillage", "lost_tube", "recount", "damage", "other"}, usage: "spillage, lost_tube, recount, damage or other"},
+				{name: "new-granules", value: "N", kind: kindInt, field: "new_granules", usage: "the stock is now N"},
+				{name: "delta", value: "N", kind: kindInt, field: "delta", usage: "add N granules, or take them off when negative"},
+				{name: "fraction-remaining", value: "F", kind: kindNumber, field: "fraction_remaining", usage: "the stock is now this share of the capacity, 0 to 1"},
+				{name: "reason", value: "TEXT", field: "reason", usage: "note for the audit trail"},
+			},
+			run: adjust,
+		},
+		{
+			name: "remedies adjustments", args: "REMEDY", min: 1, max: 1, paged: true,
+			summary: "the stock corrections of a remedy, newest first",
+			example: "remedium remedies adjustments 12",
+			run: withRemedy(func(c *call, id int) error {
+				return c.list(path("/remedies/%d/adjustments", id), c.query(), listView("No adjustments.",
+					"ID", "id", "WHEN", "created_at", "TYPE", "type", "FROM", "previous_granules", "TO", "new_granules", "DELTA", "delta", "BY", "user", "REASON", "reason"))
+			}),
+		},
+		{
+			name: "remedies add-tube", args: "REMEDY", min: 1, max: 1, post: true,
+			summary: "record a newly bought tube: capacity and stock grow",
+			example: `remedium remedies add-tube "belladonna 30ch" --granules 80`,
+			flags: []flagDef{
+				{name: "granules", value: "N", kind: kindInt, field: "granules", usage: "granules per tube (default: what the brand usually holds)"},
+				{name: "tubes", value: "N", kind: kindInt, field: "tubes", usage: "how many tubes (default 1)"},
+			},
+			run: withRemedy(func(c *call, id int) error {
+				return c.send("POST", path("/remedies/%d/tubes", id), c.fields(), stockView)
+			}),
+		},
+		{
+			name: "remedies want", args: "REMEDY", min: 1, max: 1,
+			summary: "put a remedy on the shopping list",
+			example: `remedium remedies want "nux vomica 200k"`,
+			run: withRemedy(func(c *call, id int) error {
+				return c.send("PUT", path("/remedies/%d/restock", id), nil, lineView("{display_name} is on the shopping list."))
+			}),
+		},
+		{
+			name: "remedies unwant", args: "REMEDY", min: 1, max: 1,
+			summary: "take the request off the shopping list; low stock still shows there",
+			example: `remedium remedies unwant "nux vomica 200k"`,
+			run: withRemedy(func(c *call, id int) error {
+				return c.send("DELETE", path("/remedies/%d/restock", id), nil, lineView("{display_name} is no longer requested."))
+			}),
+		},
+		{
+			name: "shopping", paged: true,
+			summary: "what to buy: remedies running low or requested",
+			example: "remedium shopping --all",
+			run: func(c *call) error {
+				return c.list("/shopping-list", c.query(), listView("Nothing to buy.",
+					"ID", "id", "REMEDY", "display_name", "GRANULES", "{remaining_granules}/{total_granules}", "WHY", "reasons", "SUGGESTED", "suggested_granules"))
+			},
+		},
+		{
+			name: "dictionary", args: "QUERY", min: 1, max: -1,
+			summary: "find the canonical spelling of a remedy name",
+			example: "remedium dictionary bell",
+			run: func(c *call) error {
+				return c.get(withQuery("/dictionary", url.Values{"q": {strings.Join(c.args, " ")}}), listView("No such name.", "NAME", "name", "EXACT", "exact"))
+			},
+		},
+		{
+			name: "rx list", paged: true,
+			summary: "prescriptions, newest first",
+			example: "remedium rx list --status active --member Anna",
+			flags: []flagDef{
+				{name: "status", value: "STATUS", field: "status", choices: []string{"active", "completed", "cancelled"}, usage: "active, completed or cancelled"},
+				{name: "member", value: "MEMBER", usage: "of this member, by id or name"},
+				{name: "remedy", value: "REMEDY", usage: "of this remedy, by id or name"},
+			},
+			run: rxList,
+		},
+		{
+			name: "rx show", args: "RX_ID", min: 1, max: 1,
+			summary: "one prescription with its progress and reminders",
+			example: "remedium rx show 7",
+			run: withID("the prescription id", func(c *call, id int) error {
+				return c.get(path("/prescriptions/%d", id), views(rxView, section("reminders", reminderList)))
+			}),
+		},
+		{
+			name: "rx add", args: "REMEDY", min: 1, max: 1, post: true,
+			summary: "prescribe a remedy; the whole course leaves the stock at once",
+			example: `remedium rx add "belladonna 30ch" --member Anna --granules-per-dose 5 --doses-per-day 2 --days 7 --reminders`,
+			flags: append([]flagDef{
+				{name: "member", value: "MEMBER", repeat: true, usage: "who takes it, by id or name; repeat for one prescription each"},
+			}, rxFlags(true)...),
+			run: rxAdd,
+		},
+		{
+			name: "rx edit", args: "RX_ID", min: 1, max: 1,
+			summary: "change an active prescription; the stock is reconciled",
+			example: "remedium rx edit 7 --days 10 --reminder-time 08:00 --reminder-time 20:00",
+			flags: append(append([]flagDef{
+				{name: "remedy", value: "REMEDY", usage: "another remedy, by id or name"},
+				{name: "member", value: "MEMBER", usage: "another member, by id or name; empty for nobody"},
+			}, rxFlags(false)...), flagDef{name: "no-reminders", kind: kindBool, usage: "turn reminders off"}),
+			run: rxEdit,
+		},
+		{
+			name: "rx cancel", args: "RX_ID", min: 1, max: 1, post: true,
+			summary: "cancel a prescription; unused granules return to the stock",
+			example: "remedium rx cancel 7",
+			run: withID("the prescription id", func(c *call, id int) error {
+				return c.send("POST", path("/prescriptions/%d/cancel", id), nil, rxView)
+			}),
+		},
+		{
+			name: "rx doses", args: "RX_ID", min: 1, max: 1, paged: true,
+			summary: "the doses recorded for a prescription",
+			example: "remedium rx doses 7",
+			run: withID("the prescription id", func(c *call, id int) error {
+				return c.list(path("/prescriptions/%d/doses", id), c.query(), listView("No doses recorded.",
+					"ID", "id", "WHEN", "recorded_at", "STATUS", "status", "SOURCE", "source", "REMINDER", "reminder_id", "BY", "user"))
+			}),
+		},
+		doseCommand("take", "taken"),
+		doseCommand("skip", "skipped"),
+		{
+			name: "reminders list", paged: true,
+			summary: "the reminders of a day (default today)",
+			example: "remedium reminders list --open",
+			flags: []flagDef{
+				{name: "date", value: "YYYY-MM-DD", field: "date", usage: "another day"},
+				{name: "open", kind: kindBool, field: "open", usage: "only those without an outcome"},
+			},
+			run: func(c *call) error { return c.list("/reminders", c.query(), reminderList) },
+		},
+		reminderCommand("take", "taken"),
+		reminderCommand("skip", "skipped"),
+		{
+			name: "reminders snooze", args: "REMINDER_ID", min: 1, max: 1, post: true,
+			summary: "remind again later",
+			example: "remedium reminders snooze 31 --minutes 45",
+			flags:   []flagDef{{name: "minutes", value: "N", kind: kindInt, field: "minutes", usage: "1 to 720 (default 30)"}},
+			run: withID("the reminder id", func(c *call, id int) error {
+				return c.send("POST", path("/reminders/%d/snooze", id), c.fields(), reminderView)
+			}),
+		},
+		{
+			name: "scans list", paged: true,
+			summary: "photos and lists of tubes, newest first",
+			example: "remedium scans list --status pending_review",
+			flags: []flagDef{{name: "status", value: "STATUS", field: "status", usage: "processing, pending_review, confirmed, cancelled or failed",
+				choices: []string{"processing", "pending_review", "confirmed", "cancelled", "failed"}}},
+			run: func(c *call) error {
+				return c.list("/scans", c.query(), listView("No scans.",
+					"ID", "id", "CREATED", "created_at", "STATUS", "status", "SOURCE", "source", "PHOTO", "has_image", "ITEMS", "item_count", "KNOWN", "known_count"))
+			},
+		},
+		{
+			name: "scans show", args: "SCAN_ID", min: 1, max: 1,
+			summary: "one scan with its items; `known` ones are already in the inventory",
+			example: "remedium scans show 9",
+			run:     withScan(func(c *call, id int) error { return c.get(path("/scans/%d", id), scanView) }),
+		},
+		{
+			name: "scans image", args: "SCAN_ID", min: 1, max: 1,
+			summary: "save the photo of a scan as JPEG",
+			example: "remedium scans image 9 -o tray.jpg",
+			flags:   []flagDef{{name: "output", value: "FILE", required: true, usage: "where to write it; - for stdout (short: -o)"}},
+			run:     withScan(scanImage),
+		},
+		{
+			name: "scans upload", args: "PHOTO", min: 1, max: 1, post: true,
+			summary: "upload a photo of a tray of tubes",
+			notes:   "By default the app's own vision model reads the photo. If you can look at the photo yourself use --no-llm, then `scans add-items`; or give what you saw at once with --items.",
+			example: "remedium scans upload tray.jpg --no-llm",
+			flags: append([]flagDef{
+				{name: "no-llm", kind: kindBool, usage: "store the photo without analysing it"},
+				{name: "items", value: "FILE", usage: "JSON list of the tubes on the photo, - for stdin; implies --no-llm"},
+			}, waitFlags()...),
+			run: scanUpload,
+		},
+		{
+			name: "scans import", args: "FILE", min: 1, max: 1, post: true,
+			summary: "create a scan from a JSON list of tubes, without photo or LLM (- for stdin)",
+			notes:   itemsNote,
+			example: `echo '[{"remedy_name":"Belladonna","potency":"30","scale":"CH"}]' | remedium scans import -`,
+			run: func(c *call) error {
+				items, err := c.readItems(c.args[0])
+				if err != nil {
+					return err
+				}
+				return c.send("POST", "/scans", items, scanView)
+			},
+		},
+		{
+			name: "scans add-items", args: "SCAN_ID FILE", min: 2, max: 2, post: true,
+			summary: "append tubes to a scan under review from a JSON list (- for stdin)",
+			notes:   itemsNote,
+			example: "remedium scans add-items 9 tubes.json",
+			run: withScan(func(c *call, id int) error {
+				items, err := c.readItems(c.args[1])
+				if err != nil {
+					return err
+				}
+				return c.send("POST", path("/scans/%d/items", id), items, scanView)
+			}),
+		},
+		{
+			name: "scans edit-item", args: "SCAN_ID ITEM_ID", min: 2, max: 2,
+			summary: "correct one tube of a scan under review",
+			example: "remedium scans edit-item 9 41 --potency 200 --scale K",
+			flags: []flagDef{
+				{name: "remedy-name", value: "NAME", field: "remedy_name", usage: "remedy name"},
+				{name: "potency", value: "P", field: "potency", usage: "potency, e.g. 30"},
+				{name: "scale", value: "S", field: "scale", usage: "CH, K, LM, DH, D or X"},
+				{name: "brand", value: "BRAND", field: "brand", usage: "brand"},
+				{name: "tube-type", value: "TYPE", field: "tube_type", usage: "tube type"},
+				{name: "estimated-granules", value: "N", kind: kindInt, field: "estimated_granules", usage: "granules in the tube"},
+				{name: "confidence", value: "F", kind: kindNumber, field: "confidence", usage: "0 to 1"},
+			},
+			run: withScanItem(func(c *call, itemPath string) error {
+				body, err := c.changes()
+				if err != nil {
+					return err
+				}
+				return c.send("PATCH", itemPath, body, scanView)
+			}),
+		},
+		{
+			name: "scans remove-item", args: "SCAN_ID ITEM_ID", min: 2, max: 2,
+			summary: "drop one tube from a scan under review",
+			example: "remedium scans remove-item 9 41",
+			run:     withScanItem(func(c *call, itemPath string) error { return c.send("DELETE", itemPath, nil, scanView) }),
+		},
+		{
+			name: "scans confirm", args: "SCAN_ID", min: 1, max: 1, post: true,
+			summary: "merge a scan into the inventory: this adds granules",
+			notes:   "One of --only-new and --all is mandatory. Confirming a second photo of the same tray with --all doubles its stock.",
+			example: "remedium scans confirm 9 --only-new",
+			flags: []flagDef{
+				{name: "only-new", kind: kindBool, usage: "add only remedies the inventory does not have yet"},
+				{name: "all", kind: kindBool, usage: "add every tube, also to remedies already in stock"},
+			},
+			run: withScan(scanConfirm),
+		},
+		{
+			name: "scans cancel", args: "SCAN_ID", min: 1, max: 1, post: true,
+			summary: "discard a scan",
+			example: "remedium scans cancel 9",
+			run: withScan(func(c *call, id int) error {
+				return c.send("POST", path("/scans/%d/cancel", id), nil, scanView)
+			}),
+		},
+		{
+			name: "scans retry", args: "SCAN_ID", min: 1, max: 1, post: true,
+			summary: "let the app's vision model read a failed or empty photo again",
+			example: "remedium scans retry 9 --wait",
+			flags:   waitFlags(),
+			run: withScan(func(c *call, id int) error {
+				if err := c.checkWait(); err != nil {
+					return err
+				}
+				res, err := c.sendFor("POST", path("/scans/%d/retry", id), nil, 0)
+				if err != nil {
+					return err
+				}
+				return c.showScan(res)
+			}),
+		},
+		{
+			name: "ask", args: "TEXT", min: 1, max: -1, post: true,
+			summary: "let the app's own LLM act on plain language, in any language",
+			notes:   "For callers without a model of their own: an agent should use the direct commands. Actions that change stock come back with choices to confirm with `remedium choose`.",
+			example: `remedium ask "how much belladonna do we have?"`,
+			run: func(c *call) error {
+				return c.askLLM("/ask", map[string]any{"text": strings.Join(c.args, " ")})
+			},
+		},
+		{
+			name: "choose", args: "CHOICE", min: 1, max: 1, post: true,
+			summary: "execute a choice offered by `ask` in the last 10 minutes",
+			example: "remedium choose confirm_prescription",
+			run:     func(c *call) error { return c.askLLM("/ask/choice", map[string]any{"choice": c.args[0]}) },
+		},
+		{
+			name: "api", args: "METHOD PATH", min: 2, max: 2, post: true,
+			summary: "send any request to the API and print the answer as it is",
+			example: `remedium api POST /remedies/12/tubes --data '{"granules":80}'`,
+			flags:   []flagDef{{name: "data", value: "JSON", usage: "request body: JSON, @FILE, or - for stdin"}},
+			run:     rawAPI,
+		},
+		{
+			name: "guide", local: true,
+			summary: "how an LLM agent should work with this program",
+			example: "remedium guide",
+			run:     func(c *call) error { return c.document(guide, map[string]any{"guide": guide}) },
+		},
+		{
+			name: "version", local: true,
+			summary: "print the version",
+			example: "remedium version",
+			run:     func(c *call) error { return c.document(version, map[string]any{"version": version}) },
+		},
+		{
+			name: "help", args: "[COMMAND]", max: 2, local: true,
+			summary: "help on a command; with --json the whole command tree",
+			example: "remedium help scans upload",
+			run:     func(c *call) error { return c.help() },
+		},
+	}
+}
+
+const itemsNote = `The file is a list of { "remedy_name", "potency", "scale", "brand"?, "tube_type"?, "estimated_granules"?, "confidence"? }, at most 100; if one is invalid none is stored.`
+
+func remedyFlags(adding bool) []flagDef {
+	return []flagDef{
+		{name: "potency", value: "P", field: "potency", required: adding, usage: "potency, e.g. 30"},
+		{name: "scale", value: "S", field: "scale", required: adding, usage: "CH, K, LM, DH, D or X"},
+		{name: "total-granules", value: "N", kind: kindInt, field: "total_granules", required: adding, usage: "capacity: granules when full"},
+		{name: "remaining-granules", value: "N", kind: kindInt, field: "remaining_granules", usage: "granules left (a new remedy is full by default)"},
+		{name: "brand", value: "BRAND", field: "brands", repeat: true, usage: "brand; repeat for several"},
+		{name: "location", value: "PLACE", field: "location", usage: "where it is kept"},
+		{name: "expires-on", value: "YYYY-MM-DD", field: "expires_on", usage: "expiry date"},
+	}
+}
+
+func rxFlags(adding bool) []flagDef {
+	return []flagDef{
+		{name: "granules-per-dose", value: "N", kind: kindInt, field: "granules_per_dose", required: adding, usage: "granules in one dose"},
+		{name: "doses-per-day", value: "N", kind: kindInt, field: "doses_per_day", required: adding, usage: "doses a day"},
+		{name: "days", value: "N", kind: kindInt, field: "days", required: adding, usage: "length of the course"},
+		{name: "reminder-time", value: "HH:MM", field: "reminder_times", repeat: true, usage: "remind at this time; repeat for several"},
+		{name: "reminders", kind: kindBool, field: "reminders", usage: "remind at sensible times"},
+	}
+}
+
+func waitFlags() []flagDef {
+	return []flagDef{
+		{name: "wait", kind: kindBool, usage: "wait until the vision model is done"},
+		{name: "timeout", value: "SECONDS", kind: kindInt, usage: "how long --wait waits (default 180)"},
+	}
+}
+
+func doseCommand(verb, status string) *command {
+	return &command{
+		name: "dose " + verb, args: "RX_ID", min: 1, max: 1, post: true,
+		summary: "record a dose of a prescription as " + status,
+		notes:   "Without --reminder it answers today's latest open reminder, if there is one. The stock does not change: the course was deducted when prescribed.",
+		example: "remedium dose " + verb + " 7",
+		flags:   []flagDef{{name: "reminder", value: "ID", kind: kindInt, field: "reminder_id", usage: "the reminder this dose answers"}},
+		run: withID("the prescription id", func(c *call, id int) error {
+			body := c.fields()
+			body["status"] = status
+			return c.send("POST", path("/prescriptions/%d/doses", id), body,
+				lineView("Dose {dose.status}. Progress: {progress.taken} taken, {progress.skipped} skipped of {progress.scheduled}."))
+		}),
+	}
+}
+
+func reminderCommand(verb, status string) *command {
+	return &command{
+		name: "reminders " + verb, args: "REMINDER_ID", min: 1, max: 1, post: true,
+		summary: "answer a reminder: dose " + status + "; answering again corrects it",
+		example: "remedium reminders " + verb + " 31",
+		run: withID("the reminder id", func(c *call, id int) error {
+			return c.send("POST", path("/reminders/%d/outcome", id), map[string]any{"status": status}, reminderView)
+		}),
+	}
+}
+
+func withID(what string, run func(*call, int) error) func(*call) error {
+	return func(c *call) error {
+		id, err := c.id(0, what)
+		if err != nil {
+			return err
+		}
+		return run(c, id)
+	}
+}
+
+func withScan(run func(*call, int) error) func(*call) error { return withID("the scan id", run) }
+
+func withScanItem(run func(c *call, itemPath string) error) func(*call) error {
+	return withScan(func(c *call, scan int) error {
+		item, err := c.id(1, "the item id")
+		if err != nil {
+			return err
+		}
+		return run(c, path("/scans/%d/items/%d", scan, item))
+	})
+}
+
+func withRemedy(run func(*call, int) error) func(*call) error {
+	return func(c *call) error {
+		id, err := c.remedyID(c.args[0])
+		if err != nil {
+			return err
+		}
+		return run(c, id)
+	}
+}
+
+func withMember(run func(*call, int) error) func(*call) error {
+	return func(c *call) error {
+		id, err := c.memberID(c.args[0])
+		if err != nil {
+			return err
+		}
+		return run(c, id)
+	}
+}
+
+var (
+	statusView = detailView(
+		"User", "user.email", "Family", "family.name", "Token", "{token.name} ({token.access})",
+		"Remedies", "counts.remedies", "Low stock", "counts.low_stock", "To restock", "counts.to_restock", "Expiring", "counts.expiring",
+		"Active prescriptions", "counts.active_prescriptions", "Scans to review", "counts.scans_to_review", "Open doses today", "counts.doses_open_today")
+	familyView = detailView("Family", "{name} (id {id})", "Low stock below", "{low_stock_threshold_percent}%")
+	memberView = detailView("Member", "{name} (id {id})", "Active prescriptions", "active_prescriptions")
+	remedyView = detailView(
+		"Remedy", "{display_name} (id {id})", "Granules", "{remaining_granules} of {total_granules} ({fill_percent}%)",
+		"Low stock", "low_stock", "Requested", "restock_requested", "Brands", "brands", "Location", "location",
+		"Expires", "expires_on", "Expired", "expired")
+	stockView = lineView("{remedy.display_name} (id {remedy.id}): {adjustment.previous_granules} -> {adjustment.new_granules} granules, capacity {remedy.total_granules}.")
+	rxView    = detailView(
+		"Prescription", "{id} ({status})", "Remedy", "{remedy.display_name} (id {remedy.id})", "Member", "member.name",
+		"Dose", "{granules_per_dose} granules, {doses_per_day} a day, {days} days", "Course", "{total_granules} granules",
+		"From", "started_at", "To", "ends_at", "Reminders", "reminder_times",
+		"Progress", "{progress.taken} taken, {progress.skipped} skipped of {progress.scheduled} (adherence {progress.adherence_percent}%)")
+	reminderView = detailView("Reminder", "{id} at {scheduled_at}", "Remedy", "{remedy.display_name}, {granules} granules", "Member", "member.name", "Prescription", "prescription_id", "Outcome", "outcome")
+	reminderList = listView("No reminders.",
+		"ID", "id", "WHEN", "scheduled_at", "REMEDY", "remedy.display_name", "GRANULES", "granules", "MEMBER", "member.name", "RX", "prescription_id", "OUTCOME", "outcome")
+	itemList = listView("",
+		"ITEM", "id", "REMEDY", "remedy_name", "POTENCY", "{potency}{scale}", "BRAND", "brand", "GRANULES", "estimated_granules", "CONFIDENCE", "confidence", "KNOWN", "known")
+	scanView = views(
+		detailView("Scan", "{id} ({status})", "Source", "source", "Photo", "has_image", "Items", "{item_count}, {known_count} already in the inventory"),
+		section("items", itemList))
+)
+
+func rxLines(w io.Writer, data any) {
+	listView("No prescriptions.",
+		"ID", "id", "STATUS", "status", "REMEDY", "remedy.display_name", "MEMBER", "member.name",
+		"DOSE", "{granules_per_dose} x {doses_per_day}/day x {days}d", "TAKEN", "{progress.taken}/{progress.scheduled}", "ENDS", "ends_at")(w, data)
+}
+
+func (c *call) document(content string, data any) error {
+	if c.bool("json") {
+		return writeJSON(c.stdout, map[string]any{"data": data})
+	}
+	_, err := fmt.Fprintln(c.stdout, strings.TrimSpace(content))
+	return err
+}
