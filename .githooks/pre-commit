@@ -1,0 +1,16 @@
+#!/bin/sh
+# Quick checks on the files being committed. The full run is in pre-push.
+#
+# Enabled by bin/setup (core.hooksPath=.githooks).
+# Skip once with: git commit --no-verify
+set -e
+
+staged() { git diff --cached --name-only -z --diff-filter=ACMR -- "$@"; }
+
+staged '*.rb' '*.rake' Gemfile Rakefile config.ru | xargs -0 -r bin/rubocop --force-exclusion --format quiet
+
+unformatted=$(staged 'cli/*.go' | xargs -0 -r gofmt -l)
+if [ -n "$unformatted" ]; then
+  printf 'Not formatted, run gofmt -w:\n%s\n' "$unformatted" >&2
+  exit 1
+fi

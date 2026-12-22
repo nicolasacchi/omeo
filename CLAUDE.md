@@ -6,6 +6,7 @@
 bundle config set --local path 'vendor/bundle'  # First time only
 bin/dev                    # Start dev server (Puma + Tailwind)
 bin/rails test             # Run all tests (Minitest, parallel)
+bin/ci                     # Every check: style, security, Rails, CLI and browser tests (config/ci.rb)
 bin/rails db:migrate       # Run pending migrations
 bin/rails db:seed          # Seed brand defaults + demo data
 bin/rails console          # Rails console
@@ -155,6 +156,7 @@ app/views/prescriptions/_form.html.erb              # Shared prescription form
 
 ## Testing
 
+- **Local CI**: `.githooks/pre-commit` (RuboCop and gofmt on staged files) and `.githooks/pre-push` (`bin/ci`), enabled per clone by `bin/setup`. They are the gate that counts: GitHub Actions refuses jobs once the account's free minutes for private repos are used up. Do not use `--no-verify` to get past a failure.
 - Framework: Minitest (Rails default). `config.i18n.raise_on_missing_translations = true`
   in test + development, so any missing i18n key fails the build / 500s in dev.
 - **E2E**: Playwright (`e2e/*.spec.js`, `playwright.config.js`). Run with `npx playwright test`

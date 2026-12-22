@@ -70,6 +70,8 @@ Visit http://localhost:3000. Demo account: `demo@remedium.test` / `password123`
 
 ## Testing
 
+`bin/ci` runs every check. `bin/setup` enables the git hooks in `.githooks`: a quick style check on commit, `bin/ci` before a push (about a minute; `git push --no-verify` skips it).
+
 ```bash
 bin/rails test                # Rails tests
 npx playwright test           # Browser tests

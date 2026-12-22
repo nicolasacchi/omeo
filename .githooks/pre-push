@@ -1,0 +1,20 @@
+#!/bin/sh
+# Runs the whole CI (config/ci.rb) before anything reaches GitHub: private repos
+# have limited Actions minutes, so the checks there may not run at all.
+# It checks the working tree, uncommitted changes included.
+#
+# Enabled by bin/setup (core.hooksPath=.githooks).
+# Skip once with: git push --no-verify
+set -e
+
+# One line per ref on stdin; an all-zero local id is a deletion, nothing to check.
+pushing=
+while read -r _ local_id _ _; do
+  case $local_id in *[!0]*) pushing=1 ;; esac
+done
+[ -n "$pushing" ] || exit 0
+
+# Git points these at this repository; a test that runs git must not inherit them.
+for v in $(git rev-parse --local-env-vars); do unset "$v"; done
+
+exec bin/ci
