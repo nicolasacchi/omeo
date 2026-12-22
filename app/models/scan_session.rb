@@ -7,7 +7,7 @@ class ScanSession < ApplicationRecord
   has_many :scan_items, dependent: :destroy
   has_one_attached :image
 
-  enum :source, { web: 0, telegram: 1 }
+  enum :source, { web: 0, telegram: 1, api: 2 }
   enum :status, { processing: 0, pending_review: 1, confirmed: 2, cancelled: 3, failed: 4 }
 
   # Validate the uploaded image only at creation (the web upload path). Status

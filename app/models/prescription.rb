@@ -58,6 +58,40 @@ class Prescription < ApplicationRecord
     end
   end
 
+  # Prescribes the same course to every given member (or to nobody in
+  # particular), all or nothing: stock and reminders are booked for everyone or
+  # for no one. Raises InsufficientStock or ActiveRecord::RecordInvalid.
+  def self.prescribe!(family:, user:, remedy:, members: [], **attributes)
+    prescriptions = transaction do
+      (members.presence || [ nil ]).map do |member|
+        new(family: family, user: user, remedy: remedy, family_member: member, **attributes).tap do |rx|
+          rx.validate!
+          rx.save_and_deduct!
+          rx.schedule_reminders!
+        end
+      end
+    end
+    LowStockChecker.check_after_change(remedy)
+    prescriptions
+  end
+
+  # Applies edited attributes, moving stock between the old and the new plan
+  # and rebuilding the reminders still to come. Raises NotActive,
+  # InsufficientStock or ActiveRecord::RecordInvalid.
+  def revise!(attributes)
+    old_remedy = remedy
+    old_total = total_deducted
+    assign_attributes(attributes)
+
+    Prescription.transaction do
+      validate!
+      recalculate_and_reconcile_inventory!(old_remedy, old_total)
+      reminders.destroy_all
+      schedule_reminders!
+    end
+    LowStockChecker.check_after_change(remedy)
+  end
+
   def calculate_total_deducted
     self.total_deducted = granules_per_dose * doses_per_day * days
   end

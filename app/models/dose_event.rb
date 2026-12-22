@@ -10,7 +10,7 @@ class DoseEvent < ApplicationRecord
   belongs_to :user, optional: true
 
   enum :status, { taken: 0, skipped: 1 }
-  enum :source, { web: 0, telegram: 1 }
+  enum :source, { web: 0, telegram: 1, api: 2 }
 
   validates :recorded_at, presence: true
 

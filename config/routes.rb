@@ -53,5 +53,51 @@ Rails.application.routes.draw do
     post :generate_telegram_token
   end
 
+  resources :api_tokens, only: [ :create, :destroy ]
+
+  # JSON API for external agents and the `remedium` CLI (doc/api.md)
+  namespace :api, defaults: { format: :json } do
+    namespace :v1 do
+      root "meta#index"
+      get "me", to: "meta#me"
+      get "activity", to: "meta#activity"
+      resource :family, only: [ :show, :update ]
+      resources :members, only: [ :index, :show, :create, :update, :destroy ]
+
+      resources :remedies, only: [ :index, :show, :create, :update, :destroy ] do
+        resources :adjustments, only: [ :index, :create ]
+        resources :tubes, only: [ :create ]
+        resource :restock, only: [ :update, :destroy ]
+      end
+      get "shopping-list", to: "restocks#index"
+      get "dictionary", to: "dictionary#index"
+
+      resources :prescriptions, only: [ :index, :show, :create, :update ] do
+        post :cancel, on: :member
+        resources :doses, only: [ :index, :create ]
+      end
+      resources :reminders, only: [ :index ] do
+        member do
+          post :outcome
+          post :snooze
+        end
+      end
+
+      resources :scans, only: [ :index, :show, :create ] do
+        member do
+          get :image
+          post :retry
+          post :confirm
+          post :cancel
+        end
+        resources :items, only: [ :create, :update, :destroy ], controller: "scan_items"
+      end
+
+      # The app's own LLM; every other endpoint works on the data directly.
+      post "ask", to: "ask#create"
+      post "ask/choice", to: "ask#choice"
+    end
+  end
+
   post "telegram/webhook", to: "telegram_webhook#receive"
 end

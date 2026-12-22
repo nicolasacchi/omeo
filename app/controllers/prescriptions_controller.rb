@@ -36,41 +36,19 @@ class PrescriptionsController < ApplicationController
   def create
     remedy = current_family.remedies.find(prescription_params[:remedy_id])
     members = resolve_family_members(prescription_params[:family_member_ids])
-    attrs = prescription_params.except(:remedy_id, :family_member_ids)
+    attrs = prescription_params.except(:remedy_id, :family_member_ids).to_h.symbolize_keys
 
-    @prescription = build_prescription(attrs, remedy, members.first)
-    @prescription.calculate_total_deducted
-    per_person = @prescription.total_deducted
-    total_needed = per_person * [ members.size, 1 ].max
+    @prescription = Prescription.new(remedy: remedy, family_member: members.first, **attrs)
 
-    if members.size > 1
-      if remedy.remaining_granules < total_needed
-        raise Prescription::InsufficientStock, "have #{remedy.remaining_granules}, need #{total_needed}"
-      end
-
-      created = []
-      Prescription.transaction do
-        members.each do |member|
-          rx = build_prescription(attrs, remedy, member)
-          rx.save_and_deduct!
-          created << rx
-        end
-      end
-      created.each(&:schedule_reminders!)
-      LowStockChecker.check_after_change(remedy)
-      redirect_to prescriptions_path, notice: t("flash.prescriptions.created", granules: total_needed)
-    else
-      @prescription.save_and_deduct!
-      @prescription.schedule_reminders!
-      LowStockChecker.check_after_change(@prescription.remedy)
-      redirect_to @prescription, notice: t("flash.prescriptions.created", granules: @prescription.total_deducted)
-    end
+    created = Prescription.prescribe!(family: current_family, user: current_user, remedy: remedy, members: members, **attrs)
+    redirect_to created.one? ? created.first : prescriptions_path,
+      notice: t("flash.prescriptions.created", granules: created.sum(&:total_deducted))
   rescue Prescription::InsufficientStock
     load_form_data
     flash.now[:alert] = t("flash.prescriptions.insufficient_stock_create",
       remedy: remedy.display_name,
       available: remedy.remaining_granules,
-      needed: total_needed)
+      needed: @prescription.calculate_total_deducted * [ members.size, 1 ].max)
     render :new, status: :unprocessable_entity
   rescue ActiveRecord::RecordInvalid => e
     load_form_data
@@ -92,21 +70,13 @@ class PrescriptionsController < ApplicationController
   end
 
   def update
-    old_remedy = @prescription.remedy
-    old_total = @prescription.total_deducted
-
-    @prescription.assign_attributes(prescription_params.except(:remedy_id, :family_member_ids))
-    @prescription.remedy = current_family.remedies.find(prescription_params[:remedy_id])
     # A Prescription has exactly one family_member; if the (shared) multi-select
     # form yields more than one id during an edit, only the first is honored.
-    @prescription.family_member = resolve_family_members(prescription_params[:family_member_ids]).first
-
-    Prescription.transaction do
-      @prescription.recalculate_and_reconcile_inventory!(old_remedy, old_total)
-      @prescription.reminders.destroy_all
-      @prescription.schedule_reminders!
-    end
-    LowStockChecker.check_after_change(@prescription.remedy)
+    @prescription.revise!(
+      **prescription_params.except(:remedy_id, :family_member_ids).to_h.symbolize_keys,
+      remedy: current_family.remedies.find(prescription_params[:remedy_id]),
+      family_member: resolve_family_members(prescription_params[:family_member_ids]).first
+    )
     redirect_to @prescription, notice: t("flash.prescriptions.updated")
   rescue Prescription::NotActive
     # Cancelled/completed concurrently between the before_action and the lock.
@@ -164,14 +134,6 @@ class PrescriptionsController < ApplicationController
     ids = Array(raw_ids).reject(&:blank?).map(&:to_i).uniq
     return [] if ids.empty?
     current_family.family_members.find(ids)
-  end
-
-  def build_prescription(attrs, remedy, member)
-    rx = current_family.prescriptions.build(attrs)
-    rx.user = current_user
-    rx.remedy = remedy
-    rx.family_member = member
-    rx
   end
 
   def load_form_data

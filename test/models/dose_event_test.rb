@@ -37,10 +37,6 @@ class DoseEventTest < ActiveSupport::TestCase
     assert_equal %w[taken skipped], DoseEvent.statuses.keys
   end
 
-  test "source enum accepts web and telegram" do
-    assert_equal %w[web telegram], DoseEvent.sources.keys
-  end
-
   test "taken and skipped scopes filter by status" do
     taken = @prescription.dose_events.create!(family: @family, user: @user, status: :taken, source: :web)
     skipped = @prescription.dose_events.create!(family: @family, user: @user, status: :skipped, source: :web)

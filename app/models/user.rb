@@ -16,6 +16,7 @@ class User < ApplicationRecord
   # than nullifying (there's nothing useful to keep a subscription around for
   # once its owning user is gone).
   has_many :push_subscriptions, dependent: :destroy
+  has_many :api_tokens, dependent: :destroy
   # Invites this user SENT (invited_by_id FK) -- destroying them on account
   # deletion is fine, unlike prescriptions/adjustments there's no shared
   # family data at stake here, just a pending invite.
