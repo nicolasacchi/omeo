@@ -23,9 +23,18 @@ class InventoryAdjustmentTest < ActiveSupport::TestCase
     refute adj.valid?
   end
 
-  test "type_label returns humanized adjustment type" do
+  test "type_label follows the current locale" do
     adj = InventoryAdjustment.new(adjustment_type: :lost_tube)
     assert_equal "Lost tube", adj.type_label
+    I18n.with_locale(:it) { assert_equal "Tubo perso", adj.type_label }
+  end
+
+  test "every adjustment type has a label" do
+    InventoryAdjustment.adjustment_types.each_key do |type|
+      I18n.available_locales.each do |locale|
+        assert I18n.exists?("inventory_adjustments.types.#{type}", locale, fallback: false), "#{type} has no #{locale} label"
+      end
+    end
   end
 
   test "recent scope returns ordered by newest first" do

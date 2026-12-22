@@ -4,12 +4,18 @@ class ScanSessionsController < ApplicationController
 
   SCAN_RATE_LIMIT_PER_MINUTE = 5
 
+  def index
+    scope = current_family.scan_sessions.with_attached_image.order(created_at: :desc, id: :desc)
+    @pagy, @scan_sessions = pagy(scope)
+    @item_counts = ScanItem.where(scan_session_id: @scan_sessions.map(&:id)).group(:scan_session_id).count
+  end
+
   def new
     @scan_session = ScanSession.new
   end
 
   def create
-    if rate_limited?("web_scan_rate:#{current_user.id}", SCAN_RATE_LIMIT_PER_MINUTE)
+    if scan_rate_limited?
       redirect_to new_scan_session_path, alert: t("flash.scan_sessions.rate_limited")
       return
     end
@@ -32,12 +38,26 @@ class ScanSessionsController < ApplicationController
   def show
     @scan_session = current_family.scan_sessions.find(params[:id])
     @scan_items = @scan_session.scan_items.order(:id)
+    @known_item_ids = @scan_session.pending_review? ? @scan_session.known_items.map(&:id) : []
+  end
+
+  def retry
+    @scan_session = current_family.scan_sessions.find(params[:id])
+
+    if scan_rate_limited?
+      redirect_to scan_session_path(@scan_session), alert: t("flash.scan_sessions.rate_limited")
+    elsif @scan_session.restart_processing!
+      ProcessScanJob.perform_later(@scan_session.id)
+      redirect_to scan_session_path(@scan_session), notice: t("flash.scan_sessions.processing")
+    else
+      redirect_to scan_session_path(@scan_session), alert: t("flash.scan_sessions.not_retryable")
+    end
   end
 
   def confirm
     @scan_session = current_family.scan_sessions.find(params[:id])
-    if @scan_session.confirm_and_merge!
-      redirect_to remedies_path, notice: t("flash.scan_sessions.confirmed", added: @scan_session.scan_items.count)
+    if (merged = @scan_session.confirm_and_merge!(only_new: params[:only_new] == "1"))
+      redirect_to remedies_path, notice: t("flash.scan_sessions.confirmed", added: merged.size)
     else
       redirect_to scan_session_path(@scan_session), alert: t("flash.scan_sessions.already_processed")
     end
@@ -56,9 +76,12 @@ class ScanSessionsController < ApplicationController
 
   private
 
+  # Uploads and retries each cost a vision call, so they share one budget.
+  def scan_rate_limited?
+    rate_limited?("web_scan_rate:#{current_user.id}", SCAN_RATE_LIMIT_PER_MINUTE)
+  end
+
   # Per-key sliding-window throttle (mirrors TelegramWebhookController#rate_limited?).
-  # Guards the web upload path, which otherwise had no cap while the Telegram
-  # photo path is limited to 5/min.
   def rate_limited?(key, limit)
     count = Rails.cache.increment(key, 1, expires_in: 1.minute, initial: 0)
     # Fail open if the cache store can't count (e.g. null_store): a throttle

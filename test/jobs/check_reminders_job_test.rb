@@ -62,6 +62,69 @@ class CheckRemindersJobTest < ActiveJob::TestCase
     assert reminder.reload.delivered_at.present?
   end
 
+  test "an Italian user gets the reminder in Italian with the dose buttons" do
+    users(:sofia).update!(locale: "it")
+    reminder = @rx.reminders.create!(scheduled_at: 5.minutes.ago, channel: :telegram)
+
+    CheckRemindersJob.new.perform
+
+    assert_equal "💊 È ora di prendere Belladonna 30CH — 3 granuli", @sent.first[:text]
+    buttons = @sent.first[:reply_markup][:inline_keyboard].flatten.map { |button| button[:callback_data] }
+    assert_equal %w[taken skipped snooze].map { |action| "dose:#{action}:#{reminder.id}" }, buttons
+  end
+
+  test "a snoozed reminder is delivered again once the snooze is over" do
+    reminder = @rx.reminders.create!(scheduled_at: 5.minutes.ago, channel: :telegram)
+    CheckRemindersJob.new.perform
+    reminder.reload.snooze!(30.minutes)
+
+    CheckRemindersJob.new.perform
+    assert_equal 1, @sent.length
+
+    travel(31.minutes) { CheckRemindersJob.new.perform }
+    assert_equal 2, @sent.length
+  end
+
+  test "a dose that was already answered is not reminded" do
+    reminder = @rx.reminders.create!(scheduled_at: 5.minutes.ago, channel: :telegram)
+    reminder.record_outcome!(status: "taken", user: users(:sofia), source: :web)
+
+    CheckRemindersJob.new.perform
+
+    assert_empty @sent
+  end
+
+  test "a reminder whose creator deleted their account does not stop the later ones" do
+    orphan_rx = Prescription.create!(
+      family: families(:rossi), remedy: remedies(:belladonna), user: users(:marco),
+      granules_per_dose: 3, doses_per_day: 3, days: 3, reminders_enabled: true
+    )
+    orphan = orphan_rx.reminders.create!(scheduled_at: 1.hour.ago, channel: :telegram)
+    orphan_rx.update_column(:user_id, nil)
+    reminder = @rx.reminders.create!(scheduled_at: 1.hour.ago, channel: :telegram)
+
+    CheckRemindersJob.new.perform
+
+    assert_equal 1, @sent.length
+    assert reminder.reload.delivered?
+    refute orphan.reload.delivered?
+    assert_equal 0, orphan.delivery_attempts
+  end
+
+  test "a reminder that raises while being sent does not stop the later ones" do
+    calls = 0
+    TelegramNotifier.singleton_class.define_method(:send_message) do |**_args|
+      calls += 1
+      raise "boom" if calls == 1
+      true
+    end
+    2.times { @rx.reminders.create!(scheduled_at: 1.hour.ago, channel: :telegram) }
+
+    CheckRemindersJob.new.perform
+
+    assert_equal 2, calls
+  end
+
   test "at-most-once: a second run does not re-fire an already-delivered reminder" do
     @rx.reminders.create!(scheduled_at: 1.hour.ago, channel: :telegram)
 
@@ -167,6 +230,7 @@ class CheckRemindersJobTest < ActiveJob::TestCase
 
   test "delivers a due reminder via web push to a push-only user (no telegram link) when web push is configured" do
     Thread.current[:_push_configured] = true
+    users(:marco).update!(locale: "it")
     rx = Prescription.create!(
       family: families(:rossi), remedy: remedies(:belladonna), user: users(:marco),
       granules_per_dose: 2, doses_per_day: 2, days: 2, reminders_enabled: true
@@ -179,6 +243,10 @@ class CheckRemindersJobTest < ActiveJob::TestCase
     assert_empty @sent, "marco has no telegram link"
     assert_equal 1, @push_sent.length
     assert_equal sub.endpoint, @push_sent.first[:endpoint]
+    assert_equal(
+      { "title" => "Promemoria dose", "body" => "È ora di prendere Belladonna 30CH — 2 granuli", "data" => { "url" => "/prescriptions/#{rx.id}" } },
+      JSON.parse(@push_sent.first[:message])
+    )
     assert reminder.reload.delivered_at.present?
   end
 

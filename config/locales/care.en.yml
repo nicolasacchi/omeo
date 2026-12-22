@@ -1,0 +1,32 @@
+# Dashboard to-dos (scans, expiries, today's doses) and the family member page.
+en:
+  dashboard:
+    index:
+      scans_waiting:
+        one: "%{count} scan is waiting for your review."
+        other: "%{count} scans are waiting for your review."
+      scans_waiting_cta: "Review"
+      expiring_title: "Expired or expiring soon"
+      expired_on: "Expired on %{date}"
+      expires_on: "Expires on %{date}"
+      quick_shopping_list: "Shopping list (%{count})"
+      dose_taken: "Taken"
+      dose_skip: "Skip"
+      outcome_taken: "Taken"
+      outcome_skipped: "Skipped"
+  family_members:
+    show:
+      back: "Settings"
+      active_title: "Active courses"
+      active_empty: "No active courses."
+      past_title: "Past courses"
+      past_empty: "No past courses yet."
+      top_title: "Most used remedies"
+      top_empty: "No remedies prescribed yet."
+      progress_label: "Doses recorded for %{name}"
+      adherence: "Adherence %{percent}%"
+      doses: "%{taken} of %{total} doses taken, %{skipped} skipped"
+      started: "Started %{date}"
+      prescriptions_count:
+        one: "%{count} prescription"
+        other: "%{count} prescriptions"

@@ -5,12 +5,19 @@
 # change measurable (pass rate, precision/recall, latency) instead of the
 # hand-run benchmarks in doc/prompt-testing-results.md. Both degrade
 # gracefully (print a message, exit 0) when a required API key or fixture is
-# absent, so they never break a keyless environment.
+# absent, so they never break a keyless environment. LLM_PROVIDERS=<name>
+# restricts a run to a single provider.
 #
 # This file (lib/tasks/*) is excluded from Zeitwerk autoloading
 # (config.autoload_lib(ignore: %w[assets tasks])), so EvalHarness is a plain
 # top-level module defined here rather than an app/ autoloaded constant.
 module EvalHarness
+  NO_PROVIDER = "skipped: set OPENROUTER_API_KEY or LUMO_API_KEY (and check LLM_PROVIDERS) to run against a live provider."
+
+  def self.provider_configured?
+    Llm::Provider.chain.any?
+  end
+
   # AiRouter#build_messages walks conversation.state_data and (via
   # context_flags_line -> pending_scan?) @user.telegram_conversations, so the
   # eval needs REAL ActiveRecord User/Family/TelegramConversation records, not
@@ -18,10 +25,6 @@ module EvalHarness
   # always rolled back (see the task body) so none of this ever persists.
   module Router
     module_function
-
-    def key_present?
-      ENV["AI_ROUTER_API_KEY"].presence || ENV["GLM_API_KEY"].presence
-    end
 
     # Fuzzy subset match: every expected key must be present on the live
     # action's params with a "close enough" value. Deliberately loose (case-
@@ -72,8 +75,8 @@ module EvalHarness
     # #parse_action / #validate_action are private, so `send` is used here the
     # same way the existing adapter/router test suites already do — this task
     # must not edit ai_router.rb to make them public). Returns
-    # [raw_llm_content, validated_action_or_nil]; nil action means the LLM
-    # transport itself failed (:timeout/:error), not a parse/whitelist miss.
+    # [raw_llm_content, validated_action_or_nil, "provider/model"]; nil action
+    # means no provider answered (:timeout/:error), not a parse/whitelist miss.
     def route(user, message, pending_flags)
       conversation = user.telegram_conversations.create!(
         chat_id: "eval-harness",
@@ -85,21 +88,18 @@ module EvalHarness
 
       router = Telegram::AiRouter.new(user, "eval-harness")
       messages = router.send(:build_messages, conversation)
-      content = Telegram::LlmClient.new.chat(messages)
-      return [ content, nil ] unless content.is_a?(String)
+      client = Telegram::LlmClient.new
+      content = client.chat(messages)
+      return [ content, nil, nil ] unless content.is_a?(String)
 
       action = router.send(:parse_action, content)
       action = router.send(:validate_action, action)
-      [ content, action ]
+      [ content, action, client.answered_by ]
     end
   end
 
   module Vision
     module_function
-
-    def key_present?
-      ENV["VISION_API_KEY"].presence || ENV["KIMI_API_KEY"].presence
-    end
 
     # Normalizes a (name, potency, scale) row into a comparable triple —
     # case/whitespace-insensitive on name, canonical-uppercase on scale — so
@@ -121,8 +121,8 @@ namespace :eval do
       next
     end
 
-    unless EvalHarness::Router.key_present?
-      puts "eval:router — skipped: set AI_ROUTER_API_KEY (or GLM_API_KEY) to run against the live router LLM."
+    unless EvalHarness.provider_configured?
+      puts "eval:router — #{EvalHarness::NO_PROVIDER}"
       next
     end
 
@@ -145,7 +145,7 @@ namespace :eval do
       cases.each_with_index do |c, i|
         t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         begin
-          content, action = EvalHarness::Router.route(user, c["message"], c["pending_flags"])
+          content, action, answered_by = EvalHarness::Router.route(user, c["message"], c["pending_flags"])
         rescue => e
           elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0
           puts "##{i + 1} ERROR (#{elapsed.round(2)}s) #{c["message"].inspect} — #{e.class}: #{e.message}"
@@ -165,7 +165,7 @@ namespace :eval do
         pass = action_ok && params_ok
 
         status = pass ? "PASS" : "FAIL"
-        puts "##{i + 1} #{status} (#{elapsed.round(2)}s) #{c["message"].inspect} -> #{action["action"].inspect} #{action["params"].inspect} " \
+        puts "##{i + 1} #{status} (#{elapsed.round(2)}s, #{answered_by}) #{c["message"].inspect} -> #{action["action"].inspect} #{action["params"].inspect} " \
              "(expected #{c["expected_action"].inspect} #{c["expected_params_subset"].inspect})"
         results << { pass: pass, elapsed: elapsed }
       end
@@ -198,8 +198,8 @@ namespace :eval do
       next
     end
 
-    unless EvalHarness::Vision.key_present?
-      puts "eval:vision — skipped: set VISION_API_KEY (or KIMI_API_KEY) to run against the live vision API."
+    unless EvalHarness.provider_configured?
+      puts "eval:vision — #{EvalHarness::NO_PROVIDER}"
       next
     end
 
@@ -242,7 +242,7 @@ namespace :eval do
 
       precision = (tp + fp).zero? ? 1.0 : tp.to_f / (tp + fp)
       recall = (tp + fn).zero? ? 1.0 : tp.to_f / (tp + fn)
-      puts "#{filename} (#{elapsed.round(1)}s): precision=#{precision.round(2)} recall=#{recall.round(2)} tp=#{tp} fp=#{fp} fn=#{fn}"
+      puts "#{filename} (#{elapsed.round(1)}s, #{adapter.answered_by}): precision=#{precision.round(2)} recall=#{recall.round(2)} tp=#{tp} fp=#{fp} fn=#{fn}"
     end
 
     unless scored_any

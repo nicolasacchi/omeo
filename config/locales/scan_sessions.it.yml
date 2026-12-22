@@ -1,0 +1,47 @@
+it:
+  flash:
+    scan_sessions:
+      not_retryable: "Questa scansione non può essere ripetuta."
+  scan_sessions:
+    index:
+      title: "Scansioni"
+      new: "Nuova scansione"
+      date_format: "%d/%m/%Y alle %H:%M"
+      photo_alt: "Foto della scansione del %{date}"
+      source_web: "Web"
+      source_telegram: "Telegram"
+      items:
+        one: "%{count} tubo"
+        other: "%{count} tubi"
+      pagination_label: "Paginazione scansioni"
+      empty_title: "Nessuna scansione"
+      empty_body: "Fotografa i tuoi tubi di rimedi per aggiungerli all'inventario."
+    new:
+      past_scans: "Scansioni precedenti"
+    show:
+      back_to_scans: "Scansioni"
+      analyzing_note: "Questa pagina si aggiorna da sola appena la foto è stata letta."
+      known_badge: "In inventario"
+      known_notice:
+        one: "%{count} di questi tubi è già in inventario: confermandolo, i suoi granuli si sommano alla scorta attuale."
+        other: "%{count} di questi tubi sono già in inventario: confermandoli, i loro granuli si sommano alla scorta attuale."
+      add_only_new: "Aggiungi solo i nuovi (%{count})"
+      add_all: "Aggiungi tutti (%{count})"
+      retry: "Analizza di nuovo questa foto"
+      new_photo: "Carica una nuova foto"
+      confirmed_summary:
+        one: "Scansione confermata: %{count} tubo rilevato."
+        other: "Scansione confermata: %{count} tubi rilevati."
+  telegram:
+    scan_results:
+      found:
+        one: "📋 Ho trovato %{count} rimedio:"
+        other: "📋 Ho trovato %{count} rimedi:"
+      known:
+        one: "%{count} è già in inventario: aggiungerlo di nuovo ne aumenta la scorta."
+        other: "%{count} sono già in inventario: aggiungerli di nuovo ne aumenta la scorta."
+      item: "%{number}. %{name} %{dilution}%{brand} — %{granules} granuli %{mark}"
+      instructions: "Usa i pulsanti qui sotto, oppure rispondi con le correzioni (es. \"3 Nux Vomica 200 K\")."
+      empty: "Non ho riconosciuto nessun rimedio in questa foto. Inviane una più nitida e ben illuminata, oppure riprova con questa foto dall'app web."
+      failed: "La scansione non è riuscita. Invia di nuovo la foto."
+      failed_retryable: "La scansione non è riuscita. Puoi ripeterla dall'app web, senza inviare di nuovo la foto."

@@ -57,7 +57,8 @@ class Reminder < ApplicationRecord
     WebPushConfig.configured? && prescription.user.push_subscriptions.any?
   end
 
+  # A creator who deleted their account leaves the prescription without a user.
   def deliverable?
-    telegram_deliverable? || push_deliverable?
+    prescription.user.present? && (telegram_deliverable? || push_deliverable?)
   end
 end

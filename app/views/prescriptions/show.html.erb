@@ -65,9 +65,7 @@
     <% total = @prescription.total_scheduled_doses %>
     <% recorded_pct = total.zero? ? 0 : ((@prescription.doses_recorded.to_f / total) * 100).round.clamp(0, 100) %>
 
-    <div class="w-full bg-stone-100 rounded-full h-2.5 mb-4" role="progressbar" aria-valuenow="<%= recorded_pct %>" aria-valuemin="0" aria-valuemax="100" aria-label="<%= t(".progress_bar_label") %>">
-      <div class="bg-emerald-500 h-2.5 rounded-full" style="width: <%= recorded_pct %>%"></div>
-    </div>
+    <%= tag.progress value: recorded_pct, max: 100, "aria-label": t(".progress_bar_label"), class: "block w-full h-2.5 mb-4 accent-emerald-600" %>
 
     <dl class="grid grid-cols-3 gap-4 text-sm mb-4">
       <div>

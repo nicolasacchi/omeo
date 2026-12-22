@@ -20,6 +20,13 @@ class Remedy < ApplicationRecord
   scope :name_matches, ->(query) {
     where("name LIKE ? ESCAPE '\\'", "%#{sanitize_sql_like(query.to_s)}%")
   }
+  # Inventory search box: every word must appear in "Name 30CH", in any order,
+  # the same rule search_controller.js applies while typing.
+  scope :search, ->(query) {
+    query.to_s.split.reduce(all) do |scope, word|
+      scope.where("name || ' ' || potency || scale LIKE ? ESCAPE '\\'", "%#{sanitize_sql_like(word)}%")
+    end
+  }
   scope :low_stock, ->(threshold_percent) {
     where("total_granules > 0 AND (remaining_granules * 100.0 / total_granules) < ?", threshold_percent)
   }

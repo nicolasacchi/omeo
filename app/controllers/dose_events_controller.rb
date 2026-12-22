@@ -7,24 +7,19 @@ class DoseEventsController < ApplicationController
 
     status = params[:status].to_s
     unless DoseEvent.statuses.key?(status)
-      return redirect_to @prescription, alert: t("flash.dose_events.invalid_status")
+      return redirect_back_or_to @prescription, alert: t("flash.dose_events.invalid_status")
     end
 
-    # Tenant + course integrity: a reminder_id, if given, must belong to THIS
-    # prescription -- .find (not find_by) so a foreign/garbage id 404s rather
-    # than silently attaching the wrong reminder.
-    reminder = params[:reminder_id].present? ? @prescription.reminders.find(params[:reminder_id]) : nil
-
-    @prescription.dose_events.create!(
-      family: current_family,
-      user: current_user,
-      reminder: reminder,
-      status: status,
-      source: :web,
-      recorded_at: Time.current
-    )
+    if params[:reminder_id].present?
+      # Scoped to THIS prescription, and .find rather than find_by, so a
+      # foreign/garbage id 404s instead of logging against the wrong reminder.
+      reminder = @prescription.reminders.find(params[:reminder_id])
+      reminder.record_outcome!(status: status, user: current_user, source: :web)
+    else
+      @prescription.log_dose!(status: status, user: current_user, source: :web)
+    end
 
     notice = status == "taken" ? t("flash.dose_events.recorded_taken") : t("flash.dose_events.recorded_skipped")
-    redirect_to @prescription, notice: notice
+    redirect_back_or_to @prescription, notice: notice
   end
 end

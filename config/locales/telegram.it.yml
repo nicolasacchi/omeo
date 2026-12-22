@@ -63,8 +63,6 @@ it:
       scan:
         no_active_to_correct: "Nessuna scansione attiva da correggere."
         no_active_to_confirm: "Nessuna scansione attiva da confermare."
-        no_active_to_cancel: "Nessuna scansione attiva da annullare."
-        not_found: "Sessione di scansione non trovata."
         already_confirmed: "Quella scansione era già stata confermata."
         updated: "Aggiornato.\n\n%{lines}\n\nScrivi 'conferma' per aggiungere all'inventario o fai altre correzioni."
         confirmed: "%{count} rimedi aggiunti all'inventario!"

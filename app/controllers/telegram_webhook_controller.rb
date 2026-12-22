@@ -6,6 +6,7 @@ class TelegramWebhookController < ApplicationController
   SCAN_RATE_LIMIT_PER_MINUTE = 5
   LINK_RATE_LIMIT_PER_MINUTE = 10
   UNLINKED_RATE_LIMIT_PER_MINUTE = 10
+  HINT_RATE_LIMIT_PER_MINUTE = 5
 
   def receive
     unless verify_webhook_secret
@@ -19,7 +20,9 @@ class TelegramWebhookController < ApplicationController
       return
     end
 
-    if (message = update["message"]).is_a?(Hash)
+    if duplicate?(update["update_id"])
+      Rails.logger.info("Telegram webhook: dropped duplicate update #{update["update_id"]}")
+    elsif (message = update["message"]).is_a?(Hash)
       handle_message(message)
     elsif (callback = update["callback_query"]).is_a?(Hash)
       handle_callback(callback)
@@ -40,6 +43,21 @@ class TelegramWebhookController < ApplicationController
   rescue JSON::ParserError => e
     Rails.logger.warn("Telegram webhook: malformed JSON (#{e.message})")
     nil
+  end
+
+  # Telegram re-sends an update when our answer is slow (an LLM reply can take
+  # 25 s), often while the first copy is still running: claim the id up front.
+  # Stores also return false when the write itself failed, so only an entry that
+  # is really there marks a duplicate; dropping a genuine message is worse than
+  # answering twice.
+  def duplicate?(update_id)
+    return false if update_id.nil?
+
+    key = "telegram_update:#{update_id}"
+    Rails.cache.write(key, 1, unless_exist: true, expires_in: 1.hour) == false && Rails.cache.exist?(key)
+  rescue => e
+    Rails.logger.warn("Telegram webhook: duplicate check failed (#{e.class} #{e.message})")
+    false
   end
 
   def handle_message(message)
@@ -74,8 +92,14 @@ class TelegramWebhookController < ApplicationController
     end
 
     Current.set(family: user.family) do
-      if message["photo"].is_a?(Array) && message["photo"].any?
-        handle_photo(user, chat_id, message["photo"])
+      if (image = image_in(message))
+        handle_photo(user, chat_id, image)
+        return
+      end
+
+      if text.blank?
+        return if rate_limited?("telegram_hint_rate:#{user.id}", HINT_RATE_LIMIT_PER_MINUTE)
+        reply(chat_id, t("telegram.delivery.unsupported_message", locale: locale_for(user)))
         return
       end
 
@@ -84,12 +108,21 @@ class TelegramWebhookController < ApplicationController
         return
       end
 
-      Telegram::AiRouter.new(user, chat_id).process(text || "")
+      Telegram::AiRouter.new(user, chat_id).process(text)
     end
   end
 
-  # Callback data never routes through the LLM. Stale "yes" button presses
-  # cannot hijack a later action via model classification.
+  # The largest size of a photo, or an image sent as a file (uncompressed, so it
+  # reads better). nil when the message carries no image we can scan.
+  def image_in(message)
+    photos = message["photo"]
+    return photos.last if photos.is_a?(Array) && photos.any?
+
+    document = message["document"]
+    return unless document.is_a?(Hash) && document["mime_type"].to_s.start_with?("image/")
+    document if document["file_size"].to_i <= ScanSession::MAX_IMAGE_BYTES
+  end
+
   def handle_callback(callback)
     data = callback["data"].is_a?(String) ? callback["data"] : nil
     message = callback["message"] || {}
@@ -100,9 +133,8 @@ class TelegramWebhookController < ApplicationController
     user = User.find_by(telegram_chat_id: chat_id)
     return unless user
 
-    Current.set(family: user.family) do
-      dispatch_callback(user, chat_id, data)
-    end
+    handled = Current.set(family: user.family) { Telegram::Callbacks.new(user, chat_id).handle(data) }
+    TelegramNotifier.remove_keyboard(chat_id: chat_id, message_id: message["message_id"]) if handled
   ensure
     if callback_id.present?
       begin
@@ -110,20 +142,6 @@ class TelegramWebhookController < ApplicationController
       rescue => e
         Rails.logger.warn("answer_callback_query failed: #{e.message}")
       end
-    end
-  end
-
-  # Strict whitelist (Telegram::AiRouter::CALLBACK_ACTIONS) — only known
-  # action codes are dispatched, and straight to AiRouter's own confirm/cancel
-  # handlers (bypassing the LLM entirely: there's nothing for the model to
-  # interpret in a button press, and confirm/cancel reuse the same
-  # claim_pending! CAS as the typed "yes"/"no" path, so a double-tap safely
-  # no-ops instead of double-executing).
-  def dispatch_callback(user, chat_id, data)
-    if Telegram::AiRouter::CALLBACK_ACTIONS.include?(data)
-      Telegram::AiRouter.new(user, chat_id).dispatch_callback!(data)
-    else
-      Rails.logger.info("Unknown callback data: #{data.first(50).inspect}")
     end
   end
 
@@ -164,15 +182,14 @@ class TelegramWebhookController < ApplicationController
     reply(chat_id, t("telegram.webhook.link_conflict", locale: locale_for(user)))
   end
 
-  def handle_photo(user, chat_id, photos)
+  def handle_photo(user, chat_id, image)
     if rate_limited?("telegram_scan_rate:#{user.id}", SCAN_RATE_LIMIT_PER_MINUTE)
       reply(chat_id, t("telegram.webhook.photo_rate_limited", locale: locale_for(user)))
       return
     end
 
-    last = photos.last.is_a?(Hash) ? photos.last : nil
-    file_id = last && last["file_id"].is_a?(String) ? last["file_id"] : nil
-    unless file_id
+    file_id = image["file_id"] if image.is_a?(Hash)
+    unless file_id.is_a?(String)
       reply(chat_id, t("telegram.webhook.photo_unreadable", locale: locale_for(user)))
       return
     end
@@ -185,7 +202,7 @@ class TelegramWebhookController < ApplicationController
       status: :processing
     )
 
-    conversation = user.telegram_conversations.create!(
+    user.telegram_conversations.create!(
       chat_id: chat_id,
       flow: "scan_correction",
       scan_session_id: scan_session.id,

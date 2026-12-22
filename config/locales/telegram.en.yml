@@ -69,8 +69,6 @@ en:
       scan:
         no_active_to_correct: "No active scan to correct."
         no_active_to_confirm: "No active scan to confirm."
-        no_active_to_cancel: "No active scan to cancel."
-        not_found: "Scan session not found."
         already_confirmed: "That scan was already confirmed."
         updated: "Updated.\n\n%{lines}\n\nSay 'confirm' to add to inventory or make more corrections."
         confirmed: "%{count} remedies added to inventory!"

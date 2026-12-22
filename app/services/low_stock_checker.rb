@@ -41,7 +41,10 @@ class LowStockChecker
     @family.users.where.not(telegram_chat_id: nil).find_each do |user|
       TelegramNotifier.send_message(
         chat_id: user.telegram_chat_id,
-        text: "⚠️ Low stock: #{TelegramNotifier.escape_html(@remedy.display_name)} — #{@remedy.remaining_granules} granules remaining (#{@remedy.fill_percentage.to_i}%)"
+        text: I18n.t("telegram.delivery.low_stock",
+          locale: user.locale, raise: true,
+          remedy: TelegramNotifier.escape_html(@remedy.display_name),
+          count: @remedy.remaining_granules, percent: @remedy.fill_percentage.to_i)
       )
     end
   end

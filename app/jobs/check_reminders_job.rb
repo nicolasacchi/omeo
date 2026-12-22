@@ -4,7 +4,10 @@ class CheckRemindersJob < ApplicationJob
   MAX_DELIVERY_ATTEMPTS = 5
 
   def perform
-    Reminder.due.includes(prescription: [ :remedy, :family_member, { user: [ :family, :push_subscriptions ] } ]).find_each do |reminder|
+    # A dose can be answered on the web before its reminder goes out (or while it
+    # is snoozed); reminding anyway would invite a double dose.
+    Reminder.due.where.missing(:dose_event)
+      .includes(prescription: [ :remedy, :family_member, { user: [ :family, :push_subscriptions ] } ]).find_each do |reminder|
       deliver_reminder(reminder)
     end
   end
@@ -35,7 +38,7 @@ class CheckRemindersJob < ApplicationJob
     user = prescription.user
 
     telegram_attempted = user.telegram_chat_id.present?
-    telegram_ok = telegram_attempted ? deliver_telegram(prescription, user) : false
+    telegram_ok = telegram_attempted ? deliver_telegram(reminder, prescription, user) : false
 
     push_attempted = reminder.push_deliverable?
     push_ok = push_attempted ? deliver_web_push(reminder, prescription, user) : false
@@ -53,18 +56,23 @@ class CheckRemindersJob < ApplicationJob
     Rails.logger.error("Reminder delivery failed for #{reminder.id}: #{e.class} #{e.message}")
   end
 
-  def deliver_telegram(prescription, user)
-    remedy = prescription.remedy
+  def deliver_telegram(reminder, prescription, user)
+    # The names in the text come from users and the message is sent with
+    # parse_mode=HTML: escape them, or a stray < > & makes Telegram reject the
+    # whole send and silently drops the dose reminder.
+    TelegramNotifier.send_message(
+      chat_id: user.telegram_chat_id,
+      text: "💊 #{TelegramNotifier.escape_html(reminder_text(prescription, user.locale))}",
+      reply_markup: Telegram::Keyboards.dose(reminder, locale: user.locale)
+    )
+  end
+
+  def reminder_text(prescription, locale)
+    args = { locale: locale, raise: true, remedy: prescription.remedy.display_name, count: prescription.granules_per_dose }
     member = prescription.family_member
+    return I18n.t("telegram.delivery.dose_reminder", **args) unless member
 
-    # Dynamic names are interpolated into a parse_mode=HTML message; escape them
-    # so a < > & in a member or remedy name can't break tag balance (which makes
-    # Telegram reject the whole send and silently drop the dose reminder).
-    text = "💊 Time for "
-    text += "#{TelegramNotifier.escape_html(member.name)}'s " if member
-    text += "#{TelegramNotifier.escape_html(remedy.display_name)} — #{prescription.granules_per_dose} granules"
-
-    TelegramNotifier.send_message(chat_id: user.telegram_chat_id, text: text)
+    I18n.t("telegram.delivery.dose_reminder_for_member", member: member.name, **args)
   end
 
   # Sends to every subscription the user has (a browser push endpoint is
@@ -73,13 +81,11 @@ class CheckRemindersJob < ApplicationJob
   # (404/410 -- WebPush::InvalidSubscription / ExpiredSubscription) is deleted
   # so future runs stop wasting a delivery attempt on a dead endpoint.
   def deliver_web_push(reminder, prescription, user)
-    remedy = prescription.remedy
-    member = prescription.family_member
-
-    body = String.new("Time for ")
-    body << "#{member.name}'s " if member
-    body << "#{remedy.display_name} — #{prescription.granules_per_dose} granules"
-    payload = { title: "Remedium", body: body }.to_json
+    payload = {
+      title: I18n.t("telegram.delivery.dose_reminder_title", locale: user.locale, raise: true),
+      body: reminder_text(prescription, user.locale),
+      data: { url: Rails.application.routes.url_helpers.prescription_path(prescription) }
+    }.to_json
 
     # Plain #each (not #find_each, which always re-queries in batches) so this
     # reuses the push_subscriptions preloaded by #perform's includes instead

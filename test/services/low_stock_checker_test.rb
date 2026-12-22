@@ -25,6 +25,17 @@ class LowStockCheckerTest < ActiveSupport::TestCase
     assert_match(/Nux Vomica/, @sent.first[:text])
   end
 
+  test "alerts each member in their own language and points to the shopping list" do
+    users(:sofia).update!(locale: "it")
+    users(:marco).update!(telegram_chat_id: "67890")
+
+    LowStockChecker.new(remedies(:nux_vomica)).check!
+
+    texts = @sent.to_h { |message| [ message[:chat_id], message[:text] ] }
+    assert_match(/12 granuli rimasti \(15%\).*lista della spesa/m, texts["12345"])
+    assert_match(/12 granules remaining \(15%\).*shopping list/m, texts["67890"])
+  end
+
   test "sends nothing when the remedy is above the low-stock threshold" do
     # bianchi_arnica is 80/80 = 100%.
     LowStockChecker.new(remedies(:bianchi_arnica)).check!

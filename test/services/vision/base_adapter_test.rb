@@ -5,14 +5,10 @@ class Vision::BaseAdapterTest < ActiveSupport::TestCase
     @adapter = Vision::BaseAdapter.new
   end
 
-  # Minimal stand-in for a Faraday response (Struct can't have a `success?`
-  # member name), used to exercise handle_vision_response's status branching.
-  def fake_response(status, body = {})
-    Object.new.tap do |o|
-      o.define_singleton_method(:success?) { status.between?(200, 299) }
-      o.define_singleton_method(:status) { status }
-      o.define_singleton_method(:body) { body }
-    end
+  # [ potency, scale ] of the parsed tube, or nil when it was rejected.
+  def dilution(potency, scale)
+    raw = [ { remedy_name: "Sulphur", potency: potency, scale: scale } ].to_json
+    @adapter.send(:parse_response, raw).first&.values_at(:potency, :scale)
   end
 
   test "parse_response accepts canonical scale + potency" do
@@ -23,10 +19,43 @@ class Vision::BaseAdapterTest < ActiveSupport::TestCase
     assert_equal "CH", out[0][:scale]
   end
 
-  test "parse_response rejects items with non-canonical scale (e.g. MK as scale)" do
-    raw = '[{"remedy_name":"Nux Vomica","potency":"1MK","scale":"MK","brand":"Boiron","confidence":0.9}]'
-    out = @adapter.send(:parse_response, raw)
-    assert_equal 0, out.length, "row with non-canonical scale should be rejected"
+  test "reads a high-potency code given as the scale" do
+    {
+      [ nil, "MK" ] => "MK", [ "", "MK" ] => "MK", [ "1", "MK" ] => "MK", [ 1, "MK" ] => "MK",
+      [ "10", "MK" ] => "XMK", [ 50, "mk" ] => "LMK",
+      [ "MK", "MK" ] => "MK", [ "XMK", "XMK" ] => "XMK", [ "LMK", "LMK" ] => "LMK",
+      [ nil, "XMK" ] => "XMK", [ "", "LMK" ] => "LMK", [ "1MK", "MK" ] => "MK"
+    }.each do |(potency, scale), code|
+      assert_equal [ code, "K" ], dilution(potency, scale), "potency=#{potency.inspect} scale=#{scale.inspect}"
+    end
+  end
+
+  test "reads a high-potency code written with a number in the potency" do
+    { "1MK" => "MK", "10MK" => "XMK", "50MK" => "LMK", "10 mk" => "XMK" }.each do |potency, code|
+      [ nil, "K" ].each do |scale|
+        assert_equal [ code, "K" ], dilution(potency, scale), "potency=#{potency.inspect} scale=#{scale.inspect}"
+      end
+    end
+  end
+
+  test "splits a scale glued to the potency when the scale is blank or equal" do
+    {
+      [ "30CH", nil ] => %w[30 CH], [ "30CH", "CH" ] => %w[30 CH], [ "30 ch", "Ch" ] => %w[30 CH],
+      [ "200 K", "" ] => %w[200 K], [ "200K", "K" ] => %w[200 K],
+      [ "6LM", nil ] => %w[6 LM], [ "6LM", "LM" ] => %w[6 LM],
+      [ "6DH", nil ] => %w[6 DH], [ "6D", nil ] => %w[6 D], [ "6X", "X" ] => %w[6 X]
+    }.each do |(potency, scale), expected|
+      assert_equal expected, dilution(potency, scale), "potency=#{potency.inspect} scale=#{scale.inspect}"
+    end
+  end
+
+  test "rejects dilutions that are conflicting, incomplete or not a dilution" do
+    [
+      [ "abc", "CH" ], [ "abc", nil ], [ "30", "Q" ], [ "30CH", "K" ], [ "10MK", "CH" ], [ "30", "MK" ],
+      [ "10", "XMK" ], [ "30", nil ], [ nil, "CH" ], [ "CH", "CH" ], [ nil, nil ]
+    ].each do |potency, scale|
+      assert_nil dilution(potency, scale), "potency=#{potency.inspect} scale=#{scale.inspect}"
+    end
   end
 
   test "parse_response rejects items with malformed potency" do
@@ -78,43 +107,18 @@ class Vision::BaseAdapterTest < ActiveSupport::TestCase
     assert_equal "Belladonna", out[0][:remedy_name]
   end
 
-  # A non-2xx response must raise a domain error (not silently return []), so a
-  # transient API failure can't masquerade as an empty tray.
-  test "handle_vision_response raises TransientError on 429 and 5xx" do
-    [ 429, 500, 503 ].each do |status|
-      assert_raises(Vision::TransientError, "status #{status} should be retryable") do
-        @adapter.send(:handle_vision_response, fake_response(status), "Test")
-      end
-    end
-  end
-
-  test "handle_vision_response raises ApiError on a non-retryable 4xx" do
-    [ 400, 401, 403 ].each do |status|
-      assert_raises(Vision::ApiError, "status #{status} should be a hard failure") do
-        @adapter.send(:handle_vision_response, fake_response(status), "Test")
-      end
-    end
-  end
-
-  test "handle_vision_response parses content on success" do
-    body = { "choices" => [ { "message" => { "content" => '[{"remedy_name":"Belladonna","potency":"30","scale":"CH","confidence":0.9}]' } } ] }
-    out = @adapter.send(:handle_vision_response, fake_response(200, body), "Test")
-    assert_equal 1, out.length
-    assert_equal "Belladonna", out[0][:remedy_name]
-  end
-
   test "parse_response logs warnings on rejection" do
     io = StringIO.new
     original = Rails.logger
     Rails.logger = ActiveSupport::Logger.new(io)
-    raw = '[{"remedy_name":"Bad","potency":"1MK","scale":"MK","brand":null,"confidence":0.5}]'
+    raw = '[{"remedy_name":"Bad","potency":"30","scale":"Q","brand":null,"confidence":0.5}]'
     @adapter.send(:parse_response, raw)
     assert_match(/Vision: rejecting/, io.string)
   ensure
     Rails.logger = original
   end
 
-  # --- L3: unparseable vs. genuinely-empty taxonomy ---------------------
+  # --- unparseable vs. genuinely-empty taxonomy ---------------------
 
   test "parse_response raises Vision::TransientError on unparseable non-blank content" do
     assert_raises(Vision::TransientError) do
@@ -127,12 +131,13 @@ class Vision::BaseAdapterTest < ActiveSupport::TestCase
     assert_equal [], out
   end
 
-  test "parse_response returns [] without raising on blank content" do
-    out = @adapter.send(:parse_response, "   ")
-    assert_equal [], out
+  test "parse_response raises Vision::TransientError on blank or fence-only content" do
+    [ "   ", "```json\n```" ].each do |raw|
+      assert_raises(Vision::TransientError, raw.inspect) { @adapter.send(:parse_response, raw) }
+    end
   end
 
-  # --- L6: per-item field clamps -----------------------------------------
+  # --- per-item field clamps -----------------------------------------
 
   test "parse_response clamps an out-of-range confidence (9) to 1.0" do
     raw = '[{"remedy_name":"Belladonna","potency":"30","scale":"CH","confidence":9}]'
@@ -185,7 +190,7 @@ class Vision::BaseAdapterTest < ActiveSupport::TestCase
     assert_equal 120, out[0][:remedy_name].length
   end
 
-  # --- L9 nits: salvage + fence-strip fallback ----------------------------
+  # --- salvage + fence-strip fallback ----------------------------
 
   test "parse_response salvage keeps the final tube when only the closing ] is missing" do
     raw = '[{"remedy_name":"Belladonna","potency":"30","scale":"CH","confidence":0.9},' \
@@ -200,33 +205,5 @@ class Vision::BaseAdapterTest < ActiveSupport::TestCase
     out = @adapter.send(:parse_response, raw)
     assert_equal 1, out.length
     assert_equal "Belladonna", out[0][:remedy_name]
-  end
-
-  # --- L7: usage/elapsed-time observability -------------------------------
-
-  test "handle_vision_response logs usage token counts at info level" do
-    io = StringIO.new
-    original = Rails.logger
-    Rails.logger = ActiveSupport::Logger.new(io)
-    body = {
-      "choices" => [ { "message" => { "content" => "[]" } } ],
-      "usage" => { "prompt_tokens" => 123, "completion_tokens" => 45, "total_tokens" => 168 }
-    }
-    @adapter.send(:handle_vision_response, fake_response(200, body), "Test")
-    assert_match(/vision\.usage provider=Test prompt_tokens=123 completion_tokens=45 total_tokens=168/, io.string)
-  ensure
-    Rails.logger = original
-  end
-
-  test "handle_vision_response logs elapsed_ms when the caller supplies started_at" do
-    io = StringIO.new
-    original = Rails.logger
-    Rails.logger = ActiveSupport::Logger.new(io)
-    body = { "choices" => [ { "message" => { "content" => "[]" } } ] }
-    started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC) - 0.05
-    @adapter.send(:handle_vision_response, fake_response(200, body), "Test", started_at: started_at)
-    assert_match(/vision\.usage provider=Test .*elapsed_ms=\d+/, io.string)
-  ensure
-    Rails.logger = original
   end
 end

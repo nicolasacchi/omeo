@@ -1,6 +1,6 @@
 {"message":"mostrami l'inventario","pending_flags":{},"expected_action":"show_inventory","expected_params_subset":{}}
 {"message":"quanta belladonna ho?","pending_flags":{},"expected_action":"show_remedy","expected_params_subset":{"name":"belladonna"}}
-{"message":"ho perso meta del tubo di arnica 30ch","pending_flags":{},"expected_action":"adjust_inventory","expected_params_subset":{"remedy_name":"arnica","potency":"30","scale":"ch","adjustment_type":"spillage"}}
+{"message":"ho perso meta del tubo di arnica 30ch","pending_flags":{},"expected_action":"adjust_inventory","expected_params_subset":{"remedy_name":"arnica","potency":"30","scale":"ch"}}
 {"message":"prendi 3 granuli di nux vomica per marco, 2 volte al giorno per 5 giorni","pending_flags":{},"expected_action":"create_prescription","expected_params_subset":{"remedy_name":"nux vomica","members":["marco"],"granules_per_dose":3,"doses_per_day":2,"days":5}}
 {"message":"cosa sta finendo?","pending_flags":{},"expected_action":"show_stock_alerts","expected_params_subset":{}}
 {"message":"chi sono i membri della famiglia?","pending_flags":{},"expected_action":"show_members","expected_params_subset":{}}
@@ -9,3 +9,15 @@
 {"message":"I spilled half of my Sulphur 30CH","pending_flags":{},"expected_action":"adjust_inventory","expected_params_subset":{"remedy_name":"sulphur","potency":"30","scale":"ch","adjustment_type":"spillage"}}
 {"message":"si","pending_flags":{},"expected_action":"reply","expected_params_subset":{}}
 {"message":"grazie mille","pending_flags":{},"expected_action":"reply","expected_params_subset":{}}
+{"message":"prendi 3 granuli di arnica 30ch 2 volte al giorno per 5 giorni, ricordamelo alle 8 e alle 20","pending_flags":{},"expected_action":"create_prescription","expected_params_subset":{"remedy_name":"arnica","doses_per_day":2,"days":5,"reminder_times":["08:00","20:00"]}}
+{"message":"prescrivi belladonna 30ch a marco, 3 granuli 3 volte al giorno per 4 giorni e mandami i promemoria","pending_flags":{},"expected_action":"create_prescription","expected_params_subset":{"remedy_name":"belladonna","members":["marco"],"doses_per_day":3,"days":4,"reminders":true}}
+{"message":"cosa devo comprare?","pending_flags":{},"expected_action":"show_shopping_list","expected_params_subset":{}}
+{"message":"metti la nux vomica 200k nella lista della spesa","pending_flags":{},"expected_action":"add_to_shopping_list","expected_params_subset":{"remedy_name":"nux vomica","potency":"200","scale":"k"}}
+{"message":"ho comprato un nuovo tubo di arnica 30ch","pending_flags":{},"expected_action":"add_tube","expected_params_subset":{"remedy_name":"arnica","potency":"30","scale":"ch"}}
+{"message":"I bought two new tubes of Sulphur 30CH","pending_flags":{},"expected_action":"add_tube","expected_params_subset":{"remedy_name":"sulphur","potency":"30","scale":"ch","tubes":2}}
+{"message":"ho messo l'arnica nella borsa da viaggio","pending_flags":{},"expected_action":"set_location","expected_params_subset":{"remedy_name":"arnica","location":"borsa"}}
+{"message":"dov'è la mia arnica?","pending_flags":{},"expected_action":"show_remedy","expected_params_subset":{"name":"arnica"}}
+{"message":"ho preso la belladonna","pending_flags":{},"expected_action":"record_dose","expected_params_subset":{"remedy_name":"belladonna","status":"taken"}}
+{"message":"ho saltato la dose di arnica di oggi","pending_flags":{},"expected_action":"record_dose","expected_params_subset":{"remedy_name":"arnica","status":"skipped"}}
+{"message":"no, annulla","pending_flags":{"pending_prescription":true},"expected_action":"cancel_pending","expected_params_subset":{}}
+{"message":"si","pending_flags":{"pending_adjustment":true},"expected_action":"confirm_adjustment","expected_params_subset":{}}

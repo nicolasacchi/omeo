@@ -1,0 +1,74 @@
+<div class="max-w-3xl">
+  <div class="flex items-center gap-2 mb-6">
+    <%= link_to settings_path, class: "text-sm text-stone-500 hover:text-stone-700 inline-flex items-center gap-1" do %><%= icon(:arrow_left, css_class: "w-4 h-4") %><%= t(".back") %><% end %>
+  </div>
+
+  <h1 class="text-2xl font-bold text-stone-800 mb-6"><%= @member.name %></h1>
+
+  <section class="bg-white rounded-xl border border-stone-200 p-6 mb-4">
+    <h2 class="text-sm font-semibold text-stone-700 mb-3"><%= t(".active_title") %></h2>
+    <% if @active_courses.any? %>
+      <ul class="space-y-4">
+        <% @active_courses.each do |course| %>
+          <% rx = course.prescription %>
+          <li id="<%= dom_id(rx, :course) %>" class="border-b border-stone-100 last:border-0 pb-4 last:pb-0">
+            <div class="flex items-baseline justify-between gap-2">
+              <%= link_to rx.remedy.display_name, prescription_path(rx), class: "font-medium text-stone-800 hover:text-emerald-700 min-w-0 truncate" %>
+              <span class="text-xs text-stone-500 flex-shrink-0"><%= t(".adherence", percent: course.adherence_percent) %></span>
+            </div>
+            <%= tag.progress value: course.recorded_percent, max: 100, "aria-label": t(".progress_label", name: rx.remedy.display_name), class: "block w-full h-2.5 my-2 accent-emerald-600" %>
+            <div class="flex flex-wrap justify-between gap-x-4 text-xs text-stone-500">
+              <span><%= t(".doses", taken: course.taken, total: course.total, skipped: course.skipped) %></span>
+              <% if rx.started_at %>
+                <span><%= t(".started", date: l(rx.started_at.to_date, format: :day)) %></span>
+              <% end %>
+            </div>
+          </li>
+        <% end %>
+      </ul>
+    <% else %>
+      <p class="text-sm text-stone-400"><%= t(".active_empty") %></p>
+    <% end %>
+  </section>
+
+  <section class="bg-white rounded-xl border border-stone-200 p-6 mb-4">
+    <h2 class="text-sm font-semibold text-stone-700 mb-3"><%= t(".top_title") %></h2>
+    <% if @top_remedies.any? %>
+      <ol class="space-y-1.5">
+        <% @top_remedies.each do |remedy, count| %>
+          <li id="<%= dom_id(remedy, :top) %>" class="flex items-center justify-between gap-2 text-sm py-1.5 border-b border-stone-100 last:border-0">
+            <%= link_to remedy.display_name, remedy_path(remedy), class: "font-medium text-stone-800 hover:text-emerald-700 min-w-0 truncate" %>
+            <span class="text-xs text-stone-500 flex-shrink-0"><%= t(".prescriptions_count", count: count) %></span>
+          </li>
+        <% end %>
+      </ol>
+    <% else %>
+      <p class="text-sm text-stone-400"><%= t(".top_empty") %></p>
+    <% end %>
+  </section>
+
+  <section class="bg-white rounded-xl border border-stone-200 p-6">
+    <h2 class="text-sm font-semibold text-stone-700 mb-3"><%= t(".past_title") %></h2>
+    <% if @past_courses.any? %>
+      <ul class="space-y-1.5">
+        <% @past_courses.each do |course| %>
+          <% rx = course.prescription %>
+          <li id="<%= dom_id(rx, :course) %>" class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm py-1.5 border-b border-stone-100 last:border-0">
+            <div class="min-w-0 flex items-center gap-2">
+              <%= link_to rx.remedy.display_name, prescription_path(rx), class: "font-medium text-stone-800 hover:text-emerald-700 truncate" %>
+              <span class="px-1.5 py-0.5 text-[10px] font-medium rounded-full <%= rx.cancelled? ? "bg-red-100 text-red-700" : "bg-stone-100 text-stone-600" %>"><%= rx.status_label %></span>
+            </div>
+            <div class="flex items-center gap-3 text-xs text-stone-500">
+              <% if rx.started_at %>
+                <span><%= l(rx.started_at.to_date, format: :day) %></span>
+              <% end %>
+              <span><%= t(".adherence", percent: course.adherence_percent) %></span>
+            </div>
+          </li>
+        <% end %>
+      </ul>
+    <% else %>
+      <p class="text-sm text-stone-400"><%= t(".past_empty") %></p>
+    <% end %>
+  </section>
+</div>

@@ -1,6 +1,7 @@
 require "test_helper"
 
 class TelegramWebhookControllerTest < ActionDispatch::IntegrationTest
+  include ActiveJob::TestHelper
   SECRET = "s3cr3t-webhook-token"
 
   setup do
@@ -21,10 +22,12 @@ class TelegramWebhookControllerTest < ActionDispatch::IntegrationTest
     end
     Thread.current[:_webhook_sent] = @sent
 
-    # Stub the Bot API so callback handling (answer_callback_query) never makes a
-    # real HTTP call.
+    # Stub the Bot API so callback handling (answer_callback_query, removing the
+    # pressed buttons) never makes a real HTTP call.
     @fake_api = Object.new
     def @fake_api.answer_callback_query(**_); end
+    @edits = edits = []
+    @fake_api.define_singleton_method(:edit_message_reply_markup) { |**args| edits << args }
     TelegramNotifier.singleton_class.define_method(:_orig_api, TelegramNotifier.method(:api))
     fake = @fake_api
     TelegramNotifier.singleton_class.define_method(:api) { fake }
@@ -198,24 +201,136 @@ class TelegramWebhookControllerTest < ActionDispatch::IntegrationTest
     assert_match(/no pending adjustment/i, last_sent_text)
   end
 
+  test "a handled press removes the buttons from the pressed message" do
+    scan = scan_sessions(:pending_scan)
+    post_callback(chat_id: "12345", data: "scan:cancel:#{scan.id}", message_id: 42)
+
+    assert scan.reload.cancelled?
+    assert_equal [ { chat_id: "12345", message_id: 42, reply_markup: '{"inline_keyboard":[]}' } ], @edits
+  end
+
+  test "an ignored press leaves the message alone and gets no reply" do
+    post_callback(chat_id: "12345", data: "scan:cancel:#{scan_sessions(:bianchi_scan).id}")
+
+    assert_response :ok
+    assert_empty @edits
+    assert_empty @sent
+  end
+
+  test "failing to remove the buttons does not fail the press" do
+    @fake_api.define_singleton_method(:edit_message_reply_markup) { |**_| raise "message is too old" }
+    scan = scan_sessions(:pending_scan)
+    post_callback(chat_id: "12345", data: "scan:cancel:#{scan.id}")
+
+    assert_response :ok
+    assert scan.reload.cancelled?
+    assert_equal 1, @sent.size
+  end
+
+  # --- duplicate updates ---
+
+  test "an update delivered twice is processed once, different updates both are" do
+    with_router_spy do |received|
+      2.times { post_message(chat_id: "12345", text: "ciao", update_id: 500) }
+      assert_response :ok
+      assert_equal [ "ciao" ], received
+
+      post_message(chat_id: "12345", text: "ciao", update_id: 501)
+      assert_equal [ "ciao", "ciao" ], received
+    end
+  end
+
+  test "updates without an id are always processed" do
+    with_router_spy do |received|
+      2.times { post_message(chat_id: "12345", text: "ciao", update_id: nil) }
+      assert_equal 2, received.size
+    end
+  end
+
+  test "no message is dropped when the cache cannot store" do
+    broken = ActiveSupport::Cache::MemoryStore.new
+    broken.define_singleton_method(:write) { |*_args, **_opts| false } # what Solid Cache returns when its write fails
+    raising = ActiveSupport::Cache::MemoryStore.new
+    raising.define_singleton_method(:write) { |*_args, **_opts| raise "cache down" }
+
+    [ ActiveSupport::Cache::NullStore.new, broken, raising ].each_with_index do |store, index|
+      Rails.cache = store
+      with_router_spy do |received|
+        2.times { post_message(chat_id: "12345", text: "ciao", update_id: 600 + index) }
+        assert_equal 2, received.size
+      end
+    end
+  end
+
+  # --- messages without text ---
+
+  test "an image sent as a file starts a scan with that file" do
+    document = { file_id: "doc-1", mime_type: "image/png", file_size: 15.megabytes }
+
+    assert_difference -> { families(:rossi).scan_sessions.count }, 1 do
+      post_message(chat_id: "12345", document: document)
+    end
+
+    scan = families(:rossi).scan_sessions.order(:id).last
+    assert_enqueued_with(job: ProcessScanJob, args: [ scan.id, { telegram_file_id: "doc-1" } ])
+  end
+
+  test "a photo starts a scan with its largest size" do
+    post_message(chat_id: "12345", photo: [ { file_id: "small" }, { file_id: "large" } ], caption: "la mia scatola")
+
+    scan = families(:rossi).scan_sessions.order(:id).last
+    assert_enqueued_with(job: ProcessScanJob, args: [ scan.id, { telegram_file_id: "large" } ])
+  end
+
+  test "messages we cannot read get a localized hint and never reach the router" do
+    users(:sofia).update!(locale: "it")
+
+    with_router_spy do |received|
+      [
+        { sticker: { file_id: "s" } },
+        { voice: { file_id: "v" } },
+        { document: { file_id: "d", mime_type: "application/pdf", file_size: 10 } },
+        { document: { file_id: "d", mime_type: "image/png", file_size: 15.megabytes + 1 } }
+      ].each_with_index do |content, index|
+        assert_no_enqueued_jobs { post_message(chat_id: "12345", **content) }
+        assert_equal index + 1, @sent.size
+        assert_match(/solo testo e foto/, last_sent_text)
+      end
+      assert_empty received
+    end
+  end
+
   private
+
+  def with_router_spy
+    original = Telegram::AiRouter.instance_method(:process)
+    received = []
+    Telegram::AiRouter.define_method(:process) { |text| received << text }
+    yield received
+  ensure
+    Telegram::AiRouter.define_method(:process, original)
+  end
+
+  def next_update_id
+    @update_id = (@update_id || 0) + 1
+  end
 
   def json_headers(secret)
     { "Content-Type" => "application/json", "X-Telegram-Bot-Api-Secret-Token" => secret }
   end
 
-  def post_message(chat_id:, text:)
+  def post_message(chat_id:, update_id: next_update_id, **content)
     body = {
-      update_id: 1,
-      message: { message_id: 1, date: Time.current.to_i, chat: { id: chat_id, type: "private" }, text: text }
+      update_id: update_id,
+      message: { message_id: 1, date: Time.current.to_i, chat: { id: chat_id, type: "private" }, **content }
     }.to_json
     post "/telegram/webhook", params: body, headers: json_headers(SECRET)
   end
 
-  def post_callback(chat_id:, data:)
+  def post_callback(chat_id:, data:, message_id: 1)
     body = {
-      update_id: 1,
-      callback_query: { id: "cb1", data: data, message: { message_id: 1, chat: { id: chat_id, type: "private" } } }
+      update_id: next_update_id,
+      callback_query: { id: "cb1", data: data, message: { message_id: message_id, chat: { id: chat_id, type: "private" } } }
     }.to_json
     post "/telegram/webhook", params: body, headers: json_headers(SECRET)
   end

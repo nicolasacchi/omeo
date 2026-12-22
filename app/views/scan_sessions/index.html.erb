@@ -1,0 +1,45 @@
+<div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+  <h1 class="text-2xl font-bold text-stone-800"><%= t(".title") %></h1>
+  <%= link_to new_scan_session_path, class: "px-4 py-2 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 text-sm font-medium inline-flex items-center gap-1.5" do %><%= icon(:camera) %><%= t(".new") %><% end %>
+</div>
+
+<% if @scan_sessions.any? %>
+  <div class="bg-white rounded-xl border border-stone-200 divide-y divide-stone-100 overflow-hidden">
+    <% @scan_sessions.each do |scan| %>
+      <% date = scan.created_at.strftime(t(".date_format")) %>
+      <% status_class = case scan.status
+                        when "processing" then "bg-sky-100 text-sky-700"
+                        when "pending_review" then "bg-amber-100 text-amber-800"
+                        when "confirmed" then "bg-emerald-100 text-emerald-700"
+                        when "cancelled" then "bg-stone-100 text-stone-600"
+                        when "failed" then "bg-red-100 text-red-700"
+                        end %>
+      <%= link_to scan_session_path(scan), class: "flex items-center gap-3 p-3 hover:bg-stone-50" do %>
+        <% if scan.image.attached? %>
+          <%= image_tag scan.image.variant(resize_to_limit: [ 96, 96 ], format: :jpeg),
+                alt: t(".photo_alt", date: date), loading: "lazy",
+                class: "w-12 h-12 rounded-lg border border-stone-200 object-cover flex-shrink-0" %>
+        <% else %>
+          <span class="w-12 h-12 rounded-lg bg-stone-100 text-stone-400 flex items-center justify-center flex-shrink-0"><%= icon(:camera, css_class: "w-5 h-5") %></span>
+        <% end %>
+        <div class="flex-1 min-w-0">
+          <p class="text-sm font-medium text-stone-800"><%= date %></p>
+          <p class="text-xs text-stone-500"><%= t(".source_#{scan.source}") %> · <%= t(".items", count: @item_counts.fetch(scan.id, 0)) %></p>
+        </div>
+        <span class="px-2 py-0.5 text-xs font-medium rounded-full flex-shrink-0 <%= status_class %>"><%= t("dashboard.scan_statuses.#{scan.status}") %></span>
+      <% end %>
+    <% end %>
+  </div>
+
+  <% if @pagy.pages > 1 %>
+    <div class="mt-6 flex justify-center">
+      <%== pagy_nav(@pagy, aria_label: t(".pagination_label")) %>
+    </div>
+  <% end %>
+<% else %>
+  <div class="text-center py-12 text-stone-400">
+    <p class="text-lg mb-2"><%= t(".empty_title") %></p>
+    <p class="text-sm mb-4"><%= t(".empty_body") %></p>
+    <%= link_to t(".new"), new_scan_session_path, class: "text-emerald-700 hover:text-emerald-800 text-sm font-medium" %>
+  </div>
+<% end %>

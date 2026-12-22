@@ -7,6 +7,13 @@ class PrescriptionTest < ActiveSupport::TestCase
     @user = users(:marco)
   end
 
+  test "default_reminder_times gives one waking-hours time per daily dose" do
+    assert_equal %w[08:00], Prescription.default_reminder_times(1)
+    assert_equal %w[08:00 20:00], Prescription.default_reminder_times(2)
+    assert_equal %w[08:00 14:00 20:00], Prescription.default_reminder_times(3)
+    assert_equal %w[08:00 11:30 15:00 18:30 22:00], Prescription.default_reminder_times(5)
+  end
+
   test "calculate_total_deducted computes correctly" do
     rx = Prescription.new(granules_per_dose: 3, doses_per_day: 3, days: 5)
     rx.calculate_total_deducted
@@ -273,5 +280,24 @@ class PrescriptionTest < ActiveSupport::TestCase
     rx = Prescription.new(granules_per_dose: 3, doses_per_day: 3, days: 3)
     assert_nil rx.started_at
     assert_equal 0, rx.current_dose_position
+  end
+
+  test "log_dose! answers today's open reminder, so its button does not count the dose twice" do
+    travel_to Time.zone.local(2026, 12, 22, 14, 30) do
+      rx = prescriptions(:active_belladonna)
+      morning = rx.reminders.create!(scheduled_at: Time.zone.local(2026, 12, 22, 8), channel: :telegram)
+      lunch = rx.reminders.create!(scheduled_at: Time.zone.local(2026, 12, 22, 14), channel: :telegram)
+      evening = rx.reminders.create!(scheduled_at: Time.zone.local(2026, 12, 22, 20), channel: :telegram)
+
+      event = rx.log_dose!(status: "taken", user: users(:sofia), source: :telegram)
+      assert_equal lunch, event.reminder
+      lunch.reload.record_outcome!(status: "taken", user: users(:sofia), source: :telegram)
+      assert_equal 1, rx.doses_taken
+
+      assert_equal morning, rx.log_dose!(status: "taken", user: users(:sofia), source: :web).reminder
+      assert_nil rx.log_dose!(status: "taken", user: users(:sofia), source: :web).reminder
+      assert_nil evening.reload.dose_event
+      assert_equal 3, rx.doses_taken
+    end
   end
 end

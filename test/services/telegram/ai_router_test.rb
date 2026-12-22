@@ -1,5 +1,4 @@
 require "test_helper"
-require "ostruct"
 
 module Telegram
   class AiRouterTest < ActiveSupport::TestCase
@@ -69,39 +68,6 @@ module Telegram
       @router.process("take testremedy")
       msg = Thread.current[:_sent].last[:text]
       assert_match(/specify potency and scale|Multiple matches/i, msg)
-    end
-
-    test "call_llm sends extra_body thinking disabled when AI_ROUTER_THINKING=disabled" do
-      original = ENV["AI_ROUTER_THINKING"]
-      ENV["AI_ROUTER_THINKING"] = "disabled"
-      ENV["AI_ROUTER_API_KEY"] = "test-key"
-
-      captured_body = nil
-      fake_response = OpenStruct.new(
-        success?: true,
-        body: { "choices" => [ { "message" => { "content" => '{"action":"reply","params":{"text":"ok"}}' } } ] }
-      )
-      fake_conn = Object.new
-      fake_conn.define_singleton_method(:post) do |&block|
-        req = OpenStruct.new(headers: {}, body: nil)
-        block.call(req)
-        captured_body = req.body
-        fake_response
-      end
-
-      Faraday.singleton_class.alias_method :_real_new, :new
-      Faraday.singleton_class.define_method(:new) { |*_args, **_kwargs, &_blk| fake_conn }
-      begin
-        @router.process("hello")
-      ensure
-        Faraday.singleton_class.alias_method :new, :_real_new
-      end
-
-      assert_equal "disabled", captured_body.dig(:thinking, :type)
-      assert_equal LlmClient::DEFAULT_MODEL, captured_body[:model]
-    ensure
-      ENV["AI_ROUTER_THINKING"] = original
-      ENV.delete("AI_ROUTER_API_KEY")
     end
 
     test "create_prescription with members:[a,b] resolves both and stores member_ids array" do
@@ -692,7 +658,7 @@ module Telegram
       assert_equal %w[confirm_adjustment cancel_adjustment], buttons.map { |b| b[:callback_data] }
     end
 
-    test "scan_correction re-prompt attaches a confirm/cancel inline keyboard" do
+    test "scan_correction re-prompt attaches buttons naming the corrected scan" do
       session = @family.scan_sessions.create!(user: @user, source: :telegram, status: :pending_review)
       session.scan_items.create!(remedy_name: "Belladona", potency: "30", scale: "CH")
       @user.telegram_conversations.create!(
@@ -706,7 +672,7 @@ module Telegram
 
       markup = Thread.current[:_sent].last[:reply_markup]
       buttons = markup[:inline_keyboard].flatten
-      assert_equal %w[confirm_scan cancel_scan], buttons.map { |b| b[:callback_data] }
+      assert_equal [ "scan:add:#{session.id}", "scan:cancel:#{session.id}" ], buttons.map { |b| b[:callback_data] }
     end
 
     # --- Inline-keyboard callback dispatch (bypasses the LLM) ---
@@ -788,38 +754,260 @@ module Telegram
       assert_match(/Cancelled/i, Thread.current[:_sent].last[:text])
     end
 
-    test "dispatch_callback! confirm_scan merges pending scan items once; a second callback is a safe no-op" do
+    # --- Scan confirmation by text ---
+
+    def pending_scan_with(*items)
       session = @family.scan_sessions.create!(user: @user, source: :telegram, status: :pending_review)
-      session.scan_items.create!(remedy_name: "ScanCallbackRemedy", potency: "30", scale: "CH", estimated_granules: 50)
-      @user.telegram_conversations.create!(
+      items.each { |attrs| session.scan_items.create!(estimated_granules: 50, scale: "CH", potency: "30", **attrs) }
+      conversation = @user.telegram_conversations.create!(
         chat_id: @chat_id, flow: "scan_correction",
         state: { "scan_session_id" => session.id, "messages" => [] },
         expires_at: 30.minutes.from_now
       )
+      [ session, conversation ]
+    end
 
-      assert_difference -> { @family.remedies.count }, 1 do
-        assert @router.dispatch_callback!("confirm_scan")
+    def last_message
+      Thread.current[:_sent].last
+    end
+
+    def ask(action, params = {})
+      stub_llm({ "action" => action, "params" => params })
+      @router.process("message")
+      last_message[:text]
+    end
+
+    def ai_chat_state
+      @user.telegram_conversations.where(flow: "ai_chat").order(:id).last.state_data
+    end
+
+    test "confirm_scan merges a scan of new remedies once and reports how many were merged" do
+      session, = pending_scan_with({ remedy_name: "Zincum Fictum" }, { remedy_name: "Aurum Fictum" })
+
+      assert_difference -> { @family.remedies.count }, 2 do
+        assert_match(/\A2 remedies added/, ask("confirm_scan"))
       end
       assert session.reload.confirmed?
 
-      assert_no_difference -> { @family.remedies.count } do
-        assert @router.dispatch_callback!("confirm_scan")
+      assert_no_difference -> { @family.remedies.sum(:remaining_granules) } do
+        ask("confirm_scan")
       end
     end
 
-    test "dispatch_callback! cancel_scan cancels the session and destroys the scan conversation" do
-      session = @family.scan_sessions.create!(user: @user, source: :telegram, status: :pending_review)
-      conv = @user.telegram_conversations.create!(
-        chat_id: @chat_id, flow: "scan_correction",
-        state: { "scan_session_id" => session.id, "messages" => [] },
-        expires_at: 30.minutes.from_now
-      )
+    test "confirm_scan with remedies already in inventory merges nothing and offers the choice" do
+      session, conversation = pending_scan_with({ remedy_name: "Belladonna" }, { remedy_name: "Zincum Fictum" })
 
-      assert @router.dispatch_callback!("cancel_scan")
+      assert_no_difference [ -> { @family.remedies.count }, -> { @family.remedies.sum(:remaining_granules) } ] do
+        assert_match(/1 of the 2 scanned remedies are already in your inventory/, ask("confirm_scan"))
+      end
 
+      assert session.reload.pending_review?
+      assert TelegramConversation.exists?(conversation.id), "the scan must stay open for the button press"
+      assert_equal [ "scan:new:#{session.id}", "scan:add:#{session.id}", "scan:cancel:#{session.id}" ],
+        last_message[:reply_markup][:inline_keyboard].flatten.map { |b| b[:callback_data] }
+    end
+
+    test "confirm_scan while the photo is still processing keeps the conversation for the results" do
+      session, conversation = pending_scan_with
+      session.processing!
+
+      assert_match(/still analyzing/, ask("confirm_scan"))
+      assert TelegramConversation.exists?(conversation.id)
+    end
+
+    test "confirm_scan never touches another family's scan" do
+      _, conversation = pending_scan_with
+      conversation.update_state!("scan_session_id" => scan_sessions(:bianchi_scan).id)
+
+      assert_match(/No active scan/, ask("confirm_scan"))
+      assert scan_sessions(:bianchi_scan).reload.pending_review?
+    end
+
+    test "scan_correction does not edit a scan that was already confirmed" do
+      session, = pending_scan_with({ remedy_name: "Zincum Fictum" })
+      session.confirmed!
+
+      ask("scan_correction", "corrections" => [ { "index" => 1, "name" => "Sulphur" } ])
+      assert_equal "Zincum Fictum", session.scan_items.first.remedy_name
+    end
+
+    test "scan buttons are not router callbacks" do
+      refute @router.dispatch_callback!("confirm_scan")
+      refute @router.dispatch_callback!("cancel_scan")
+    end
+
+    test "cancel_pending drops the pending adjustment first and the scan only when nothing else is pending" do
+      session, conversation = pending_scan_with({ remedy_name: "Zincum Fictum" })
+      ask("adjust_inventory", "remedy_name" => "Belladonna", "amount" => -5)
+
+      assert_equal "Cancelled.", ask("cancel_pending")
+      assert_nil ai_chat_state["pending_adjustment"]
+      assert session.reload.pending_review?
+
+      assert_match(/Scan discarded/, ask("cancel_pending"))
       assert session.reload.cancelled?
-      refute TelegramConversation.exists?(conv.id)
-      assert_match(/Cancelled/i, Thread.current[:_sent].last[:text])
+      refute TelegramConversation.exists?(conversation.id)
+    end
+
+    test "cancel_pending leaves an already confirmed scan confirmed" do
+      session, = pending_scan_with({ remedy_name: "Zincum Fictum" })
+      session.confirmed!
+
+      assert_equal "Cancelled.", ask("cancel_pending")
+      assert session.reload.confirmed?
+    end
+
+    # --- Reminders from chat ---
+
+    def prescribe(extra = {})
+      ask("create_prescription", {
+        "remedy_name" => "Belladonna", "granules_per_dose" => 1, "doses_per_day" => 2, "days" => 2
+      }.merge(extra))
+    end
+
+    test "requested reminder times are summarized, then scheduled on confirm" do
+      travel_to Time.zone.local(2026, 12, 22, 12, 0) do
+        summary = prescribe("reminder_times" => [ "20:00", "8:00", "25:00", "alle 9", "08:00" ])
+        assert_match(/Reminders at: 08:00, 20:00$/, summary)
+
+        assert_match(/remind you at: 08:00, 20:00/, ask("confirm_prescription"))
+
+        rx = @family.prescriptions.order(:id).last
+        assert rx.reminders_enabled?
+        assert_equal %w[08:00 20:00], rx.reminder_times
+        assert_equal [ "22 20:00", "23 08:00", "23 20:00" ],
+          rx.reminders.order(:scheduled_at).map { |r| r.scheduled_at.strftime("%d %H:%M") }
+      end
+    end
+
+    test "reminders without a valid time fall back to the defaults for the daily doses" do
+      prescribe("reminders" => true, "reminder_times" => [ "24:00", "8" ])
+      assert_equal %w[08:00 20:00], ai_chat_state["pending_prescription"]["reminder_times"]
+    end
+
+    test "a prescription without a reminder request gets no reminders" do
+      refute_match(/remind/i, prescribe("reminders" => false, "reminder_times" => []))
+
+      assert_no_difference -> { Reminder.count } do
+        refute_match(/remind/i, ask("confirm_prescription"))
+      end
+      refute @family.prescriptions.order(:id).last.reminders_enabled?
+    end
+
+    test "confirming a course whose reminder times have all passed does not promise reminders" do
+      travel_to Time.zone.local(2026, 12, 22, 21, 0) do
+        prescribe("days" => 1, "reminder_times" => [ "08:00" ])
+
+        assert_no_difference -> { Reminder.count } do
+          assert_match(/No reminders/, ask("confirm_prescription"))
+        end
+      end
+    end
+
+    # --- Shopping list ---
+
+    test "add_to_shopping_list puts a well-stocked remedy on the list next to the low ones" do
+      refute_match(/Belladonna/, ask("show_shopping_list"))
+
+      assert_match(/Belladonna 30CH added/, ask("add_to_shopping_list", "remedy_name" => "Belladonna"))
+
+      list = ask("show_shopping_list")
+      assert_match(%r{Belladonna 30CH: 65/80g}, list)
+      assert_match(%r{Nux Vomica 200K: 12/80g}, list)
+    end
+
+    test "show_shopping_list says so when there is nothing to buy" do
+      remedies(:nux_vomica).update!(remaining_granules: 80)
+      assert_match(/Nothing to buy/, ask("show_shopping_list"))
+    end
+
+    # --- New tubes ---
+
+    test "add_tube changes stock only after confirm, and only once" do
+      remedy = remedies(:belladonna)
+      remedy.update!(restock_requested_at: Time.current)
+
+      assert_match(/65g → 145g/, ask("add_tube", "remedy_name" => "Belladonna"))
+      assert_equal %w[confirm_adjustment cancel_adjustment],
+        last_message[:reply_markup][:inline_keyboard].flatten.map { |b| b[:callback_data] }
+      assert_equal [ 80, 65 ], remedy.reload.slice(:total_granules, :remaining_granules).values
+
+      assert_match(%r{145/160g \(\+80g\)}, ask("confirm_adjustment"))
+      assert_equal [ 160, 145 ], remedy.reload.slice(:total_granules, :remaining_granules).values
+      assert_nil remedy.restock_requested_at
+
+      assert_match(/No pending adjustment/, ask("confirm_adjustment"))
+      assert_equal 145, remedy.reload.remaining_granules
+    end
+
+    test "add_tube multiplies the stated granules by the tubes and caps the total" do
+      ask("add_tube", "remedy_name" => "Belladonna", "granules" => "100", "tubes" => 3)
+      assert_equal 300, ai_chat_state["pending_adjustment"]["granules"]
+
+      ask("add_tube", "remedy_name" => "Belladonna", "granules" => 1500, "tubes" => 5)
+      assert_equal 2000, ai_chat_state["pending_adjustment"]["granules"]
+    end
+
+    test "add_tube for a remedy not in inventory points to a photo or the web app" do
+      assert_match(/send me a photo/, ask("add_tube", "remedy_name" => "Zincum Fictum"))
+      assert_nil ai_chat_state["pending_adjustment"]
+    end
+
+    # --- Location and expiry ---
+
+    test "set_location is stored and shown by show_remedy" do
+      assert_match(/is now in: travel kit/, ask("set_location", "remedy_name" => "Belladonna", "location" => " travel  kit "))
+      assert_equal "travel kit", remedies(:belladonna).reload.location
+      assert_match(/📍 travel kit/, ask("show_remedy", "name" => "Belladonna"))
+    end
+
+    test "set_location without a place asks for it and keeps the current one" do
+      remedies(:belladonna).update!(location: "drawer")
+      assert_match(/Where do you keep/, ask("set_location", "remedy_name" => "Belladonna", "location" => " "))
+      assert_equal "drawer", remedies(:belladonna).reload.location
+    end
+
+    test "show_remedy distinguishes an expired remedy from one that will expire" do
+      remedies(:belladonna).update!(expires_on: Date.current + 1.year)
+      remedies(:nux_vomica).update!(expires_on: Date.current - 1.day)
+
+      assert_match(/Expires on/, ask("show_remedy", "name" => "Belladonna"))
+      assert_match(/Expired on/, ask("show_remedy", "name" => "Nux Vomica"))
+    end
+
+    test "another family's remedy is never reachable" do
+      foreign = remedies(:bianchi_arnica)
+      before = foreign.attributes
+
+      %w[add_tube set_location add_to_shopping_list create_prescription adjust_inventory].each do |action|
+        text = ask(action, "remedy_name" => foreign.name, "potency" => "9", "scale" => "CH", "location" => "drawer", "amount" => -5)
+        assert_match(/not found in inventory/, text, action)
+      end
+      assert_match(/No 'Arnica Montana' found/, ask("show_remedy", "name" => foreign.name))
+
+      # Even a pending payload that names a foreign id must not reach it.
+      @user.telegram_conversations.where(flow: "ai_chat").order(:id).last.update_state!(
+        "pending_adjustment" => { "remedy_id" => foreign.id, "new_tube" => true, "granules" => 80, "created_at" => Time.current.iso8601 }
+      )
+      assert_match(/no longer available/, ask("confirm_adjustment"))
+      assert_equal before, foreign.reload.attributes
+    end
+
+    # --- parse_action ---
+
+    test "a JSON action wrapped in prose or a late code fence is still executed" do
+      json = '{"action":"show_remedy","params":{"name":"Belladonna"}}'
+      [ json, "```json\n#{json}\n```", "Sure, here it is:\n```json\n#{json}\n```\nAnything else?", "Ecco: #{json} fatto." ].each do |content|
+        assert_equal JSON.parse(json), @router.send(:parse_action, content)
+      end
+    end
+
+    test "unparseable model output is never echoed to the user" do
+      [ "SECRET prompt text", "SECRET {not json}", '["SECRET"]' ].each do |content|
+        action = @router.send(:parse_action, content)
+        assert_equal "reply", action["action"]
+        refute_match(/SECRET/, action["params"]["text"])
+      end
     end
   end
 end

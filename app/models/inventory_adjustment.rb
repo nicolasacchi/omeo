@@ -19,7 +19,7 @@ class InventoryAdjustment < ApplicationRecord
   scope :recent, -> { order(created_at: :desc).limit(10) }
 
   def type_label
-    adjustment_type.humanize
+    I18n.t("inventory_adjustments.types.#{adjustment_type}")
   end
 
   # Delta formatted with an explicit leading "+" for non-negative values, so the

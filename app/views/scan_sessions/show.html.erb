@@ -1,15 +1,15 @@
 <div class="max-w-4xl">
   <div class="flex items-center gap-2 mb-6">
-    <%= link_to remedies_path, class: "text-sm text-stone-500 hover:text-stone-700 inline-flex items-center gap-1" do %><%= icon(:arrow_left, css_class: "w-4 h-4") %><%= t(".back") %><% end %>
+    <%= link_to scan_sessions_path, class: "text-sm text-stone-500 hover:text-stone-700 inline-flex items-center gap-1" do %><%= icon(:arrow_left, css_class: "w-4 h-4") %><%= t(".back_to_scans") %><% end %>
   </div>
 
   <h1 class="text-xl font-bold text-stone-800 mb-4"><%= t(".title") %></h1>
 
   <% if @scan_session.processing? %>
-    <div class="bg-white rounded-xl border border-stone-200 p-8 text-center" data-controller="poll" data-poll-url-value="<%= scan_session_path(@scan_session) %>" data-poll-interval-value="10000">
+    <div class="bg-white rounded-xl border border-stone-200 p-8 text-center" data-controller="poll" data-poll-url-value="<%= scan_session_path(@scan_session) %>" data-poll-interval-value="3000">
       <div class="animate-spin w-8 h-8 border-2 border-emerald-700 border-t-transparent rounded-full mx-auto mb-4"></div>
       <p class="text-stone-600"><%= t(".analyzing") %></p>
-      <p class="text-sm text-stone-400 mt-1"><%= t(".analyzing_hint") %></p>
+      <p class="text-sm text-stone-400 mt-1"><%= t(".analyzing_note") %></p>
       <p class="text-sm text-stone-400 mt-2"><%= t(".elapsed") %> <span data-poll-target="elapsed">0:00</span></p>
       <%= button_to cancel_scan_session_path(@scan_session), method: :patch, class: "mt-4 px-4 py-2 border border-stone-300 rounded-lg hover:bg-stone-50 text-sm inline-flex items-center gap-1", data: { turbo_confirm: t(".cancel_processing_confirm") } do %><%= icon(:x_mark) %><%= t(".cancel_processing") %><% end %>
     </div>
@@ -49,6 +49,9 @@
                            data-inline-edit-target="field"
                            data-action="change->inline-edit#save"
                            class="w-full border-0 bg-transparent focus:ring-1 focus:ring-emerald-500 rounded p-0.5 text-sm">
+                    <% if @known_item_ids.include?(item.id) %>
+                      <span class="inline-block mt-1 px-1.5 py-0.5 text-[10px] font-medium bg-stone-100 text-stone-600 rounded-full leading-none whitespace-nowrap"><%= t(".known_badge") %></span>
+                    <% end %>
                   </td>
                   <td class="px-4 py-2">
                     <input type="text" value="<%= item.potency %>" name="potency"
@@ -85,7 +88,9 @@
                            class="w-16 border-0 bg-transparent focus:ring-1 focus:ring-emerald-500 rounded p-0.5 text-sm">
                   </td>
                   <td class="px-4 py-2">
-                    <% if item.low_confidence? %>
+                    <% if item.confidence.nil? %>
+                      <span class="text-stone-400">—</span>
+                    <% elsif item.low_confidence? %>
                       <span class="text-amber-600 font-medium"><%= (item.confidence * 100).to_i %>%</span>
                     <% else %>
                       <span class="text-emerald-600"><%= (item.confidence * 100).to_i %>%</span>
@@ -103,29 +108,50 @@
         </div>
       </div>
 
-      <div class="flex gap-3">
-        <%= button_to confirm_scan_session_path(@scan_session), method: :patch, class: "px-6 py-2.5 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 font-medium text-sm inline-flex items-center gap-1.5" do %><%= icon(:check) %><%= t(".confirm_all") %><% end %>
+      <% known_count = @known_item_ids.size %>
+      <% new_count = @scan_items.size - known_count %>
+      <% if known_count.positive? %>
+        <p class="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800"><%= t(".known_notice", count: known_count) %></p>
+      <% end %>
+
+      <div class="flex flex-wrap gap-3">
+        <% if known_count.zero? %>
+          <%= button_to confirm_scan_session_path(@scan_session), method: :patch, class: "px-6 py-2.5 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 font-medium text-sm inline-flex items-center gap-1.5" do %><%= icon(:check) %><%= t(".confirm_all") %><% end %>
+        <% else %>
+          <% if new_count.positive? %>
+            <%= button_to confirm_scan_session_path(@scan_session), method: :patch, params: { only_new: 1 }, class: "px-6 py-2.5 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 font-medium text-sm inline-flex items-center gap-1.5" do %><%= icon(:check) %><%= t(".add_only_new", count: new_count) %><% end %>
+          <% end %>
+          <%= button_to confirm_scan_session_path(@scan_session), method: :patch, class: "px-4 py-2.5 border border-emerald-700 text-emerald-700 rounded-lg hover:bg-emerald-50 font-medium text-sm inline-flex items-center gap-1.5" do %><%= icon(:plus) %><%= t(".add_all", count: @scan_items.size) %><% end %>
+        <% end %>
         <%= button_to cancel_scan_session_path(@scan_session), method: :patch, class: "px-4 py-2 border border-stone-300 rounded-lg hover:bg-stone-50 text-sm inline-flex items-center gap-1", data: { turbo_confirm: t(".cancel_confirm") } do %><%= icon(:x_mark) %><%= t(".cancel") %><% end %>
       </div>
     <% else %>
       <div class="bg-white rounded-xl border border-stone-200 p-8 text-center">
         <p class="text-stone-600"><%= t(".empty") %></p>
-        <div class="flex gap-3 justify-center mt-3">
-          <%= link_to new_scan_session_path, class: "text-emerald-700 hover:text-emerald-800 text-sm font-medium inline-flex items-center gap-1" do %><%= icon(:arrow_path) %><%= t(".try_again") %><% end %>
+        <div class="flex flex-wrap gap-3 items-center justify-center mt-3">
+          <% if @scan_session.retryable? %>
+            <%= button_to retry_scan_session_path(@scan_session), method: :patch, class: "px-4 py-2 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 text-sm font-medium inline-flex items-center gap-1.5" do %><%= icon(:arrow_path) %><%= t(".retry") %><% end %>
+          <% end %>
+          <%= link_to new_scan_session_path, class: "text-emerald-700 hover:text-emerald-800 text-sm font-medium inline-flex items-center gap-1" do %><%= icon(:camera) %><%= t(".new_photo") %><% end %>
           <%= button_to cancel_scan_session_path(@scan_session), method: :patch, class: "px-4 py-2 border border-stone-300 rounded-lg hover:bg-stone-50 text-sm inline-flex items-center gap-1", data: { turbo_confirm: t(".cancel_confirm") } do %><%= icon(:x_mark) %><%= t(".cancel") %><% end %>
         </div>
       </div>
     <% end %>
   <% elsif @scan_session.confirmed? %>
     <div class="bg-emerald-50 border border-emerald-200 rounded-lg p-4">
-      <p class="text-emerald-800"><%= t(".confirmed", count: @scan_items.count) %></p>
+      <p class="text-emerald-800"><%= t(".confirmed_summary", count: @scan_items.size) %></p>
       <%= link_to remedies_path, class: "text-emerald-700 hover:text-emerald-800 text-sm font-medium inline-flex items-center gap-1" do %><%= icon(:clipboard) %><%= t(".view_inventory") %><% end %>
     </div>
   <% elsif @scan_session.failed? %>
     <div class="bg-white rounded-xl border border-stone-200 p-8 text-center">
       <p class="text-stone-700 font-medium"><%= t(".failed_title") %></p>
       <p class="text-sm text-stone-500 mt-1 mb-3"><%= t(".failed_hint") %></p>
-      <%= link_to new_scan_session_path, class: "text-emerald-700 hover:text-emerald-800 text-sm font-medium inline-flex items-center gap-1" do %><%= icon(:arrow_path) %><%= t(".try_again") %><% end %>
+      <div class="flex flex-wrap gap-3 items-center justify-center">
+        <% if @scan_session.retryable? %>
+          <%= button_to retry_scan_session_path(@scan_session), method: :patch, class: "px-4 py-2 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 text-sm font-medium inline-flex items-center gap-1.5" do %><%= icon(:arrow_path) %><%= t(".retry") %><% end %>
+        <% end %>
+        <%= link_to new_scan_session_path, class: "text-emerald-700 hover:text-emerald-800 text-sm font-medium inline-flex items-center gap-1" do %><%= icon(:camera) %><%= t(".new_photo") %><% end %>
+      </div>
     </div>
   <% else %>
     <div class="bg-white rounded-xl border border-stone-200 p-8 text-center">

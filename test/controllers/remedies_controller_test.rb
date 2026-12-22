@@ -45,7 +45,9 @@ class RemediesControllerTest < ActionDispatch::IntegrationTest
 
   test "index sorts by recently updated when sort=recent" do
     sign_in users(:marco)
-    remedies(:belladonna).touch
+    # Nux Vomica sorts after Belladonna by name, so only recency can put it first.
+    remedies(:belladonna).update_columns(updated_at: 1.day.ago)
+    remedies(:nux_vomica).touch
 
     get remedies_url(sort: "recent")
     assert_response :success
@@ -53,7 +55,7 @@ class RemediesControllerTest < ActionDispatch::IntegrationTest
     bella_pos = card_position(response.body, "Belladonna")
     nux_pos = card_position(response.body, "Nux Vomica")
     assert bella_pos && nux_pos
-    assert_operator bella_pos, :<, nux_pos
+    assert_operator nux_pos, :<, bella_pos
   end
 
   test "index ignores unknown sort values and falls back to name order" do
@@ -91,11 +93,11 @@ class RemediesControllerTest < ActionDispatch::IntegrationTest
 
     get remedies_url
     assert_response :success
-    assert_equal 24, response.body.scan('data-search-name=').size
+    assert_equal 24, response.body.scan("data-search-name=").size
 
     get remedies_url(page: 2)
     assert_response :success
-    assert_equal 3, response.body.scan('data-search-name=').size
+    assert_equal 3, response.body.scan("data-search-name=").size
   end
 
   test "pagination does not leak other families' remedies onto later pages" do
@@ -237,7 +239,138 @@ class RemediesControllerTest < ActionDispatch::IntegrationTest
 
     row = response.body.lines.find { |line| line.start_with?("Belladonna,") }
     assert row, "expected a CSV row for Belladonna"
-    assert_equal "Belladonna,30,CH,65,80,81.3,Boiron,No\n", row
+    assert_equal "Belladonna,30,CH,65,80,81.3,Boiron,No,,\n", row
+  end
+
+  test "index.csv exports location and expiry and honours the location filter" do
+    sign_in users(:marco)
+    remedies(:belladonna).update!(location: "Kitchen, top shelf", expires_on: Date.new(2030, 1, 31))
+
+    get remedies_url(format: :csv, location: "Kitchen, top shelf")
+
+    lines = response.body.lines
+    assert_equal 2, lines.size
+    assert lines.first.end_with?("Location,Expires On\n")
+    assert lines.last.end_with?(%(,"Kitchen, top shelf",2030-01-31\n))
+  end
+
+  test "location filter is offered only once a location is set" do
+    sign_in users(:marco)
+    remedies(:bianchi_arnica).update!(location: "Luigi's desk")
+
+    get remedies_url
+    assert_select "select[name=location]", count: 0
+
+    remedies(:belladonna).update!(location: "Kitchen")
+    get remedies_url
+    assert_equal [ "", "Kitchen" ], css_select("select[name=location] option").map { |option| option["value"] }
+  end
+
+  test "location filter combines with the search query and both survive in links" do
+    sign_in users(:marco)
+    remedies(:belladonna).update!(location: "Kitchen")
+    remedies(:nux_vomica).update!(location: "Kitchen")
+    elsewhere = families(:rossi).remedies.create!(name: "Belladonna", potency: "200", scale: "CH",
+      total_granules: 80, remaining_granules: 80, location: "Bathroom")
+
+    get remedies_url(location: "Kitchen", q: "bell", sort: "fill")
+
+    assert_response :success
+    assert_equal [ "belladonna 30ch" ], css_select("[data-search-name]").map { |card| card["data-search-name"] }
+    assert_select "a[href='#{remedy_path(elsewhere)}']", count: 0
+    assert_select "input[name=q][value=bell]"
+    assert_select "input[type=hidden][name=sort][value=fill]"
+    assert_select "select[name=location] option[selected][value=Kitchen]"
+    css_select("nav a[href^='/inventory?']").each do |link|
+      assert_includes link["href"], "location=Kitchen"
+      assert_includes link["href"], "q=bell"
+    end
+  end
+
+  test "a search without matches says so instead of claiming an empty inventory" do
+    sign_in users(:marco)
+    get remedies_url(q: "zzz")
+    assert_match I18n.t("remedies.index.no_results"), response.body
+    assert_no_match I18n.t("remedies.index.empty_title"), response.body
+  end
+
+  test "expiry is flagged on index and show: expired, within 60 days, later, none" do
+    sign_in users(:marco)
+    remedy = remedies(:belladonna)
+
+    [
+      [ 1.day.ago, "Expired", "text-red-600" ],
+      [ Time.current, "Expiring soon", "text-amber-600" ],
+      [ 60.days.from_now, "Expiring soon", "text-amber-600" ],
+      [ 61.days.from_now, nil, "text-stone-500" ],
+      [ nil, nil, nil ]
+    ].each do |time, badge, css_class|
+      remedy.update!(expires_on: time&.to_date)
+
+      get remedies_url
+      badges = css_select("[data-search-name] span").map(&:text) & [ "Expired", "Expiring soon" ]
+      assert_equal [ badge ].compact, badges, "badge for #{time.inspect}"
+
+      get remedy_url(remedy)
+      assert_select "#remedy_expiry", count: css_class ? 1 : 0
+      assert_select "#remedy_expiry.#{css_class}" if css_class
+    end
+  end
+
+  test "create and update save location and expiry" do
+    sign_in users(:marco)
+    post remedies_url, params: {
+      remedy: { name: "Pulsatilla", potency: "30", scale: "CH", total_granules: 80, location: " Kitchen  drawer ", expires_on: "2030-05-31" }
+    }
+    remedy = families(:rossi).remedies.find_by!(name: "Pulsatilla")
+    assert_equal [ "Kitchen drawer", Date.new(2030, 5, 31) ], [ remedy.location, remedy.expires_on ]
+
+    patch remedy_url(remedy), params: { remedy: { location: "", expires_on: "" } }
+    remedy.reload
+    assert_nil remedy.location
+    assert_nil remedy.expires_on
+  end
+
+  test "forms suggest only the family's own locations" do
+    sign_in users(:marco)
+    remedies(:belladonna).update!(location: "Kitchen")
+    remedies(:nux_vomica).update!(location: "Kitchen")
+    remedies(:bianchi_arnica).update!(location: "Bathroom")
+
+    [ new_remedy_url, edit_remedy_url(remedies(:belladonna)) ].each do |url|
+      get url
+      assert_response :success
+      assert_equal [ "Kitchen" ], css_select("datalist option").map { |option| option["value"] }
+    end
+  end
+
+  test "show offers to add a remedy to the shopping list, or to take a requested one off" do
+    sign_in users(:marco)
+    remedy = remedies(:belladonna)
+
+    get remedy_url(remedy)
+    assert_select "form[action='#{remedy_restock_path(remedy)}'] button", text: "Add to shopping list"
+
+    remedy.update!(restock_requested_at: Time.current)
+    get remedy_url(remedy)
+    assert_select "form[action='#{remedy_restock_path(remedy)}'] button", text: "Remove from shopping list"
+  end
+
+  test "inventory pages render in Italian" do
+    users(:marco).update!(locale: "it")
+    sign_in users(:marco)
+    remedy = remedies(:belladonna)
+    remedy.update!(location: "Cucina", expires_on: Date.new(2020, 3, 5))
+
+    get remedies_url
+    assert_select "span", text: "Scaduto"
+    assert_select "option", text: "Tutte le posizioni"
+
+    get remedy_url(remedy)
+    assert_select "#remedy_expiry", text: "Scaduto il 05/03/2020"
+
+    get new_remedy_adjustment_url(remedy)
+    assert_select "option[value=lost_tube]", text: "Tubo perso"
   end
 
   test "index.csv sets an attachment filename with today's date" do

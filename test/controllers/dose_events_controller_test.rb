@@ -58,6 +58,29 @@ class DoseEventsControllerTest < ActionDispatch::IntegrationTest
     assert_equal reminder, DoseEvent.last.reminder
   end
 
+  test "recording a reminder twice corrects its one event" do
+    reminder = @prescription.reminders.create!(scheduled_at: 1.hour.ago, delivered_at: 1.hour.ago, channel: :telegram)
+
+    assert_difference("DoseEvent.count", 1) do
+      post dose_events_url, params: { prescription_id: @prescription.id, status: "skipped", reminder_id: reminder.id }
+      post dose_events_url, params: { prescription_id: @prescription.id, status: "taken", reminder_id: reminder.id }
+    end
+
+    event = reminder.reload.dose_event
+    assert event.taken?
+    assert event.web?
+    assert_equal users(:marco), event.user
+    assert_equal @prescription.family, event.family
+  end
+
+  test "create returns to the page the dose was recorded from" do
+    post dose_events_url, params: { prescription_id: @prescription.id, status: "taken" }, headers: { "Referer" => dashboard_url }
+    assert_redirected_to dashboard_url
+
+    post dose_events_url, params: { prescription_id: @prescription.id, status: "taken" }
+    assert_redirected_to prescription_url(@prescription)
+  end
+
   test "create 404s when reminder_id does not belong to the prescription" do
     other_prescription = prescriptions(:completed_nux)
     foreign_reminder = other_prescription.reminders.create!(scheduled_at: 1.hour.from_now, channel: :telegram)

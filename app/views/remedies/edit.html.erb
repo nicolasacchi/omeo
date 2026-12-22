@@ -30,6 +30,15 @@
       <%= f.label :brands, t(".brands_label"), class: "block text-sm font-medium text-stone-700 mb-1" %>
       <%= f.text_field :brands, class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500", placeholder: t(".brands_placeholder") %>
     </div>
+    <div>
+      <%= f.label :location, t("remedies.fields.location"), class: "block text-sm font-medium text-stone-700 mb-1" %>
+      <%= f.text_field :location, list: "remedy_locations", maxlength: 80, class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500", placeholder: t("remedies.fields.location_placeholder") %>
+      <datalist id="remedy_locations"><%= options_for_select(family_locations) %></datalist>
+    </div>
+    <div>
+      <%= f.label :expires_on, t("remedies.fields.expires_on"), class: "block text-sm font-medium text-stone-700 mb-1" %>
+      <%= f.date_field :expires_on, class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" %>
+    </div>
     <div class="flex gap-3">
       <button type="submit" class="px-4 py-2 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 text-sm font-medium cursor-pointer inline-flex items-center gap-1.5"><%= icon(:check) %><%= t(".save") %></button>
       <%= link_to remedy_path(@remedy), class: "px-4 py-2 border border-stone-300 rounded-lg hover:bg-stone-50 text-sm inline-flex items-center gap-1" do %><%= icon(:x_mark) %><%= t(".cancel") %><% end %>

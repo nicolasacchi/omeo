@@ -24,11 +24,76 @@ class TelegramNotifierTest < ActiveSupport::TestCase
     end
   end
 
+  test "a text of exactly the maximum length is sent as one message" do
+    sent = capture_messages { assert TelegramNotifier.send_message(chat_id: "1", text: "a" * 4000) }
+    assert_equal [ 4000 ], sent.map { |m| m[:text].length }
+  end
+
+  test "one long line is cut hard, with the buttons only on the last message" do
+    keyboard = { inline_keyboard: [ [ { text: "OK", callback_data: "ok" } ] ] }
+    sent = capture_messages do
+      assert TelegramNotifier.send_message(chat_id: "1", text: "a" * 4001, reply_markup: keyboard)
+    end
+
+    assert_equal [ 4000, 1 ], sent.map { |m| m[:text].length }
+    assert_nil sent.first[:reply_markup]
+    assert_equal keyboard.to_json, sent.last[:reply_markup]
+  end
+
+  test "a long text is split between lines and loses none of them" do
+    text = Array.new(100) { |i| "#{i} ".ljust(99, "x") }.join("\n")
+    sent = capture_messages { TelegramNotifier.send_message(chat_id: "1", text: text) }.map { |m| m[:text] }
+
+    assert_operator sent.size, :>, 1
+    assert sent.all? { |chunk| chunk.length <= 4000 }
+    assert_equal text, sent.join("\n")
+  end
+
+  test "a first line of exactly the maximum length is kept whole" do
+    sent = capture_messages { TelegramNotifier.send_message(chat_id: "1", text: "#{"a" * 4000}\nb") }
+    assert_equal [ "a" * 4000, "b" ], sent.map { |m| m[:text] }
+  end
+
+  test "a hard cut never splits an HTML entity" do
+    sent = capture_messages { TelegramNotifier.send_message(chat_id: "1", text: "#{"a" * 3998}&amp;bbb") }
+    assert_equal [ "a" * 3998, "&amp;bbb" ], sent.map { |m| m[:text] }
+  end
+
+  test "returns false and sends no buttons when part of a long text is rejected" do
+    sent = capture_messages(fail_on: 1) do
+      refute TelegramNotifier.send_message(chat_id: "1", text: "a" * 8001, reply_markup: { inline_keyboard: [] })
+    end
+    assert_equal 2, sent.size
+    assert sent.none? { |m| m.key?(:reply_markup) }
+  end
+
+  test "remove_keyboard swallows API errors instead of raising" do
+    with_failing_api(:edit_message_reply_markup) do
+      assert_nothing_raised { TelegramNotifier.remove_keyboard(chat_id: "1", message_id: 2) }
+    end
+  end
+
   private
 
-  def with_failing_api(method_name)
+  # Collects the messages handed to the Bot API; the one at index +fail_on+ is rejected.
+  def capture_messages(fail_on: nil)
+    sent = []
+    fake = Object.new
+    fake.define_singleton_method(:send_message) do |params|
+      sent << params
+      raise "rejected" if fail_on == sent.size - 1
+    end
+    with_api(fake) { yield }
+    sent
+  end
+
+  def with_failing_api(method_name, &block)
     fake = Object.new
     fake.define_singleton_method(method_name) { |*_args, **_kwargs| raise "boom" }
+    with_api(fake, &block)
+  end
+
+  def with_api(fake)
     TelegramNotifier.singleton_class.define_method(:_orig_api, TelegramNotifier.method(:api))
     TelegramNotifier.singleton_class.define_method(:api) { fake }
     yield

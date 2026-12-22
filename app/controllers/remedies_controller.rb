@@ -4,17 +4,23 @@ class RemediesController < ApplicationController
   before_action :set_remedy, only: [ :show, :edit, :update ]
 
   SORT_OPTIONS = %w[name fill recent].freeze
+  EXPIRY_WARNING = 60.days
+
+  helper_method :family_locations, :expiry_state
 
   def index
     scope = current_family.remedies.order(:name)
-    scope = scope.name_matches(params[:q].to_s.strip.first(50)) if params[:q].present?
+    @query = params[:q].to_s.strip.first(50)
+    scope = scope.search(@query) if @query.present?
+    @location = params[:location].to_s.squish
+    scope = scope.where(location: @location) if @location.present?
 
     @sort = params[:sort].presence_in(SORT_OPTIONS) || "name"
     case @sort
     when "fill"
       scope = scope.by_fill
     when "recent"
-      scope = scope.order(updated_at: :desc)
+      scope = scope.reorder(updated_at: :desc)
     end
 
     respond_to do |format|
@@ -79,12 +85,24 @@ class RemediesController < ApplicationController
     @remedy = current_family.remedies.find(params[:id])
   end
 
+  def family_locations
+    @family_locations ||= current_family.remedies.where.not(location: nil).distinct.order(:location).pluck(:location)
+  end
+
+  def expiry_state(remedy)
+    if remedy.expired?
+      :expired
+    elsif remedy.expires_on && remedy.expires_on <= EXPIRY_WARNING.from_now.to_date
+      :soon
+    end
+  end
+
   def remedy_create_params
-    params.require(:remedy).permit(:name, :potency, :scale, :total_granules, :brands)
+    params.require(:remedy).permit(:name, :potency, :scale, :total_granules, :brands, :location, :expires_on)
   end
 
   def remedy_update_params
-    params.require(:remedy).permit(:name, :potency, :scale, :total_granules, :remaining_granules, :brands)
+    params.require(:remedy).permit(:name, :potency, :scale, :total_granules, :remaining_granules, :brands, :location, :expires_on)
   end
 
   def inventory_path(remedy)
@@ -105,7 +123,7 @@ class RemediesController < ApplicationController
   end
 
   def inventory_csv_headers
-    %w[name potency scale remaining_granules total_granules fill_percent brands low_stock].map do |key|
+    %w[name potency scale remaining_granules total_granules fill_percent brands low_stock location expires_on].map do |key|
       t("export.remedies.headers.#{key}")
     end
   end
@@ -119,7 +137,9 @@ class RemediesController < ApplicationController
       remedy.total_granules,
       remedy.fill_percentage,
       remedy.brands,
-      remedy.low_stock?(current_family.low_stock_threshold_percent) ? t("export.csv.yes") : t("export.csv.no")
+      remedy.low_stock?(current_family.low_stock_threshold_percent) ? t("export.csv.yes") : t("export.csv.no"),
+      remedy.location,
+      remedy.expires_on&.iso8601
     ]
   end
 

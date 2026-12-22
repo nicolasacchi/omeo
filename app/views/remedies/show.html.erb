@@ -26,9 +26,23 @@
     <% if @remedy.brands.present? %>
       <p class="text-sm text-stone-500"><%= t(".brands") %> <%= @remedy.brands %></p>
     <% end %>
+    <% if @remedy.location.present? %>
+      <p class="text-sm text-stone-500"><%= t(".location") %> <%= @remedy.location %></p>
+    <% end %>
+    <% if @remedy.expires_on %>
+      <% expiry_class = { expired: "text-red-600 font-medium", soon: "text-amber-600 font-medium" }.fetch(expiry_state(@remedy), "text-stone-500") %>
+      <p id="remedy_expiry" class="text-sm <%= expiry_class %>"><%= t(@remedy.expired? ? ".expired_on" : ".expires_on", date: l(@remedy.expires_on, format: :day)) %></p>
+    <% end %>
 
-    <div class="mt-6">
+    <div class="mt-6 flex flex-wrap items-center gap-2">
       <%= link_to new_prescription_path(remedy_id: @remedy.id), class: "px-4 py-2 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 text-sm font-medium inline-flex items-center gap-1.5" do %><%= icon(:plus) %><%= t(".new_prescription") %><% end %>
+      <% if @remedy.restock_requested_at? %>
+        <%= button_to remedy_restock_path(@remedy), method: :delete, class: "px-4 py-2 border border-stone-300 rounded-lg hover:bg-stone-50 text-sm font-medium cursor-pointer inline-flex items-center gap-1.5" do %><%= icon(:x_mark) %><%= t(".remove_from_shopping_list") %><% end %>
+      <% elsif @remedy.low_stock? %>
+        <%= link_to shopping_list_path, class: "px-4 py-2 border border-stone-300 rounded-lg hover:bg-stone-50 text-sm font-medium inline-flex items-center gap-1.5" do %><%= icon(:clipboard) %><%= t(".on_shopping_list") %><% end %>
+      <% else %>
+        <%= button_to remedy_restock_path(@remedy), method: :post, class: "px-4 py-2 border border-stone-300 rounded-lg hover:bg-stone-50 text-sm font-medium cursor-pointer inline-flex items-center gap-1.5" do %><%= icon(:clipboard) %><%= t(".add_to_shopping_list") %><% end %>
+      <% end %>
     </div>
   </div>
 

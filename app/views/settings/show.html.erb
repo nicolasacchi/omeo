@@ -30,7 +30,7 @@
     <div class="space-y-2 mb-4">
       <% @family_members.each do |member| %>
         <div class="flex justify-between items-center py-1">
-          <span class="text-sm text-stone-700"><%= member.name %></span>
+          <%= link_to member.name, family_member_path(member), class: "text-sm text-stone-700 hover:text-emerald-700" %>
           <%= button_to family_member_path(member), method: :delete, class: "text-xs text-red-500 hover:text-red-700 inline-flex items-center gap-0.5", data: { turbo_confirm: t(".remove_confirm", name: member.name) } do %><%= icon(:trash, css_class: "w-3.5 h-3.5") %><%= t(".remove") %><% end %>
         </div>
       <% end %>

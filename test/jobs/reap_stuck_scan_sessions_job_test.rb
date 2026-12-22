@@ -3,13 +3,13 @@ require "test_helper"
 class ReapStuckScanSessionsJobTest < ActiveJob::TestCase
   test "reaps only processing sessions older than the stuck threshold" do
     old_processing = families(:rossi).scan_sessions.create!(user: users(:marco), source: :web, status: :processing)
-    old_processing.update_column(:created_at, 21.minutes.ago)
+    old_processing.update_column(:updated_at, 21.minutes.ago)
 
     recent_processing = families(:rossi).scan_sessions.create!(user: users(:marco), source: :web, status: :processing)
-    recent_processing.update_column(:created_at, 5.minutes.ago)
+    recent_processing.update_column(:updated_at, 5.minutes.ago)
 
     old_pending_review = families(:rossi).scan_sessions.create!(user: users(:marco), source: :web, status: :pending_review)
-    old_pending_review.update_column(:created_at, 21.minutes.ago)
+    old_pending_review.update_column(:updated_at, 21.minutes.ago)
 
     ReapStuckScanSessionsJob.new.perform
 
@@ -18,11 +18,22 @@ class ReapStuckScanSessionsJobTest < ActiveJob::TestCase
     assert old_pending_review.reload.pending_review?, "only :processing sessions are in scope, regardless of age"
   end
 
+  test "a retried scan created days ago is not reaped" do
+    session = families(:rossi).scan_sessions.create!(user: users(:marco), source: :web, status: :failed)
+    session.image.attach(io: StringIO.new("fake-jpeg"), filename: "t.jpg", content_type: "image/jpeg")
+    session.update_columns(created_at: 3.days.ago, updated_at: 3.days.ago)
+    assert session.restart_processing!
+
+    ReapStuckScanSessionsJob.new.perform
+
+    assert session.reload.processing?
+  end
+
   test "one record raising on reap does not abort the sweep" do
     bad = families(:rossi).scan_sessions.create!(user: users(:marco), source: :web, status: :processing)
-    bad.update_column(:created_at, 30.minutes.ago)
+    bad.update_column(:updated_at, 30.minutes.ago)
     good = families(:rossi).scan_sessions.create!(user: users(:marco), source: :web, status: :processing)
-    good.update_column(:created_at, 30.minutes.ago)
+    good.update_column(:updated_at, 30.minutes.ago)
 
     with_update_raising_for(bad.id) do
       ReapStuckScanSessionsJob.new.perform

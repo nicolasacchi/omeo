@@ -1,0 +1,47 @@
+en:
+  flash:
+    scan_sessions:
+      not_retryable: "This scan can't be retried."
+  scan_sessions:
+    index:
+      title: "Scans"
+      new: "New scan"
+      date_format: "%b %d, %Y at %H:%M"
+      photo_alt: "Scan photo from %{date}"
+      source_web: "Web"
+      source_telegram: "Telegram"
+      items:
+        one: "%{count} tube"
+        other: "%{count} tubes"
+      pagination_label: "Scans pagination"
+      empty_title: "No scans yet"
+      empty_body: "Take a photo of your remedy tubes to add them to the inventory."
+    new:
+      past_scans: "Past scans"
+    show:
+      back_to_scans: "Scans"
+      analyzing_note: "This page updates by itself as soon as the photo has been read."
+      known_badge: "In inventory"
+      known_notice:
+        one: "%{count} of these tubes is already in your inventory: confirming it adds its granules to the current stock."
+        other: "%{count} of these tubes are already in your inventory: confirming them adds their granules to the current stock."
+      add_only_new: "Add only the new ones (%{count})"
+      add_all: "Add all (%{count})"
+      retry: "Analyze this photo again"
+      new_photo: "Upload a new photo"
+      confirmed_summary:
+        one: "Scan confirmed: %{count} tube detected."
+        other: "Scan confirmed: %{count} tubes detected."
+  telegram:
+    scan_results:
+      found:
+        one: "📋 Found %{count} remedy:"
+        other: "📋 Found %{count} remedies:"
+      known:
+        one: "%{count} is already in your inventory: adding it again increases its stock."
+        other: "%{count} are already in your inventory: adding them again increases their stock."
+      item: "%{number}. %{name} %{dilution}%{brand} — %{granules} granules %{mark}"
+      instructions: "Use the buttons below, or reply with corrections (e.g. \"3 Nux Vomica 200 K\")."
+      empty: "I couldn't detect any remedies in this photo. Send a clearer, well-lit one, or retry this photo from the web app."
+      failed: "The scan failed. Please send the photo again."
+      failed_retryable: "The scan failed. You can retry it from the web app, without sending the photo again."

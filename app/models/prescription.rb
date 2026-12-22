@@ -4,6 +4,9 @@ class Prescription < ApplicationRecord
   # concurrently (distinct from a genuine stock shortfall so the UI can say so).
   class NotActive < StandardError; end
 
+  # A dose taken a little ahead of time still answers its reminder.
+  EARLY_DOSE_WINDOW = 1.hour
+
   belongs_to :family
   belongs_to :remedy
   belongs_to :family_member, optional: true
@@ -39,6 +42,21 @@ class Prescription < ApplicationRecord
   scope :due_for_completion, -> {
     active.where.not(started_at: nil).select { |p| p.started_at + p.days.days < Time.current }
   }
+
+  # Sensible waking-hours times ("HH:MM") for someone who wants reminders but
+  # named no time: one per daily dose.
+  def self.default_reminder_times(doses_per_day)
+    case doses_per_day
+    when 1 then %w[08:00]
+    when 2 then %w[08:00 20:00]
+    when 3 then %w[08:00 14:00 20:00]
+    else
+      first, last = 8 * 60, 22 * 60
+      Array.new(doses_per_day) do |i|
+        format("%02d:%02d", *(first + (last - first) * i / (doses_per_day - 1)).divmod(60))
+      end
+    end
+  end
 
   def calculate_total_deducted
     self.total_deducted = granules_per_dose * doses_per_day * days
@@ -189,7 +207,19 @@ class Prescription < ApplicationRecord
     [ granules_per_dose.to_i * doses_per_day.to_i * remaining_days, total_deducted.to_i ].min
   end
 
-  # --- Dose adherence tracking (pure computation, no writes) ---
+  # Logs a dose reported without pointing at a reminder ("I took the arnica").
+  # It answers today's latest open reminder when there is one, so pressing that
+  # reminder's button afterwards does not count the same dose twice.
+  def log_dose!(status:, user:, source:)
+    reminder = reminders.where.missing(:dose_event)
+      .where(scheduled_at: Time.current.beginning_of_day..EARLY_DOSE_WINDOW.from_now)
+      .order(scheduled_at: :desc).first
+    return reminder.record_outcome!(status: status, user: user, source: source) if reminder
+
+    dose_events.create!(family: family, user: user, status: status, source: source, recorded_at: Time.current)
+  end
+
+  # --- Dose adherence tracking ---
 
   # How many doses the full course calls for -- the denominator for every
   # adherence/progress figure below.

@@ -1,0 +1,65 @@
+# Shopping list, storage location and expiry of remedies, stock adjustment types.
+en:
+  date:
+    formats:
+      day: "%b %-d, %Y"
+  nav:
+    shopping_list: "Shopping list"
+  flash:
+    restocks:
+      requested: "%{name} added to the shopping list."
+      removed: "%{name} removed from the shopping list."
+      request_cleared_still_low: "Request for %{name} cleared. It stays on the list while its stock is low."
+      bought:
+        one: "%{count} granule added to %{name}."
+        other: "%{count} granules added to %{name}."
+      invalid_granules: "Enter a whole number of granules between %{min} and %{max}."
+  restocks:
+    index:
+      title: "Shopping list"
+      subtitle: "Remedies running low, plus the ones you asked to buy again."
+      reason_low: "Low stock"
+      reason_requested: "Requested"
+      stock: "%{remaining} of %{total} granules left"
+      granules_label: "Granules"
+      bought: "Bought"
+      bought_aria: "Mark %{name} as bought"
+      remove: "Remove"
+      remove_aria: "Remove %{name} from the shopping list"
+      empty_title: "Nothing to buy"
+      empty_body: "Every remedy is well stocked. Remedies running low will show up here."
+      empty_cta: "View inventory"
+  remedies:
+    fields:
+      location: "Where it is kept (optional)"
+      location_placeholder: "e.g. Kitchen drawer"
+      expires_on: "Expiry date (optional)"
+    index:
+      search_label: "Search remedies"
+      search_submit: "Search"
+      location_label: "Location"
+      all_locations: "All locations"
+      clear_filters: "Clear filters"
+      expired_badge: "Expired"
+      expiring_badge: "Expiring soon"
+    show:
+      location: "Location:"
+      expired_on: "Expired on %{date}"
+      expires_on: "Expires on %{date}"
+      add_to_shopping_list: "Add to shopping list"
+      remove_from_shopping_list: "Remove from shopping list"
+      on_shopping_list: "On the shopping list"
+  export:
+    remedies:
+      headers:
+        location: "Location"
+        expires_on: "Expires On"
+  inventory_adjustments:
+    types:
+      spillage: "Spillage"
+      lost_tube: "Lost tube"
+      recount: "Recount"
+      damage: "Damage"
+      other: "Other"
+      prescription_cancelled: "Prescription cancelled"
+      restock: "Restock"

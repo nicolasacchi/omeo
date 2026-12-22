@@ -20,7 +20,7 @@ To add a case locally:
        scale: CH
    ```
 
-3. Run `bin/rails eval:vision` with `VISION_API_KEY` (or `KIMI_API_KEY`) set.
+3. Run `bin/rails eval:vision` with `OPENROUTER_API_KEY` or `LUMO_API_KEY` set.
 
 With no photos here and an empty golden file, `rake eval:vision` prints a
 no-op message and exits 0 — it never fails a keyless/fixture-less environment

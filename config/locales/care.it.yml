@@ -1,0 +1,32 @@
+# Italian counterpart of care.en.yml.
+it:
+  dashboard:
+    index:
+      scans_waiting:
+        one: "%{count} scansione in attesa di revisione."
+        other: "%{count} scansioni in attesa di revisione."
+      scans_waiting_cta: "Rivedi"
+      expiring_title: "Scaduti o in scadenza"
+      expired_on: "Scaduto il %{date}"
+      expires_on: "Scade il %{date}"
+      quick_shopping_list: "Lista della spesa (%{count})"
+      dose_taken: "Presa"
+      dose_skip: "Salta"
+      outcome_taken: "Presa"
+      outcome_skipped: "Saltata"
+  family_members:
+    show:
+      back: "Impostazioni"
+      active_title: "Cure in corso"
+      active_empty: "Nessuna cura in corso."
+      past_title: "Cure passate"
+      past_empty: "Nessuna cura passata."
+      top_title: "Rimedi più usati"
+      top_empty: "Nessun rimedio prescritto finora."
+      progress_label: "Dosi registrate per %{name}"
+      adherence: "Aderenza %{percent}%"
+      doses: "Dosi prese: %{taken} su %{total}, saltate: %{skipped}"
+      started: "Iniziata il %{date}"
+      prescriptions_count:
+        one: "%{count} prescrizione"
+        other: "%{count} prescrizioni"

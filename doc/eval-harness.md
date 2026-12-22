@@ -1,10 +1,8 @@
 # LLM Eval + Parse-Regression Harness
 
-Purpose: the project has already done one hand-measured provider migration
-(GLM -> Kimi K2.6, 2026-04-25) and one hand-measured, later-reverted prompt
-experiment (few-shot calibration examples). Both were judged by eyeballing a
-handful of runs — see `doc/prompt-testing-results.md`. This harness exists so
-the *next* prompt or provider change is measurable instead of anecdotal.
+Purpose: make a prompt, model or provider change measurable instead of judging
+it by eyeballing a handful of runs, as the early ones were (see
+`doc/prompt-testing-results.md`).
 
 It has two independent pieces with very different operating modes:
 
@@ -16,10 +14,8 @@ It has two independent pieces with very different operating modes:
 ## 1. CI-safe parse-regression suite
 
 `test/services/vision/parse_regression_test.rb` feeds a fixed set of
-REAL-SHAPED raw vision-API responses through `Vision::BaseAdapter#parse_response`
-(the same private entrypoint the existing `test/services/vision/base_adapter_test.rb`
-exercises via `adapter.send(:parse_response, raw)` — kept private deliberately;
-this suite does not edit `base_adapter.rb` to make it public). Every fixture
+REAL-SHAPED raw vision answers through `Vision::BaseAdapter#parse_response`, the
+private parser behind `Vision::Adapter#analyze`. Every fixture
 lives as a plain-text file under `test/fixtures/files/llm/*.txt`, one response
 shape per file:
 
@@ -40,14 +36,26 @@ CI on every push.
 ### Adding a new regression case
 
 1. Drop a new `.txt` fixture under `test/fixtures/files/llm/` containing the
-   raw response text (capture it verbatim from a `Rails.logger.info("Vision
-   API ... returned")` log line if it's a real production response — that log
-   line already truncates to `max_logged` bytes, so for a full capture pull it
-   from the request/response logging around `handle_vision_response` instead).
+   raw answer text. An answer that could not be parsed is logged as `Vision:
+   unparseable answer` with its first 500 characters.
 2. Add a test to `parse_regression_test.rb` that reads the fixture and asserts
    the expected item count/fields, following the lettered pattern already
    there.
 3. Run `bin/rails test test/services/vision/parse_regression_test.rb`.
+
+## Choosing a provider
+
+Both rake tasks use the app's own provider chain: `LLM_PROVIDERS` (default
+`openrouter,lumo`), skipping providers without a key, with failover from one to
+the next. Each result line names the provider and model that answered. To score
+one provider on its own, restrict the chain:
+
+```bash
+LLM_PROVIDERS=lumo bin/rails eval:router
+```
+
+`OPENROUTER_TEXT_MODEL`, `OPENROUTER_VISION_MODEL`, `LUMO_TEXT_MODEL` and
+`LUMO_VISION_MODEL` override the model, to compare models of one provider.
 
 ## 2. `rake eval:router` — Telegram AI-router intent routing
 
@@ -61,7 +69,7 @@ pattern the existing test suites use, rather than editing `ai_router.rb`.
 ### Running it
 
 ```bash
-export AI_ROUTER_API_KEY=...   # or GLM_API_KEY, whichever the app is using
+export OPENROUTER_API_KEY=...   # and/or LUMO_API_KEY
 bin/rails eval:router
 ```
 
@@ -116,15 +124,14 @@ Per-case `PASS`/`FAIL` with the message, actual vs. expected action/params,
 and latency; a summary line with pass rate and mean latency:
 
 ```
-#2 PASS (5.61s) "quanta belladonna ho?" -> "show_remedy" {"name"=>"Belladonna"} (expected "show_remedy" {"name"=>"belladonna"})
+#2 PASS (5.61s, lumo/lumo-max) "quanta belladonna ho?" -> "show_remedy" {"name"=>"Belladonna"} (expected "show_remedy" {"name"=>"belladonna"})
 ...
 eval:router — 11/11 passed (100.0%), mean latency 10.62s
 ```
 
 ## 3. `rake eval:vision` — vision adapter extraction quality
 
-Scores `Vision::Adapter.instance.analyze(image)` (whichever provider
-`VISION_PROVIDER` currently selects) against a golden set of expected
+Scores `Vision::Adapter.instance.analyze(image)` against a golden set of expected
 `(name, potency, scale)` triples, **after** `RemedyNormalizer.normalize` —
 mirroring the real pipeline: `parse_response` already runs `RemedyDictionary`
 fuzzy-matching on `remedy_name`, then `ProcessScanJob` runs
@@ -134,7 +141,7 @@ Prints per-image and overall precision/recall.
 ### Running it
 
 ```bash
-export VISION_API_KEY=...   # or KIMI_API_KEY, whichever the app is using
+export OPENROUTER_API_KEY=...   # and/or LUMO_API_KEY
 bin/rails eval:vision
 ```
 
@@ -165,13 +172,13 @@ never fails — see `test/fixtures/files/eval/README.md`.
 ### Output
 
 ```
-tray_01.jpg (6.2s): precision=0.92 recall=0.88 tp=11 fp=1 fn=1
+tray_01.jpg (6.2s, lumo/lumo-max): precision=0.92 recall=0.88 tp=11 fp=1 fn=1
 eval:vision — overall precision=0.92 recall=0.88 (tp=11 fp=1 fn=1)
 ```
 
 ## Why not run the rake tasks in CI
 
-Both hit real, paid, non-deterministic third-party APIs (tens of seconds to
+Both hit real, rate-limited or paid, non-deterministic third-party APIs (tens of seconds to
 minutes per case for the vision reasoning-model path). CI must stay
 network-free and deterministic. The parse-regression suite is the CI-safe
 half — it pins the parsing/taxonomy logic that both rake tasks otherwise

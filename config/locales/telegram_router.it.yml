@@ -1,0 +1,28 @@
+it:
+  telegram:
+    ai_router:
+      remedy:
+        location: "📍 %{location}"
+        expires: "📅 Scade il %{date}"
+        expired: "⚠️ Scaduto il %{date}"
+        date_format: "%d/%m/%Y"
+      prescription:
+        summary_reminders: "⏰ Promemoria alle: %{times}"
+        reminders_scheduled: "⏰ Te lo ricorderò alle: %{times}"
+        reminders_all_past: "⏰ Nessun promemoria: gli orari scelti (%{times}) sono già passati per questa cura."
+      shopping_list:
+        header: "Lista della spesa (%{total})"
+        empty: "Niente da comprare: la lista della spesa è vuota."
+        more: "…e altri %{count}. Trovi la lista completa nell'app web."
+        added: "🛒 %{remedy} aggiunto alla lista della spesa."
+      add_tube:
+        summary: "Nuovo tubo\n\n%{remedy}\nTubi: %{tubes}, granuli aggiunti: %{granules}\n%{before}g → %{after}g"
+        added: "Tubo aggiunto!\n%{remedy}: %{remaining}/%{total}g (%{delta}g)"
+        unknown_hint: "Per aggiungerlo mandami una foto del tubo oppure crealo dall'app web."
+      location:
+        which: "Dove tieni %{remedy}?"
+        updated: "📍 %{remedy} ora si trova in: %{location}"
+      scan:
+        still_processing: "Sto ancora analizzando la foto. Ti mando i risultati appena sono pronti."
+        already_in_inventory: "%{known} dei %{total} rimedi scansionati sono già in inventario: aggiungerli di nuovo ne aumenterebbe le scorte. Cosa aggiungo?"
+        cancelled: "Scansione scartata. Non ho aggiunto nulla all'inventario."

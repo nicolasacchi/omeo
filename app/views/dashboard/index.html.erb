@@ -4,6 +4,13 @@
     <p class="text-sm text-stone-500"><%= t(".welcome", name: current_family.name) %></p>
   </div>
 
+  <% if @scans_to_review.any? %>
+    <div id="scans_to_review" class="mb-6 p-4 bg-sky-50 border border-sky-200 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <p class="text-sm font-medium text-sky-800"><%= t(".scans_waiting", count: @scans_to_review.size) %></p>
+      <%= link_to t(".scans_waiting_cta"), (@scans_to_review.many? ? scan_sessions_path : scan_session_path(@scans_to_review.first)), class: "px-3 py-1.5 text-sm font-medium bg-white border border-sky-300 text-sky-800 rounded-lg hover:bg-sky-100 flex-shrink-0" %>
+    </div>
+  <% end %>
+
   <% if @has_remedies %>
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
       <div class="bg-white rounded-xl border border-stone-200 p-4 flex items-center gap-3">
@@ -23,7 +30,7 @@
       <div class="bg-white rounded-xl border border-stone-200 p-4 flex items-center gap-3">
         <span class="p-2 bg-sky-50 text-sky-700 rounded-lg flex-shrink-0"><%= icon(:bell, css_class: "w-5 h-5") %></span>
         <div class="min-w-0">
-          <p class="text-2xl font-bold text-stone-800"><%= @todays_reminders.size %></p>
+          <p class="text-2xl font-bold text-stone-800"><%= @unrecorded_doses_count %></p>
           <p class="text-xs text-stone-500 truncate"><%= t(".stat_doses_today") %></p>
         </div>
       </div>
@@ -39,20 +46,44 @@
       </div>
     <% end %>
 
+    <% if @expiring.any? %>
+      <div id="expiring_remedies" class="bg-white rounded-xl border border-stone-200 p-4 mb-6">
+        <h2 class="text-sm font-semibold text-stone-700 mb-3"><%= t(".expiring_title") %></h2>
+        <ul class="space-y-1.5">
+          <% @expiring.each do |remedy| %>
+            <li class="flex items-center justify-between gap-2 text-sm py-1.5 border-b border-stone-100 last:border-0">
+              <%= link_to remedy.display_name, remedy_path(remedy), class: "font-medium text-stone-800 hover:text-emerald-700 min-w-0 truncate" %>
+              <span class="text-xs font-medium flex-shrink-0 <%= remedy.expired? ? "text-red-600" : "text-amber-600" %>"><%= t(remedy.expired? ? ".expired_on" : ".expires_on", date: l(remedy.expires_on, format: :day)) %></span>
+            </li>
+          <% end %>
+        </ul>
+      </div>
+    <% end %>
+
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
       <div class="bg-white rounded-xl border border-stone-200 p-4">
         <h2 class="text-sm font-semibold text-stone-700 mb-3 flex items-center gap-1.5"><%= icon(:clock, css_class: "w-4 h-4") %><%= t(".today_title") %></h2>
         <% if @todays_reminders.any? %>
           <ul class="space-y-1.5">
             <% @todays_reminders.each do |reminder| %>
-              <li class="flex items-center justify-between gap-2 text-sm py-1.5 border-b border-stone-100 last:border-0">
+              <% rx = reminder.prescription %>
+              <% time = reminder.scheduled_at.strftime("%H:%M") %>
+              <li id="<%= dom_id(reminder) %>" class="flex flex-wrap items-center justify-between gap-2 text-sm py-1.5 border-b border-stone-100 last:border-0">
                 <div class="min-w-0 truncate">
-                  <%= link_to reminder.prescription.remedy.display_name, prescription_path(reminder.prescription), class: "font-medium text-stone-800 hover:text-emerald-700" %>
-                  <% if reminder.prescription.family_member %>
-                    <span class="text-stone-400"><%= t(".today_for", name: reminder.prescription.family_member.name) %></span>
+                  <span class="text-xs text-stone-400 mr-1"><%= time %></span>
+                  <%= link_to rx.remedy.display_name, prescription_path(rx), class: "font-medium text-stone-800 hover:text-emerald-700" %>
+                  <% if rx.family_member %>
+                    <%= link_to t(".today_for", name: rx.family_member.name), family_member_path(rx.family_member), class: "text-stone-400 hover:text-emerald-700" %>
                   <% end %>
                 </div>
-                <span class="text-xs text-stone-400 flex-shrink-0"><%= reminder.scheduled_at.strftime("%H:%M") %></span>
+                <% if reminder.dose_event %>
+                  <span class="px-2 py-0.5 text-xs font-medium rounded-full flex-shrink-0 <%= reminder.dose_event.taken? ? "bg-emerald-100 text-emerald-700" : "bg-stone-100 text-stone-600" %>"><%= t(".outcome_#{reminder.dose_event.status}") %></span>
+                <% else %>
+                  <div class="flex items-center gap-1.5 flex-shrink-0">
+                    <%= button_to dose_events_path, params: { prescription_id: rx.id, reminder_id: reminder.id, status: "taken" }, "aria-label": "#{t(".dose_taken")}: #{rx.remedy.display_name}, #{time}", class: "px-2 py-1 text-xs bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 cursor-pointer inline-flex items-center gap-1" do %><%= icon(:check, css_class: "w-3.5 h-3.5") %><%= t(".dose_taken") %><% end %>
+                    <%= button_to dose_events_path, params: { prescription_id: rx.id, reminder_id: reminder.id, status: "skipped" }, "aria-label": "#{t(".dose_skip")}: #{rx.remedy.display_name}, #{time}", class: "px-2 py-1 text-xs border border-stone-300 rounded-lg hover:bg-stone-50 cursor-pointer inline-flex items-center gap-1" do %><%= icon(:x_mark, css_class: "w-3.5 h-3.5") %><%= t(".dose_skip") %><% end %>
+                  </div>
+                <% end %>
               </li>
             <% end %>
           </ul>
@@ -87,6 +118,7 @@
         <%= link_to new_scan_session_path, class: "px-3 py-1.5 text-sm border border-stone-300 rounded-lg hover:bg-stone-50 inline-flex items-center gap-1.5" do %><%= icon(:camera) %><%= t(".quick_scan") %><% end %>
         <%= link_to new_prescription_path, class: "px-3 py-1.5 text-sm border border-stone-300 rounded-lg hover:bg-stone-50 inline-flex items-center gap-1.5" do %><%= icon(:plus) %><%= t(".quick_new_prescription") %><% end %>
         <%= link_to remedies_path, class: "px-3 py-1.5 text-sm border border-stone-300 rounded-lg hover:bg-stone-50 inline-flex items-center gap-1.5" do %><%= icon(:archive_box) %><%= t(".quick_inventory") %><% end %>
+        <%= link_to shopping_list_path, class: "px-3 py-1.5 text-sm border border-stone-300 rounded-lg hover:bg-stone-50 inline-flex items-center gap-1.5" do %><%= icon(:clipboard) %><%= t(".quick_shopping_list", count: @to_restock_count) %><% end %>
       </div>
     </div>
   <% else %>

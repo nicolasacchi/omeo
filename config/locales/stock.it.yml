@@ -1,0 +1,65 @@
+# Italian counterpart of stock.en.yml.
+it:
+  date:
+    formats:
+      day: "%d/%m/%Y"
+  nav:
+    shopping_list: "Lista della spesa"
+  flash:
+    restocks:
+      requested: "%{name} aggiunto alla lista della spesa."
+      removed: "%{name} tolto dalla lista della spesa."
+      request_cleared_still_low: "Richiesta per %{name} annullata. Resta in lista finché le scorte sono basse."
+      bought:
+        one: "%{count} granulo aggiunto a %{name}."
+        other: "%{count} granuli aggiunti a %{name}."
+      invalid_granules: "Inserisci un numero intero di granuli tra %{min} e %{max}."
+  restocks:
+    index:
+      title: "Lista della spesa"
+      subtitle: "I rimedi che stanno finendo e quelli che hai chiesto di ricomprare."
+      reason_low: "Scorte basse"
+      reason_requested: "Richiesto"
+      stock: "Restano %{remaining} granuli su %{total}"
+      granules_label: "Granuli"
+      bought: "Comprato"
+      bought_aria: "Segna %{name} come comprato"
+      remove: "Togli"
+      remove_aria: "Togli %{name} dalla lista della spesa"
+      empty_title: "Niente da comprare"
+      empty_body: "Tutti i rimedi sono ben riforniti. Quelli che stanno finendo compariranno qui."
+      empty_cta: "Vai all'inventario"
+  remedies:
+    fields:
+      location: "Dove si trova (opzionale)"
+      location_placeholder: "es. Cassetto in cucina"
+      expires_on: "Data di scadenza (opzionale)"
+    index:
+      search_label: "Cerca rimedi"
+      search_submit: "Cerca"
+      location_label: "Posizione"
+      all_locations: "Tutte le posizioni"
+      clear_filters: "Azzera filtri"
+      expired_badge: "Scaduto"
+      expiring_badge: "In scadenza"
+    show:
+      location: "Posizione:"
+      expired_on: "Scaduto il %{date}"
+      expires_on: "Scade il %{date}"
+      add_to_shopping_list: "Aggiungi alla lista della spesa"
+      remove_from_shopping_list: "Togli dalla lista della spesa"
+      on_shopping_list: "Nella lista della spesa"
+  export:
+    remedies:
+      headers:
+        location: "Posizione"
+        expires_on: "Scadenza"
+  inventory_adjustments:
+    types:
+      spillage: "Granuli versati"
+      lost_tube: "Tubo perso"
+      recount: "Riconteggio"
+      damage: "Danneggiamento"
+      other: "Altro"
+      prescription_cancelled: "Prescrizione annullata"
+      restock: "Rifornimento"

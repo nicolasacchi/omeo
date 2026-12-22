@@ -15,12 +15,23 @@
 </div>
 
 <div data-controller="search">
-  <div class="mb-4 flex flex-col sm:flex-row sm:items-center gap-3">
-    <input type="text"
-           data-search-target="input"
-           data-action="input->search#filter"
-           placeholder="<%= t(".search_placeholder") %>"
-           class="w-full sm:w-80 rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 text-sm">
+  <div class="mb-4 flex flex-col lg:flex-row lg:items-center gap-3">
+    <%= form_with url: remedies_path, method: :get, class: "flex flex-wrap items-center gap-2" do |f| %>
+      <%= f.hidden_field :sort, value: @sort if params[:sort].present? %>
+      <%= f.label :q, t(".search_label"), class: "sr-only" %>
+      <%= f.search_field :q, value: @query, maxlength: 50, placeholder: t(".search_placeholder"),
+            data: { search_target: "input", action: "input->search#filter" },
+            class: "w-full sm:w-64 rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 text-sm" %>
+      <% if family_locations.any? %>
+        <%= f.label :location, t(".location_label"), class: "sr-only" %>
+        <%= f.select :location, options_for_select([ [ t(".all_locations"), "" ] ] + family_locations, @location), {},
+              class: "rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 text-sm" %>
+      <% end %>
+      <button type="submit" class="px-3 py-2 bg-stone-100 hover:bg-stone-200 rounded-lg text-sm text-stone-700 cursor-pointer"><%= t(".search_submit") %></button>
+      <% if @query.present? || @location.present? %>
+        <%= link_to t(".clear_filters"), remedies_path, class: "text-sm text-stone-500 hover:text-stone-700" %>
+      <% end %>
+    <% end %>
 
     <nav aria-label="<%= t(".sort_label") %>" class="flex items-center gap-1 text-sm">
       <span class="text-stone-500"><%= t(".sort_label") %>:</span>
@@ -54,10 +65,19 @@
               <span class="px-1.5 py-0.5 text-[10px] font-medium bg-red-100 text-red-700 rounded-full leading-none flex-shrink-0"><%= t(".low_badge") %></span>
             <% end %>
           </div>
+          <% expiry = expiry_state(remedy) %>
+          <% if expiry == :expired %>
+            <span class="inline-block px-1.5 py-0.5 text-[10px] font-medium bg-red-100 text-red-700 rounded-full leading-none"><%= t(".expired_badge") %></span>
+          <% elsif expiry == :soon %>
+            <span class="inline-block px-1.5 py-0.5 text-[10px] font-medium bg-amber-100 text-amber-700 rounded-full leading-none"><%= t(".expiring_badge") %></span>
+          <% end %>
           <p class="text-sm text-stone-500"><%= remedy.potency %><%= remedy.scale %></p>
           <p class="text-xs text-stone-400"><%= remedy.remaining_granules %> / <%= remedy.total_granules %></p>
           <% if remedy.brands.present? %>
             <p class="text-xs text-stone-400 truncate"><%= remedy.brands %></p>
+          <% end %>
+          <% if remedy.location.present? %>
+            <p class="text-xs text-stone-400 truncate"><%= remedy.location %></p>
           <% end %>
         </div>
       <% end %>
@@ -75,13 +95,17 @@
 
 <% if @pagy.pages > 1 %>
   <div class="mt-6 flex justify-center">
-    <%= pagy_nav(@pagy, aria_label: t(".pagination_label")) %>
+    <%== pagy_nav(@pagy, aria_label: t(".pagination_label")) %>
   </div>
 <% end %>
 
 <% if @remedies.empty? %>
   <div class="text-center py-12 text-stone-400">
-    <p class="text-lg mb-2"><%= t(".empty_title") %></p>
-    <p class="text-sm"><%= t(".empty_body") %></p>
+    <% if @query.present? || @location.present? %>
+      <p class="text-sm"><%= t(".no_results") %></p>
+    <% else %>
+      <p class="text-lg mb-2"><%= t(".empty_title") %></p>
+      <p class="text-sm"><%= t(".empty_body") %></p>
+    <% end %>
   </div>
 <% end %>

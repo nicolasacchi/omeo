@@ -6,11 +6,8 @@ require "test_helper"
 # measurable against a fixed set of REAL-SHAPED raw vision responses, not
 # re-verified by hand. Each fixture under test/fixtures/files/llm/ captures one
 # response shape actually seen (or plausible) from a vision provider; this test
-# feeds every one through the exact parsing entrypoint ProcessScanJob uses
-# (Vision::BaseAdapter#parse_response, invoked the same way the existing
-# test/services/vision/base_adapter_test.rb does: `adapter.send(:parse_response,
-# raw)`, since it is a private method and this suite must not edit
-# base_adapter.rb to make it public) and pins the resulting item count/shape.
+# feeds every one through Vision::BaseAdapter#parse_response, the parser behind
+# Vision::Adapter#analyze, and pins the resulting item count/shape.
 #
 # No network, no Vips, no ActiveRecord writes — pure string-in/array-out, so it
 # is safe under Rails' parallel (forked) test workers.
@@ -76,14 +73,8 @@ class Vision::ParseRegressionTest < ActiveSupport::TestCase
     assert_equal [], out
   end
 
-  # Coordination note: the review's "Evals" section flagged that non-blank,
-  # unparseable content should RAISE Vision::TransientError (so ProcessScanJob
-  # retries instead of silently recording an empty scan) rather than being
-  # swallowed into `[]` — matching the taxonomy documented on
-  # Vision::TransientError itself ("an empty result array now unambiguously
-  # means 'the model genuinely found nothing', never 'the call failed'"). That
-  # change has since landed in base_adapter.rb, so this pins the RAISING
-  # behavior rather than the empty-array one the harness was written against.
+  # Raising (rather than returning []) is what lets the adapter try the next
+  # provider and ProcessScanJob retry.
   test "(g) pure garbage/non-JSON prose raises Vision::TransientError (never silently empty)" do
     assert_raises(Vision::TransientError) do
       parse(fixture("garbage_prose.txt"))

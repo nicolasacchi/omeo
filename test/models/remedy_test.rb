@@ -79,10 +79,68 @@ class RemedyTest < ActiveSupport::TestCase
     refute remedy.low_stock?(20)
   end
 
+  test "location is squished and blank becomes nil" do
+    remedy = remedies(:belladonna)
+    remedy.update!(location: "  Kitchen   drawer ")
+    assert_equal "Kitchen drawer", remedy.reload.location
+    remedy.update!(location: "  ")
+    assert_nil remedy.reload.location
+  end
+
+  test "location is limited to 80 characters" do
+    remedy = remedies(:belladonna)
+    assert remedy.update(location: "a" * 80)
+    refute remedy.update(location: "a" * 81)
+  end
+
+  test "to_restock is low or requested remedies, within the family" do
+    remedies(:bianchi_arnica).update!(restock_requested_at: Time.current)
+    rossi = families(:rossi).remedies
+    assert_equal [ remedies(:nux_vomica) ], rossi.to_restock(20).to_a
+
+    remedies(:belladonna).update!(restock_requested_at: Time.current)
+    assert_equal [ remedies(:belladonna), remedies(:nux_vomica) ], rossi.to_restock(20).order(:name).to_a
+  end
+
+  test "expiring_within includes the last day and already expired remedies" do
+    remedy = remedies(:belladonna)
+    { 1.day.ago => true, 60.days.from_now => true, 61.days.from_now => false }.each do |time, expected|
+      remedy.update!(expires_on: time.to_date)
+      assert_equal expected, families(:rossi).remedies.expiring_within(60.days).include?(remedy), "expires #{time.to_date}"
+    end
+  end
+
+  test "a remedy is still good on its expiry date" do
+    assert Remedy.new(expires_on: Date.yesterday).expired?
+    refute Remedy.new(expires_on: Date.current).expired?
+    refute Remedy.new(expires_on: nil).expired?
+  end
+
+  test "add_tube! grows stock and capacity and logs who restocked" do
+    remedy = remedies(:nux_vomica) # 12/80
+    remedy.update!(restock_requested_at: Time.current)
+
+    adjustment = remedy.add_tube!(granules: 80, user: users(:sofia))
+
+    remedy.reload
+    assert_equal [ 92, 160 ], [ remedy.remaining_granules, remedy.total_granules ]
+    assert_nil remedy.restock_requested_at
+    assert adjustment.restock?
+    assert_equal [ 12, 92, 80 ], [ adjustment.previous_granules, adjustment.new_granules, adjustment.delta ]
+    assert_equal users(:sofia), adjustment.user
+  end
+
   test "by_fill orders ascending by fill ratio in SQL" do
     ordered = families(:rossi).remedies.by_fill.to_a
     # nux_vomica 12/80 = 15% is the lowest-filled rossi remedy.
     assert_equal "Nux Vomica", ordered.first.name
     assert_operator ordered.first.fill_percentage, :<=, ordered.last.fill_percentage
+  end
+
+  test "search matches every word against name, potency and scale in any order" do
+    family = families(:rossi)
+    assert_equal [ remedies(:belladonna) ], family.remedies.search("30ch bella").to_a
+    assert_empty family.remedies.search("belladonna 200")
+    assert_empty family.remedies.search("%")
   end
 end

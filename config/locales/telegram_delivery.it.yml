@@ -1,0 +1,31 @@
+it:
+  telegram:
+    callbacks:
+      scan:
+        added:
+          one: "✅ %{count} tubo aggiunto all'inventario."
+          other: "✅ %{count} tubi aggiunti all'inventario."
+        nothing_added: "Non è stato aggiunto nulla all'inventario."
+        cancelled: "Scansione scartata. L'inventario non è cambiato."
+        already_confirmed: "Questa scansione era già stata aggiunta all'inventario. Non è cambiato nulla."
+        already_cancelled: "Questa scansione era già stata scartata. Non è cambiato nulla."
+        not_ready: "Al momento questa scansione non ha nulla da rivedere. Non è cambiato nulla."
+      dose:
+        for_member: "%{remedy} per %{member}"
+        taken: "✅ Dose presa: %{subject}\nProgresso: %{taken}/%{total} dosi assunte (%{percent}%)"
+        skipped: "⏭ Dose saltata: %{subject}\nProgresso: %{taken}/%{total} dosi assunte (%{percent}%)"
+        snoozed: "⏰ Va bene, te lo ricordo di nuovo alle %{time}."
+        already_recorded: "Questa dose è già registrata, non c'è nulla da rimandare."
+        prescription_cancelled: "Questa prescrizione è stata annullata. Non è stato registrato nulla."
+    delivery:
+      unsupported_message: "Riesco a leggere solo testo e foto. Scrivimi cosa ti serve, oppure invia una foto dei tubi (fino a 15 MB)."
+      dose_reminder_title: "Promemoria dose"
+      dose_reminder:
+        one: "È ora di prendere %{remedy} — %{count} granulo"
+        other: "È ora di prendere %{remedy} — %{count} granuli"
+      dose_reminder_for_member:
+        one: "È ora di %{remedy} per %{member} — %{count} granulo"
+        other: "È ora di %{remedy} per %{member} — %{count} granuli"
+      low_stock:
+        one: "⚠️ Scorta bassa: %{remedy} — %{count} granulo rimasto (%{percent}%)\n🛒 È nella lista della spesa."
+        other: "⚠️ Scorta bassa: %{remedy} — %{count} granuli rimasti (%{percent}%)\n🛒 È nella lista della spesa."

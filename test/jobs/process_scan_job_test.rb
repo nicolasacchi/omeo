@@ -91,13 +91,7 @@ class ProcessScanJobTest < ActiveJob::TestCase
   end
 
   test "telegram scan posts formatted, HTML-escaped results and moves conversation to review" do
-    session = families(:rossi).scan_sessions.create!(user: users(:marco), source: :telegram, status: :processing)
-    session.image.attach(io: StringIO.new(self.class.tiny_jpeg_bytes), filename: "t.jpg", content_type: "image/jpeg")
-    conversation = users(:marco).telegram_conversations.create!(
-      chat_id: "555", flow: "scan_correction", scan_session_id: session.id,
-      state: { "scan_session_id" => session.id, "messages" => [], "step" => "waiting" },
-      expires_at: 30.minutes.from_now
-    )
+    session, conversation = telegram_scan
 
     with_vision([
       { remedy_name: "Calc & <Phos>", potency: "30", scale: "CH", brand: "Boiron", tube_type: "granules", confidence: 0.9 }
@@ -115,6 +109,81 @@ class ProcessScanJobTest < ActiveJob::TestCase
     assert_includes msg[:text], "&gt;"
     refute_includes msg[:text], "Calc & <"
     assert_equal "review", conversation.reload.state_data["step"]
+    assert_equal Telegram::Keyboards.scan_review(session, locale: "en"), msg[:reply_markup]
+  end
+
+  test "an Italian user gets the results in Italian, with the number already in inventory" do
+    users(:marco).update!(locale: "it")
+    session, = telegram_scan
+
+    with_vision([
+      { remedy_name: "Belladonna", potency: "30", scale: "CH", brand: "Boiron", tube_type: "granules", confidence: 0.9 },
+      { remedy_name: "Pulsatilla", potency: "30", scale: "CH", brand: "Boiron", tube_type: "granules", confidence: 0.9 }
+    ]) do
+      ProcessScanJob.new.perform(session.id)
+    end
+
+    msg = @sent.sole
+    assert_includes msg[:text], "Ho trovato 2 rimedi"
+    assert_includes msg[:text], "1 è già in inventario"
+    assert_equal Telegram::Keyboards.scan_review(session.reload, locale: "it"), msg[:reply_markup]
+  end
+
+  test "an Italian user gets the empty and failed texts in Italian" do
+    users(:marco).update!(locale: "it")
+
+    empty, = telegram_scan
+    with_vision([]) { ProcessScanJob.new.perform(empty.id) }
+
+    failed, = telegram_scan
+    with_vision_raising(Vision::ApiError) do
+      assert_raises(Vision::ApiError) { ProcessScanJob.new.perform(failed.id) }
+    end
+
+    assert_equal [
+      I18n.t("telegram.scan_results.empty", locale: :it),
+      I18n.t("telegram.scan_results.failed_retryable", locale: :it)
+    ], @sent.map { |m| m[:text] }
+  end
+
+  test "a failed scan without a stored photo asks to send it again" do
+    session, = telegram_scan(photo: false)
+    ProcessScanJob.new.perform(session.id)
+    assert_equal I18n.t("telegram.scan_results.failed", locale: :en), @sent.sole[:text]
+  end
+
+  test "a full tray is split into messages Telegram accepts, with the keyboard only on the last" do
+    session, = telegram_scan
+    results = Array.new(100) do |i|
+      { remedy_name: "Testscan & Remedy #{i}", potency: "30", scale: "CH", brand: "Brand <#{"x" * 60}>", tube_type: "granules", confidence: 0.9 }
+    end
+    with_vision(results) { ProcessScanJob.new.perform(session.id) }
+
+    assert_operator @sent.size, :>, 1
+    assert @sent.all? { |m| m[:text].length < 4000 }
+    *leading, last = @sent
+    assert leading.none? { |m| m[:reply_markup] }
+    assert last[:reply_markup]
+
+    item_lines = @sent.flat_map { |m| m[:text].lines(chomp: true) }.grep(/\A\d+\. /)
+    assert_equal (1..100).to_a, item_lines.map(&:to_i)
+    assert item_lines.all? { |line| line.end_with?("✅") }, "no line may be cut"
+  end
+
+  test "a scan cancelled during the vision call is not reopened" do
+    session, = telegram_scan
+    fake = Object.new
+    fake.define_singleton_method(:analyze) do |_b64|
+      ScanSession.find(session.id).cancelled!
+      [ { remedy_name: "Pulsatilla", potency: "30", scale: "CH", confidence: 0.9 } ]
+    end
+    Vision::Adapter.define_singleton_method(:instance) { fake }
+
+    ProcessScanJob.new.perform(session.id)
+
+    assert session.reload.cancelled?
+    assert_empty session.scan_items
+    assert_empty @sent
   end
 
   test "a non-processing session is left untouched (idempotency guard)" do
@@ -150,6 +219,18 @@ class ProcessScanJobTest < ActiveJob::TestCase
   end
 
   private
+
+  def telegram_scan(photo: true)
+    user = users(:marco)
+    session = user.family.scan_sessions.create!(user: user, source: :telegram, status: :processing)
+    session.image.attach(io: StringIO.new(self.class.tiny_jpeg_bytes), filename: "t.jpg", content_type: "image/jpeg") if photo
+    conversation = user.telegram_conversations.create!(
+      chat_id: "555", flow: "scan_correction", scan_session_id: session.id,
+      state: { "scan_session_id" => session.id, "messages" => [], "step" => "waiting" },
+      expires_at: 30.minutes.from_now
+    )
+    [ session, conversation ]
+  end
 
   # Stub Vips::Image.thumbnail_buffer (dispatched dynamically via
   # method_missing, so there's no pre-existing singleton method to save/

@@ -1,11 +1,6 @@
 # The signed-in landing page (review P2: previously the raw inventory grid).
 # #index is a compact "what needs my attention" snapshot; #activity is the
 # fuller reverse-chronological family activity log linked from it.
-#
-# Deliberately scoped to models that already exist: remedies, prescriptions,
-# reminders, inventory_adjustments, scan_sessions. Dose adherence
-# (DoseEvent-backed) is a separate in-flight feature and is NOT referenced
-# here -- a later pass folds it into this dashboard.
 class DashboardController < ApplicationController
   before_action :authenticate_user!
   before_action :require_family!
@@ -17,7 +12,11 @@ class DashboardController < ApplicationController
   def index
     @active_prescriptions_count = current_family.prescriptions.active.count
     @low_stock = current_family.remedies.low_stock(current_family.low_stock_threshold_percent).order(:name)
+    @to_restock_count = current_family.remedies.to_restock(current_family.low_stock_threshold_percent).count
+    @expiring = current_family.remedies.expiring_within(RemediesController::EXPIRY_WARNING).order(:expires_on, :name).to_a
+    @scans_to_review = current_family.scan_sessions.pending_review.order(created_at: :desc).to_a
     @todays_reminders = todays_reminders
+    @unrecorded_doses_count = @todays_reminders.count { |reminder| reminder.dose_event.nil? }
     @recent_activity = activity_feed(limit: RECENT_ACTIVITY_PREVIEW_LIMIT)
     @has_remedies = current_family.remedies.exists?
   end
@@ -29,14 +28,16 @@ class DashboardController < ApplicationController
   private
 
   # Reminders table has no family_id column -- tenant scoping goes through
-  # the owning prescription, which does.
+  # the owning prescription, which does. Delivery is irrelevant here: a dose
+  # stays on the list all day so it can still be recorded after the notification.
   def todays_reminders
     Reminder.joins(:prescription)
       .where(prescriptions: { family_id: current_family.id })
-      .where(delivered_at: nil)
+      .where.not(prescriptions: { status: :cancelled })
       .where(scheduled_at: Time.current.all_day)
-      .includes(prescription: [ :remedy, :family_member ])
+      .preload(:dose_event, prescription: [ :remedy, :family_member ])
       .order(:scheduled_at)
+      .to_a
   end
 
   # Merge recent prescriptions (created + cancelled transitions), inventory

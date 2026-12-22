@@ -1,7 +1,16 @@
 module Vision
+  # The label-reading prompt and the parsing of the model's answer.
   class BaseAdapter
     CANONICAL_SCALES = %w[CH K LM DH D X].freeze
     POTENCY_PATTERN = /\A(?:\d{1,4}|MK|XMK|LMK|1M|10M|CM|MM)\z/.freeze
+    # Korsakov high potencies as labels and models write them => our potency code
+    # (always scale K).
+    KORSAKOV_CODES = {
+      "MK" => "MK", "1MK" => "MK",
+      "XMK" => "XMK", "10MK" => "XMK",
+      "LMK" => "LMK", "50MK" => "LMK"
+    }.freeze
+    POTENCY_WITH_SCALE = /\A(.+?)(CH|LM|DH|K|D|X)\z/
     VALID_TUBE_TYPES = %w[granules globuli].freeze
     DEFAULT_CONFIDENCE = 0.5
     # Sentinel returned internally by parse_json_lenient when neither a direct
@@ -38,7 +47,7 @@ module Vision
       - Extract ALL tubes, including stacked or overlapping ones
       - Read FRONT LABEL for remedy name, CAP/BOTTOM area for potency+scale, SIDES for brand
       - Potency and scale are often printed together ("30CH", "200K") — split them into separate fields
-      - If a field is unreadable, use null
+      - If the brand is unreadable, use null
       - Include partially obscured tubes with lower confidence
       - If the image contains no homeopathic remedy tubes, return exactly []
 
@@ -47,67 +56,34 @@ module Vision
 
       Example output for 3 tubes:
       [{"remedy_name":"Arnica Montana","potency":"30","scale":"CH","brand":"Boiron","tube_type":"granules","confidence":0.9},{"remedy_name":"Nux Vomica","potency":"200","scale":"K","brand":"Cemon Dynamis","tube_type":"granules","confidence":0.8},{"remedy_name":"Belladonna","potency":"5","scale":"CH","brand":"Boiron","tube_type":"globuli","confidence":0.7}]
-    PROMPT
 
-    def analyze(base64_image)
-      raise NotImplementedError
-    end
+      ## FIELD PARSING RULES
+      - `scale` MUST be one of these canonical letters (uppercase): CH, K, LM, DH, D, X.
+      - `potency` is the dilution number/code: integers (5, 9, 30, 200), or high-potency codes (1M, 10M, CM, MM, MK, XMK, LMK).
+      - A tube label like "Nux Vomica 1M K Boiron" parses as `potency="1M", scale="K"` — never concatenate potency and scale into a single field.
+      - A tube label with only a high-potency code and no separate scale letter (e.g. just "MK", "XMK", "LMK") defaults to `scale="K"` (Korsakov is the convention for these codes); set `potency` to the code itself.
+      - NEVER emit a tube entry without BOTH `potency` AND `scale`. If you cannot read either, OMIT the entire tube — do not guess, do not return null.
+
+      ## EXAMPLES
+        "Nux Vomica 1M K"      → {"potency":"1M",  "scale":"K"}
+        "Belladonna 30 CH"     → {"potency":"30",  "scale":"CH"}
+        "Sulphur MK"           → {"potency":"MK",  "scale":"K"}
+        "Lycopodium XMK"       → {"potency":"XMK", "scale":"K"}
+        "Arnica 200 K"         → {"potency":"200", "scale":"K"}
+    PROMPT
 
     private
 
-    # Shared success/error handling for all HTTP adapters. On a 2xx, parse the
-    # content (an empty array means the model genuinely found nothing). On a
-    # non-2xx, raise a domain error so the job can retry (429/5xx) or fail
-    # cleanly (other 4xx) — never silently return [] and look like an empty tray.
-    #
-    # `started_at:` is an optional Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    # captured by the caller right before issuing the HTTP request; base_adapter
-    # has no visibility into the request's wall-clock time on its own, so
-    # elapsed_ms is only logged when a caller supplies it.
-    def handle_vision_response(response, provider_label, max_logged: 200, started_at: nil)
-      elapsed_ms = started_at ? ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at) * 1000).round : nil
-
-      if response.success?
-        content = response.body.dig("choices", 0, "message", "content")
-        Rails.logger.info("Vision API (#{provider_label}) returned #{content.to_s.bytesize} bytes (first #{max_logged}): #{content&.first(max_logged)&.gsub(/[[:cntrl:]]/, ' ')}")
-
-        usage = response.body.is_a?(Hash) ? response.body["usage"] : nil
-        if usage.is_a?(Hash) || elapsed_ms
-          Rails.logger.info(
-            "vision.usage provider=#{provider_label} " \
-            "prompt_tokens=#{usage&.dig('prompt_tokens').inspect} " \
-            "completion_tokens=#{usage&.dig('completion_tokens').inspect} " \
-            "total_tokens=#{usage&.dig('total_tokens').inspect} " \
-            "elapsed_ms=#{elapsed_ms.inspect}"
-          )
-        end
-
-        parse_response(content || "[]")
-      else
-        Rails.logger.error("Vision API error (#{provider_label}): #{response.status} #{response.body.to_s.first(500)}")
-        case response.status
-        when 429, 500..599
-          raise Vision::TransientError, "#{provider_label} returned #{response.status}"
-        else
-          raise Vision::ApiError, "#{provider_label} returned #{response.status}"
-        end
-      end
-    end
-
-    # A blank/empty response body means "the model genuinely found nothing" —
-    # that always returns []. Non-blank content that can't be turned into a
-    # usable JSON array/object by any of the fallbacks below is a different
-    # thing entirely (garbled or truncated output) and must NOT be conflated
-    # with an empty tray, or ProcessScanJob's retry_on(Vision::TransientError)
-    # never kicks in and a salvageable failure silently looks like success.
-    # Per-item validation failures (bad scale/potency/blank name) stay
-    # item-level skips — only a total parse failure raises.
+    # A parsed empty array means "the model found no tubes". Content that no
+    # fallback below can turn into JSON (garbled, truncated or blank) is a failed
+    # answer and raises, so it can never pass for an empty tray. Items with a bad
+    # name, scale or potency are skipped one by one.
     def parse_response(raw_text)
-      cleaned = strip_fences(raw_text.to_s.strip)
-      return [] if cleaned.blank?
-
-      items = parse_json_lenient(cleaned)
-      raise Vision::TransientError, "unparseable vision content" if items.equal?(UNPARSEABLE)
+      items = parse_json_lenient(strip_fences(raw_text.to_s.strip))
+      if items.equal?(UNPARSEABLE)
+        Rails.logger.error("Vision: unparseable answer (first 500): #{raw_text.to_s.first(500).inspect}")
+        raise Vision::TransientError, "unparseable vision content"
+      end
 
       items = coerce_to_array(items)
       return [] unless items.is_a?(Array)
@@ -118,15 +94,9 @@ module Vision
         remedy_name = item["remedy_name"].to_s.strip.first(120)
         next if remedy_name.blank?
 
-        raw_scale = item["scale"].to_s.upcase.strip
-        unless CANONICAL_SCALES.include?(raw_scale)
-          Rails.logger.warn("Vision: rejecting #{remedy_name.inspect} non-canonical scale=#{raw_scale.inspect} potency=#{item["potency"].inspect}")
-          next
-        end
-
-        raw_potency = item["potency"].to_s.strip
-        unless raw_potency.match?(POTENCY_PATTERN)
-          Rails.logger.warn("Vision: rejecting #{remedy_name.inspect} non-canonical potency=#{raw_potency.inspect} scale=#{raw_scale}")
+        potency, scale = canonical_dilution(item["potency"], item["scale"])
+        unless CANONICAL_SCALES.include?(scale) && potency.match?(POTENCY_PATTERN)
+          Rails.logger.warn("Vision: rejecting #{remedy_name.inspect} non-canonical potency=#{item["potency"].inspect} scale=#{item["scale"].inspect}")
           next
         end
 
@@ -135,18 +105,31 @@ module Vision
 
         {
           remedy_name: remedy_name,
-          potency: raw_potency,
-          scale: raw_scale,
+          potency: potency,
+          scale: scale,
           brand: clamp_brand(item["brand"]),
           tube_type: clamp_tube_type(item["tube_type"]),
           confidence: clamp_confidence(item["confidence"])
         }
       end
-    rescue Vision::TransientError
-      raise
-    rescue => e
-      Rails.logger.error("Vision API response parse error: #{e.class} #{e.message}\nRaw: #{raw_text&.first(500)}")
-      []
+    end
+
+    # Models often put a high-potency code in the scale ("10" + "MK") or leave the
+    # scale glued to the potency ("30CH"). Returns [ potency, scale ] in our
+    # notation where the reading is unambiguous; anything else (such as "30CH" +
+    # "K") comes back non-canonical for the caller to reject.
+    def canonical_dilution(raw_potency, raw_scale)
+      potency, scale = [ raw_potency, raw_scale ].map { |raw| raw.to_s.gsub(/[[:space:]]+/, "").upcase }
+
+      if scale.empty? || scale == "K"
+        code = KORSAKOV_CODES[potency]
+        return [ code, "K" ] if code
+      end
+      return potency.match(POTENCY_WITH_SCALE)&.captures || [ potency, scale ] if scale.empty?
+
+      potency = potency.delete_suffix(scale)
+      code = KORSAKOV_CODES["#{potency}#{scale}"] if scale.end_with?("MK")
+      code ? [ code, "K" ] : [ potency, scale ]
     end
 
     def strip_fences(text)
@@ -167,7 +150,7 @@ module Vision
     # Returns UNPARSEABLE (never raises) when all three fail, so the caller
     # decides the empty-vs-error taxonomy.
     def parse_json_lenient(text)
-      return JSON.parse(text)
+      JSON.parse(text)
     rescue JSON::ParserError
       sliced = slice_to_outer_brackets(text)
       if sliced && sliced != text
@@ -283,16 +266,11 @@ module Vision
         {
           role: "user",
           content: [
-            { type: "text", text: prompt },
+            { type: "text", text: PROMPT },
             { type: "image_url", image_url: { url: "data:#{mime_type};base64,#{base64_image}" } }
           ]
         }
       ]
-    end
-
-    # Adapters can override to append provider-specific guidance.
-    def prompt
-      PROMPT
     end
   end
 end

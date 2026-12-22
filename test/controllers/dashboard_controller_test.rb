@@ -38,6 +38,103 @@ class DashboardControllerTest < ActionDispatch::IntegrationTest
     assert_match reminder.scheduled_at.strftime("%H:%M"), response.body
   end
 
+  test "a delivered dose stays on the list until recorded, then shows its outcome" do
+    sign_in users(:marco)
+    rx = prescriptions(:active_belladonna)
+    reminder = rx.reminders.create!(scheduled_at: Time.current.noon, delivered_at: Time.current, channel: :telegram)
+
+    get dashboard_url
+    assert_select "#reminder_#{reminder.id}" do
+      assert_select "form[action='#{dose_events_path}']", count: 2
+      assert_select "input[name=reminder_id][value='#{reminder.id}']", count: 2
+      assert_select "input[name=prescription_id][value='#{rx.id}']", count: 2
+      assert_select "input[name=status][value=taken]"
+      assert_select "input[name=status][value=skipped]"
+    end
+    assert_equal "1", unrecorded_stat
+
+    post dose_events_url, params: { prescription_id: rx.id, reminder_id: reminder.id, status: "skipped" }
+
+    get dashboard_url
+    assert_select "#reminder_#{reminder.id}" do
+      assert_select "form", count: 0
+      assert_select "span", text: "Skipped"
+    end
+    assert_equal "0", unrecorded_stat
+  end
+
+  test "today's doses exclude cancelled prescriptions, other days and other families" do
+    sign_in users(:marco)
+    noon = Time.current.noon
+    cancelled = prescriptions(:completed_nux)
+    cancelled.update!(status: :cancelled)
+    foreign = families(:bianchi).prescriptions.create!(remedy: remedies(:bianchi_arnica), user: users(:luigi),
+      granules_per_dose: 1, doses_per_day: 1, days: 1)
+    cancelled.reminders.create!(scheduled_at: noon, channel: :telegram)
+    foreign.reminders.create!(scheduled_at: noon, channel: :telegram)
+    prescriptions(:active_belladonna).reminders.create!(scheduled_at: noon - 1.day, channel: :telegram)
+    prescriptions(:active_belladonna).reminders.create!(scheduled_at: noon + 1.day, channel: :telegram)
+
+    get dashboard_url
+
+    assert_select "li[id^=reminder_]", count: 0
+    assert_equal "0", unrecorded_stat
+  end
+
+  test "banner links to the one scan waiting for review, or to the list when there are more" do
+    sign_in users(:marco)
+    scan = scan_sessions(:pending_scan)
+
+    get dashboard_url
+    assert_select "#scans_to_review p", text: "1 scan is waiting for your review."
+    assert_select "#scans_to_review a[href='#{scan_session_path(scan)}']"
+
+    families(:rossi).scan_sessions.create!(user: users(:marco), status: :pending_review)
+    get dashboard_url
+    assert_select "#scans_to_review p", text: "2 scans are waiting for your review."
+    assert_select "#scans_to_review a[href='#{scan_sessions_path}']"
+
+    families(:rossi).scan_sessions.update_all(status: ScanSession.statuses[:confirmed])
+    get dashboard_url
+    assert_select "#scans_to_review", count: 0
+  end
+
+  test "lists the family's remedies expiring within 60 days, soonest first" do
+    sign_in users(:marco)
+    remedies(:belladonna).update!(expires_on: 60.days.from_now.to_date)
+    remedies(:nux_vomica).update!(expires_on: Date.yesterday)
+    remedies(:bianchi_arnica).update!(expires_on: Date.yesterday)
+
+    get dashboard_url
+    assert_equal [ "Nux Vomica 200K", "Belladonna 30CH" ], css_select("#expiring_remedies a").map(&:text)
+
+    remedies(:belladonna).update!(expires_on: 61.days.from_now.to_date)
+    get dashboard_url
+    assert_equal [ "Nux Vomica 200K" ], css_select("#expiring_remedies a").map(&:text)
+  end
+
+  test "shopping list link counts low and requested remedies" do
+    sign_in users(:marco)
+    remedies(:belladonna).update!(restock_requested_at: Time.current)
+    get dashboard_url
+    assert_select "main a[href='#{shopping_list_path}']", text: "Shopping list (2)"
+  end
+
+  test "to-dos render in Italian" do
+    users(:marco).update!(locale: "it")
+    sign_in users(:marco)
+    remedies(:belladonna).update!(expires_on: Date.new(2020, 3, 5))
+    prescriptions(:active_belladonna).reminders.create!(scheduled_at: Time.current.noon, channel: :telegram)
+
+    get dashboard_url
+
+    assert_response :success
+    assert_select "#scans_to_review p", text: "1 scansione in attesa di revisione."
+    assert_select "#expiring_remedies span", text: "Scaduto il 05/03/2020"
+    assert_select "li button", text: "Presa"
+    assert_select "li button", text: "Salta"
+  end
+
   test "authenticated root renders the dashboard, not the inventory grid" do
     sign_in users(:marco)
     get root_path
@@ -103,5 +200,12 @@ class DashboardControllerTest < ActionDispatch::IntegrationTest
     get activity_url
     assert_response :success
     assert_match I18n.t("dashboard.activity.empty_title"), response.body
+  end
+
+  private
+
+  # The third stat tile: today's doses nobody has recorded yet.
+  def unrecorded_stat
+    css_select("p.text-2xl").last.text
   end
 end

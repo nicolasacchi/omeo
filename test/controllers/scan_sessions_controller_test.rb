@@ -61,12 +61,157 @@ class ScanSessionsControllerTest < ActionDispatch::IntegrationTest
     assert_select "img[alt=?]", "Uploaded remedy tubes" # photo shown for cross-checking
   end
 
-  test "show renders an error state with a retry link for a failed scan" do
+  test "index lists the family's scans newest first with their item counts, and no other family's" do
+    older = scan_sessions(:pending_scan)
+    older.update_column(:created_at, 2.days.ago)
+    newer = families(:rossi).scan_sessions.create!(user: users(:marco), source: :telegram, status: :failed)
+    attach_photo(newer)
+
+    get scan_sessions_url
+    assert_response :success
+
+    links = css_select("main a[href^='/scans/']").map { |a| a["href"] } - [ new_scan_session_path ]
+    assert_equal [ scan_session_path(newer), scan_session_path(older) ], links
+    assert_select "a[href=?]", scan_session_path(older), text: /2 tubes/
+    assert_select "a[href=?]", scan_session_path(newer), text: /0 tubes/
+    assert_select "a[href=?] img", scan_session_path(newer)
+  end
+
+  test "index is paginated" do
+    now = Time.current
+    ScanSession.insert_all!(Array.new(Pagy::DEFAULT[:limit] + 1) {
+      { family_id: families(:rossi).id, user_id: users(:marco).id, status: 4, created_at: now, updated_at: now }
+    })
+
+    get scan_sessions_url
+    assert_select "main a[href*='page=2']"
+    assert_select "a[href=?]", scan_session_path(scan_sessions(:pending_scan)), count: 0
+    get scan_sessions_url(page: 2)
+    assert_select "a[href=?]", scan_session_path(scan_sessions(:pending_scan)), count: 1
+  end
+
+  test "index without scans links to a new scan" do
+    families(:rossi).scan_sessions.destroy_all
+    get scan_sessions_url
+    assert_response :success
+    assert_match I18n.t("scan_sessions.index.empty_title"), response.body
+    assert_select "main a[href=?]", new_scan_session_path
+  end
+
+  test "retry restarts a failed scan and enqueues the job once, even on a double click" do
+    session = failed_scan_with_photo
+
+    assert_enqueued_jobs 1, only: ProcessScanJob do
+      2.times { patch retry_scan_session_url(session) }
+    end
+    assert session.reload.processing?
+    assert_equal I18n.t("flash.scan_sessions.not_retryable"), flash[:alert]
+  end
+
+  test "retry refuses a scan that has items to review" do
+    session = scan_sessions(:pending_scan)
+    attach_photo(session)
+
+    assert_no_enqueued_jobs only: ProcessScanJob do
+      patch retry_scan_session_url(session)
+    end
+    assert session.reload.pending_review?
+    assert_equal I18n.t("flash.scan_sessions.not_retryable"), flash[:alert]
+  end
+
+  test "tenant isolation: cannot retry another family's scan session" do
+    foreign = failed_scan_with_photo(family: families(:bianchi), user: users(:luigi))
+
+    assert_no_enqueued_jobs only: ProcessScanJob do
+      patch retry_scan_session_url(foreign)
+    end
+    assert_response :not_found
+    assert foreign.reload.failed?
+  end
+
+  test "retry shares the upload rate limit" do
+    session = failed_scan_with_photo
+    ScanSessionsController::SCAN_RATE_LIMIT_PER_MINUTE.times { post scan_sessions_url }
+
+    assert_no_enqueued_jobs only: ProcessScanJob do
+      patch retry_scan_session_url(session)
+    end
+    assert_equal I18n.t("flash.scan_sessions.rate_limited"), flash[:alert]
+    assert session.reload.failed?
+  end
+
+  test "confirm only_new adds the new remedies and leaves existing stock untouched" do
+    session = scan_with_known_and_new_items
+
+    patch confirm_scan_session_url(session), params: { only_new: 1 }
+
+    assert session.reload.confirmed?
+    assert_equal 65, remedies(:belladonna).reload.remaining_granules
+    assert_equal 80, remedies(:belladonna).total_granules
+    assert families(:rossi).remedies.exists?(name: "Pulsatilla Nigricans", potency: "30", scale: "CH")
+    assert_equal I18n.t("flash.scan_sessions.confirmed", added: 1), flash[:notice]
+  end
+
+  test "plain confirm also adds granules to remedies already in inventory" do
+    session = scan_with_known_and_new_items
+
+    patch confirm_scan_session_url(session)
+
+    assert_equal 65 + 80, remedies(:belladonna).reload.remaining_granules
+    assert_equal I18n.t("flash.scan_sessions.confirmed", added: 2), flash[:notice]
+  end
+
+  test "show offers only-new and add-all when part of the tray is already in inventory" do
+    get scan_session_url(scan_with_known_and_new_items)
+    assert_response :success
+
+    assert_select "span", text: I18n.t("scan_sessions.show.known_badge"), count: 1
+    assert_select "form input[name=only_new][value='1']", count: 1
+    assert_select "button", text: "Add only the new ones (1)"
+    assert_select "button", text: "Add all (2)"
+  end
+
+  test "show offers no only-new button when every item is already in inventory" do
+    session = scan_with_known_and_new_items
+    session.scan_items.where(remedy_name: "Pulsatilla").destroy_all
+
+    get scan_session_url(session)
+    assert_select "input[name=only_new]", count: 0
+    assert_select "button", text: "Add all (1)"
+  end
+
+  test "show offers a single confirm button when nothing is in inventory yet" do
+    get scan_session_url(scan_sessions(:pending_scan))
+    assert_select "form[action=?]", confirm_scan_session_path(scan_sessions(:pending_scan)), count: 1
+    assert_select "input[name=only_new]", count: 0
+  end
+
+  test "show renders an item without a confidence" do
+    scan_items(:item_one).update_column(:confidence, nil)
+    get scan_session_url(scan_sessions(:pending_scan))
+    assert_response :success
+    assert_select "#scan_item_#{scan_items(:item_one).id} td", text: "—"
+  end
+
+  test "show offers a retry for failed and empty scans that still have their photo" do
+    failed = failed_scan_with_photo
+    empty = families(:rossi).scan_sessions.create!(user: users(:marco), source: :web, status: :pending_review)
+    attach_photo(empty)
+
+    [ failed, empty ].each do |session|
+      get scan_session_url(session)
+      assert_response :success
+      assert_select "form[action=?]", retry_scan_session_path(session), count: 1
+    end
+  end
+
+  test "show of a failed scan without a photo offers only a new upload" do
     session = families(:rossi).scan_sessions.create!(user: users(:marco), source: :web, status: :failed)
     get scan_session_url(session)
     assert_response :success
     assert_match(/went wrong/i, response.body)
-    assert_match(/Try again/i, response.body)
+    assert_select "main a[href=?]", new_scan_session_path
+    assert_select "form[action=?]", retry_scan_session_path(session), count: 0
     refute_match(/animate-spin/, response.body) # poller must stop on the failed page
   end
 
@@ -104,5 +249,24 @@ class ScanSessionsControllerTest < ActionDispatch::IntegrationTest
     assert_redirected_to new_scan_session_path
     follow_redirect!
     assert_match I18n.t("flash.scan_sessions.rate_limited"), response.body
+  end
+
+  private
+
+  def attach_photo(session)
+    session.image.attach(io: StringIO.new("fake-jpeg"), filename: "t.jpg", content_type: "image/jpeg")
+  end
+
+  def failed_scan_with_photo(family: families(:rossi), user: users(:marco))
+    family.scan_sessions.create!(user: user, source: :web, status: :failed).tap { |session| attach_photo(session) }
+  end
+
+  # Belladonna 30CH is already in the rossi inventory, Pulsatilla 30CH is not.
+  def scan_with_known_and_new_items
+    session = families(:rossi).scan_sessions.create!(user: users(:marco), source: :web, status: :pending_review)
+    %w[Belladonna Pulsatilla].each do |name|
+      session.scan_items.create!(remedy_name: name, potency: "30", scale: "CH", brand: "Boiron", confidence: 0.9, estimated_granules: 80)
+    end
+    session
   end
 end

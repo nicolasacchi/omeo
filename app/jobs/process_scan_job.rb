@@ -1,5 +1,6 @@
 class ProcessScanJob < ApplicationJob
-  queue_as :default
+  # Own queue and worker (config/queue.yml): starts at once, never blocks reminders.
+  queue_as :scans
 
   MAX_IMAGE_DIMENSION = 1024
   JPEG_QUALITY = 80
@@ -7,6 +8,8 @@ class ProcessScanJob < ApplicationJob
   DOWNLOAD_TIMEOUT = 30
   DOWNLOAD_OPEN_TIMEOUT = 5
   MAX_SCAN_ITEMS = 100
+  # Telegram rejects messages above 4096 characters.
+  MAX_TELEGRAM_TEXT = 3900
 
   # Errors worth retrying: a transient vision failure (now raised by the
   # adapters instead of swallowed) and the Telegram image download. The block
@@ -56,8 +59,12 @@ class ProcessScanJob < ApplicationJob
 
     # Atomic swap: destroy any partial items from prior attempts, rebuild, flip
     # status — all inside a single transaction so retry can never leave the
-    # session with a mix of stale and fresh items.
-    ScanSession.transaction do
+    # session with a mix of stale and fresh items. The status flip is a CAS: a
+    # scan cancelled during the vision call, or already finished by another run
+    # and confirmed, must not reopen for review.
+    saved = ScanSession.transaction do
+      next false unless ScanSession.processing.where(id: scan_session.id)
+        .update_all(status: ScanSession.statuses[:pending_review], updated_at: Time.current) == 1
       scan_session.scan_items.destroy_all
       results.first(MAX_SCAN_ITEMS).each do |result|
         item = scan_session.scan_items.build(
@@ -71,8 +78,13 @@ class ProcessScanJob < ApplicationJob
         item.auto_fill_granules!
         item.save!
       end
-      scan_session.update!(status: :pending_review)
+      true
     end
+    unless saved
+      Rails.logger.info("ProcessScanJob: session #{scan_session_id} is no longer processing, results discarded")
+      return
+    end
+    scan_session.reload
 
     if results.empty?
       notify_telegram_empty(scan_session) if scan_session.telegram?
@@ -177,7 +189,7 @@ class ProcessScanJob < ApplicationJob
     return unless conversation
     TelegramNotifier.send_message(
       chat_id: conversation.chat_id,
-      text: "Could not detect remedies in this image. The Vision API may be slow — try again or upload a clearer photo."
+      text: telegram_text(scan_session, "empty")
     )
     conversation.destroy
   end
@@ -187,7 +199,7 @@ class ProcessScanJob < ApplicationJob
     return unless conversation
     TelegramNotifier.send_message(
       chat_id: conversation.chat_id,
-      text: "Scan failed. Please try again."
+      text: telegram_text(scan_session, scan_session.retryable? ? "failed_retryable" : "failed")
     )
     conversation.destroy
   end
@@ -203,18 +215,47 @@ class ProcessScanJob < ApplicationJob
   # the "review" step (where AiRouter handles corrections / confirmation).
   # Dynamic OCR values are HTML-escaped for Telegram's HTML parse mode.
   def send_scan_results(scan_session, conversation)
-    items = scan_session.scan_items.order(:id)
-    lines = items.each_with_index.map do |item, i|
-      confidence = item.low_confidence? ? " ⚠️" : " ✅"
-      name = TelegramNotifier.escape_html(item.remedy_name)
-      brand = item.brand.present? ? " (#{TelegramNotifier.escape_html(item.brand)})" : ""
-      "#{i + 1}. #{name} #{item.potency}#{item.scale}#{brand} — #{item.estimated_granules}g#{confidence}"
-    end
+    items = scan_session.scan_items.order(:id).to_a
+    known_count = scan_session.known_items.size
+
+    lines = [ telegram_text(scan_session, "found", count: items.size) ]
+    lines << telegram_text(scan_session, "known", count: known_count) if known_count.positive?
+    lines << ""
+    items.each.with_index(1) { |item, number| lines << result_line(scan_session, item, number) }
+    lines << "" << telegram_text(scan_session, "instructions")
 
     conversation.update_state!("step" => "review")
+    *leading, last = split_message(lines)
+    leading.each { |text| TelegramNotifier.send_message(chat_id: conversation.chat_id, text: text) }
     TelegramNotifier.send_message(
       chat_id: conversation.chat_id,
-      text: "📋 Found #{items.count} remedies:\n\n#{lines.join("\n")}\n\nReply with corrections (e.g. \"3 Nux Vomica 200 K\") or \"OK\" to confirm."
+      text: last,
+      reply_markup: Telegram::Keyboards.scan_review(scan_session, locale: scan_session.user.locale)
     )
+  end
+
+  def result_line(scan_session, item, number)
+    telegram_text(scan_session, "item",
+      number: number,
+      name: TelegramNotifier.escape_html(item.remedy_name),
+      dilution: "#{item.potency}#{item.scale}",
+      brand: item.brand.present? ? " (#{TelegramNotifier.escape_html(item.brand)})" : "",
+      granules: item.estimated_granules,
+      mark: item.low_confidence? ? "⚠️" : "✅")
+  end
+
+  # Splits on line boundaries only, so an HTML entity is never cut in half.
+  def split_message(lines)
+    lines.each_with_object([]) do |line, messages|
+      if messages.any? && messages.last.length + 1 + line.length <= MAX_TELEGRAM_TEXT
+        messages.last << "\n" << line
+      else
+        messages << line.dup
+      end
+    end
+  end
+
+  def telegram_text(scan_session, key, **args)
+    I18n.t("telegram.scan_results.#{key}", locale: scan_session.user.locale, raise: true, **args)
   end
 end

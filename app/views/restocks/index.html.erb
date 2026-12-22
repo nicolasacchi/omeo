@@ -1,0 +1,52 @@
+<div class="max-w-3xl">
+  <div class="mb-6">
+    <h1 class="text-2xl font-bold text-stone-800"><%= t(".title") %></h1>
+    <p class="text-sm text-stone-500"><%= t(".subtitle") %></p>
+  </div>
+
+  <% if @remedies.any? %>
+    <ul class="space-y-3">
+      <% @remedies.each do |remedy| %>
+        <li id="<%= dom_id(remedy, :restock) %>" class="bg-white rounded-xl border border-stone-200 p-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <%= link_to remedy.display_name, remedy_path(remedy), class: "font-semibold text-stone-800 hover:text-emerald-700" %>
+              <% if remedy.low_stock? %>
+                <span class="px-1.5 py-0.5 text-[10px] font-medium bg-red-100 text-red-700 rounded-full leading-none"><%= t(".reason_low") %></span>
+              <% end %>
+              <% if remedy.restock_requested_at? %>
+                <span class="px-1.5 py-0.5 text-[10px] font-medium bg-sky-100 text-sky-700 rounded-full leading-none"><%= t(".reason_requested") %></span>
+              <% end %>
+            </div>
+            <p class="text-sm text-stone-500"><%= t(".stock", remaining: remedy.remaining_granules, total: remedy.total_granules) %></p>
+            <% if remedy.brands.present? %>
+              <p class="text-xs text-stone-400 truncate"><%= remedy.brands %></p>
+            <% end %>
+          </div>
+
+          <div class="flex flex-wrap items-end gap-2 flex-shrink-0">
+            <%= form_with url: remedy_restock_path(remedy), method: :patch, class: "flex items-end gap-2" do |f| %>
+              <% field_id = dom_id(remedy, :granules) %>
+              <div>
+                <%= f.label :granules, t(".granules_label"), for: field_id, class: "block text-xs font-medium text-stone-500 mb-1" %>
+                <%= f.number_field :granules, id: field_id, value: @granules_by_brand[remedy.brands_list.first],
+                      in: RestocksController::GRANULES_RANGE, required: true,
+                      class: "w-24 rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 text-sm" %>
+              </div>
+              <button type="submit" aria-label="<%= t(".bought_aria", name: remedy.display_name) %>" class="px-3 py-2 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 text-sm font-medium cursor-pointer inline-flex items-center gap-1.5"><%= icon(:check) %><%= t(".bought") %></button>
+            <% end %>
+            <% if remedy.restock_requested_at? %>
+              <%= button_to remedy_restock_path(remedy), method: :delete, "aria-label": t(".remove_aria", name: remedy.display_name), class: "px-3 py-2 text-sm border border-stone-300 rounded-lg hover:bg-stone-50 cursor-pointer inline-flex items-center gap-1" do %><%= icon(:x_mark) %><%= t(".remove") %><% end %>
+            <% end %>
+          </div>
+        </li>
+      <% end %>
+    </ul>
+  <% else %>
+    <div class="text-center py-16 bg-white rounded-xl border border-stone-200">
+      <p class="text-lg font-semibold text-stone-800 mb-2"><%= t(".empty_title") %></p>
+      <p class="text-sm text-stone-500 mb-6"><%= t(".empty_body") %></p>
+      <%= link_to remedies_path, class: "px-4 py-2 border border-stone-300 rounded-lg hover:bg-stone-50 text-sm font-medium inline-flex items-center gap-1.5" do %><%= icon(:archive_box) %><%= t(".empty_cta") %><% end %>
+    </div>
+  <% end %>
+</div>

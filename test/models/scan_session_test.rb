@@ -39,6 +39,17 @@ class ScanSessionTest < ActiveSupport::TestCase
     assert_includes ScanSession.statuses.keys, "failed"
   end
 
+  test "restart_processing! is claimed by only one of two racing retries" do
+    session = @family.scan_sessions.create!(user: @user, source: :web, status: :failed)
+    session.image.attach(io: StringIO.new("fake-jpeg-bytes"), filename: "tube.jpg", content_type: "image/jpeg")
+    racer = ScanSession.find(session.id)
+
+    assert session.restart_processing!
+    assert racer.failed?, "racer's copy is intentionally stale to simulate the race"
+    refute racer.restart_processing!
+    assert session.reload.processing?
+  end
+
   test "confirm_and_merge! is idempotent: a second confirm on the same object returns false and does not double-merge" do
     session = @family.scan_sessions.create!(user: @user, source: :web, status: :pending_review)
     session.scan_items.create!(remedy_name: "Testscan Remedyone", potency: "30", scale: "CH", brand: "Boiron", confidence: 0.9, estimated_granules: 40, corrected: false)

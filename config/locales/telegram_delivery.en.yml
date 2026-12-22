@@ -1,0 +1,31 @@
+en:
+  telegram:
+    callbacks:
+      scan:
+        added:
+          one: "✅ %{count} tube added to inventory."
+          other: "✅ %{count} tubes added to inventory."
+        nothing_added: "Nothing was added to the inventory."
+        cancelled: "Scan discarded. Your inventory is unchanged."
+        already_confirmed: "This scan was already added to the inventory. Nothing changed."
+        already_cancelled: "This scan was already discarded. Nothing changed."
+        not_ready: "This scan has nothing to review right now. Nothing changed."
+      dose:
+        for_member: "%{remedy} for %{member}"
+        taken: "✅ Logged as taken: %{subject}\nProgress: %{taken}/%{total} doses taken (%{percent}%)"
+        skipped: "⏭ Logged as skipped: %{subject}\nProgress: %{taken}/%{total} doses taken (%{percent}%)"
+        snoozed: "⏰ OK, I'll remind you again at %{time}."
+        already_recorded: "This dose is already logged, so there is nothing to postpone."
+        prescription_cancelled: "This prescription was cancelled. Nothing was logged."
+    delivery:
+      unsupported_message: "I can only read text and photos. Write me what you need, or send a photo of your tubes (up to 15 MB)."
+      dose_reminder_title: "Dose reminder"
+      dose_reminder:
+        one: "Time for %{remedy} — %{count} granule"
+        other: "Time for %{remedy} — %{count} granules"
+      dose_reminder_for_member:
+        one: "Time for %{member}'s %{remedy} — %{count} granule"
+        other: "Time for %{member}'s %{remedy} — %{count} granules"
+      low_stock:
+        one: "⚠️ Low stock: %{remedy} — %{count} granule remaining (%{percent}%)\n🛒 It's on your shopping list."
+        other: "⚠️ Low stock: %{remedy} — %{count} granules remaining (%{percent}%)\n🛒 It's on your shopping list."
