@@ -24,7 +24,7 @@ class RemediesController < ApplicationController
 
     respond_to do |format|
       format.html do
-        @pagy, @remedies = pagy(scope)
+        @pagy, @remedies = paginate(scope)
         @low_stock = current_family.remedies.low_stock(current_family.low_stock_threshold_percent)
       end
       # Full family inventory, respecting the current sort but NOT paginated --

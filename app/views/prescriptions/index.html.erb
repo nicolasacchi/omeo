@@ -35,7 +35,7 @@
 
   <% if @pagy.pages > 1 %>
     <div class="mt-6 flex justify-center">
-      <%== pagy_nav(@pagy, aria_label: t(".pagination_label")) %>
+      <%== @pagy.series_nav(aria_label: t(".pagination_label")) %>
     </div>
   <% end %>
 <% else %>

@@ -1,12 +1,8 @@
 #!/bin/bash -e
 
-# If running the rails server then create or migrate existing database
+# If running the rails server then create or migrate the databases (primary, cache, queue, cable)
 if [ "${1}" == "./bin/rails" ] && [ "${2}" == "server" ]; then
   ./bin/rails db:prepare
-  # Load Solid Queue/Cache/Cable schemas for their separate databases
-  ./bin/rails db:schema:load:queue 2>/dev/null || true
-  ./bin/rails db:schema:load:cache 2>/dev/null || true
-  ./bin/rails db:schema:load:cable 2>/dev/null || true
   # Seeds are idempotent, but only run once per image boot unless forced.
   if [ "${FORCE_SEED:-false}" = "true" ] || [ ! -f tmp/.seeded ]; then
     ./bin/rails db:seed

@@ -3,7 +3,7 @@ module Vision
   class BaseAdapter
     CANONICAL_SCALES = Tube::SCALES
     # Sentinel returned internally by parse_json_lenient when neither a direct
-    # JSON.parse, a prose/fence-stripped reparse, nor truncated-JSON salvage
+    # parse, a prose/fence-stripped reparse, nor truncated-JSON salvage
     # produced anything usable. Distinct from a legitimate Ruby `nil` (e.g. the
     # model literally returned the JSON literal `null`), which coerce_to_array
     # already treats as "found nothing" rather than an error.
@@ -92,8 +92,8 @@ module Vision
       text.gsub(/\A```(?:json)?\s*/, "").gsub(/\s*```\z/, "")
     end
 
-    # Strict parse, then two best-effort fallbacks, before giving up:
-    #   1. Direct JSON.parse of the (anchor-fence-stripped) text.
+    # Direct parse, then two best-effort fallbacks, before giving up:
+    #   1. Direct parse of the (anchor-fence-stripped) text.
     #   2. The model sometimes wraps valid JSON in prose and/or a code fence
     #      that isn't anchored at the very start/end of the string (e.g. "Here
     #      you go:\n```json\n[...]\n```"), which the anchored strip above
@@ -106,12 +106,12 @@ module Vision
     # Returns UNPARSEABLE (never raises) when all three fail, so the caller
     # decides the empty-vs-error taxonomy.
     def parse_json_lenient(text)
-      JSON.parse(text)
+      Llm::AnswerJson.parse(text)
     rescue JSON::ParserError
       sliced = slice_to_outer_brackets(text)
       if sliced && sliced != text
         begin
-          return JSON.parse(sliced)
+          return Llm::AnswerJson.parse(sliced)
         rescue JSON::ParserError
           # fall through to salvage
         end
@@ -137,7 +137,7 @@ module Vision
       # — only the outer array's closing "]" is missing — appending it parses
       # cleanly and keeps every recovered tube, including the last one.
       begin
-        return JSON.parse(text + "]")
+        return Llm::AnswerJson.parse(text + "]")
       rescue JSON::ParserError
         # fall through to the harder recovery below
       end
@@ -153,7 +153,7 @@ module Vision
         truncated = text[0..last_complete] + "]"
         Rails.logger.warn("Salvaging truncated JSON: cut at position #{last_complete}, attempting parse")
         begin
-          return JSON.parse(truncated)
+          return Llm::AnswerJson.parse(truncated)
         rescue JSON::ParserError => e
           Rails.logger.error("Salvage parse also failed: #{e.message}")
           return nil

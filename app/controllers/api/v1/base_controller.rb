@@ -4,7 +4,7 @@ module Api
     # { data:, meta: } or { error: { code:, message:, details: } }; codes are
     # stable, messages are English.
     class BaseController < ActionController::API
-      include Pagy::Backend
+      include Pagy::Method
 
       RATE_LIMIT_PER_MINUTE = 120
       DEFAULT_PER_PAGE = 50
@@ -98,7 +98,7 @@ module Api
       def render_page(scope, &serializer)
         per_page = params.fetch(:per_page, DEFAULT_PER_PAGE).to_s.to_i.clamp(1, MAX_PER_PAGE)
         page = params[:page].to_s.to_i.clamp(1, MAX_PAGE)
-        pagy, records = pagy(scope, limit: per_page, page: page, overflow: :empty_page)
+        pagy, records = pagy(scope, limit: per_page, page: page)
         render_data records.map(&serializer),
           meta: { page: pagy.page, per_page: per_page, pages: pagy.pages, total: pagy.count }
       end

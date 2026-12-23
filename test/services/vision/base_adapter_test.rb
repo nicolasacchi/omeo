@@ -200,6 +200,17 @@ class Vision::BaseAdapterTest < ActiveSupport::TestCase
     assert_equal "Arnica Montana", out[1][:remedy_name] # fuzzy matched from dictionary
   end
 
+  test "parse_response accepts repeated keys and comments, also in a truncated array" do
+    raw = <<~TEXT
+      [{"remedy_name":"Belladonna","potency":"30","scale":"CH","confidence":0.5,"confidence":0.9}, // top left
+      {"remedy_name":"Nux Vomica","potency":"200","scale":"K"},
+      {"remedy_name":"Arn
+    TEXT
+    out = @adapter.send(:parse_response, raw)
+    assert_equal [ "Belladonna", "Nux Vomica" ], out.pluck(:remedy_name)
+    assert_equal 0.9, out[0][:confidence]
+  end
+
   test "parse_response parses JSON fenced with a prose prefix the anchored strip can't remove" do
     raw = "Here is the result:\n```json\n[{\"remedy_name\":\"Belladonna\",\"potency\":\"30\",\"scale\":\"CH\",\"confidence\":0.9}]\n```"
     out = @adapter.send(:parse_response, raw)

@@ -206,7 +206,7 @@ class TelegramWebhookControllerTest < ActionDispatch::IntegrationTest
     post_callback(chat_id: "12345", data: "scan:cancel:#{scan.id}", message_id: 42)
 
     assert scan.reload.cancelled?
-    assert_equal [ { chat_id: "12345", message_id: 42, reply_markup: '{"inline_keyboard":[]}' } ], @edits
+    assert_equal [ { chat_id: "12345", message_id: 42, reply_markup: { inline_keyboard: [] } } ], @edits
   end
 
   test "an ignored press leaves the message alone and gets no reply" do

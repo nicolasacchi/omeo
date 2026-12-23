@@ -5,6 +5,9 @@
 # Skip once with: git commit --no-verify
 set -e
 
+# Editors and agents run git without mise activated; use the Ruby of .ruby-version anyway.
+if command -v mise >/dev/null; then eval "$(mise env --shell bash)"; fi
+
 staged() { git diff --cached --name-only -z --diff-filter=ACMR -- "$@"; }
 
 staged '*.rb' '*.rake' Gemfile Rakefile config.ru | xargs -0 -r bin/rubocop --force-exclusion --format quiet

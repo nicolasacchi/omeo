@@ -3,6 +3,7 @@
 ## Quick Commands
 
 ```bash
+mise install                                    # Ruby from .ruby-version; the Gemfile refuses any other
 bundle config set --local path 'vendor/bundle'  # First time only
 bin/dev                    # Start dev server (Puma + Tailwind)
 bin/rails test             # Run all tests (Minitest, parallel)
@@ -17,6 +18,9 @@ bin/build-cli              # Build the Go CLI into cli/bin/remedium
 (cd cli && go vet ./... && go test ./...)  # CLI checks
 bin/rails "api:token[email,name,write]"    # Issue an API token (printed once)
 ```
+
+> **Wrong Ruby version?** A shell without mise activated finds the system Ruby and Bundler stops.
+> Prefix the command: `mise exec -- bin/rails test`. The git hooks do this on their own.
 
 > **Parallel-test fork-safety:** libvips is NOT fork-safe once initialized.
 > Minitest forks parallel workers *after* loading every test file, so NEVER call
@@ -127,7 +131,8 @@ All confirm/merge flows use compare-and-swap claims (SQLite `lock!` acquires no 
 - `ReapStuckScanSessionsJob` -- every 5 min, fails scans stuck `processing` > 20 min
 - `ClearExpiredConversationsJob` -- every 10 min, cleans up stale bot conversations
 - Config: `config/recurring.yml`
-- Runs in Puma process via `plugin :solid_queue` when `SOLID_QUEUE_IN_PUMA=true` (NOTE: the guard is `if ENV["SOLID_QUEUE_IN_PUMA"]` — Ruby-truthy for ANY non-empty string incl. `"false"`; unset it, don't set it to false. The queue DB needs its schema: `bin/rails db:schema:load:queue`.)
+- Runs in Puma process via `plugin :solid_queue` when `SOLID_QUEUE_IN_PUMA=true` (NOTE: the guard is `if ENV["SOLID_QUEUE_IN_PUMA"]` — Ruby-truthy for ANY non-empty string incl. `"false"`; unset it, don't set it to false.)
+- The queue, cache and cable databases have their own schema files and migrations (`db/queue_migrate`, `db/cable_migrate`). `bin/rails db:prepare` covers all of them. After a Solid gem update run its `update` generator and check what it adds.
 
 ## Key File Paths
 
@@ -189,7 +194,7 @@ app/views/prescriptions/_form.html.erb              # Shared prescription form
 - Traefik handles HTTPS via Let's Encrypt DNS challenge
 - Secrets in `~/traefik/.env` with `REMEDIUM_` prefix
 - Storage volume: `remedium-storage` mounted at `/rails/storage`
-- `bin/docker-entrypoint` runs `db:prepare` + schema loads + `db:seed` on startup
+- `bin/docker-entrypoint` runs `db:prepare` (all four databases) + `db:seed` on startup; a failed migration stops the boot
 
 ```bash
 cd ~/traefik

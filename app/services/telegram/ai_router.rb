@@ -284,7 +284,7 @@ module Telegram
       return fallback_reply(t("telegram.ai_router.errors.parse_failed")) if text.blank?
 
       # Models sometimes wrap the object in a code fence or in prose.
-      parsed = JSON.parse(text[/\{.*\}/m].to_s)
+      parsed = Llm::AnswerJson.parse(text[/\{.*\}/m].to_s)
 
       return fallback_reply(t("telegram.ai_router.errors.parse_failed")) unless parsed.is_a?(Hash) && parsed["action"].is_a?(String)
 

@@ -184,7 +184,6 @@ namespace :eval do
   desc "Score the vision adapter's (name,potency,scale) extraction (post-normalizer) against test/fixtures/files/eval/vision_golden.yml (hits the real vision API; not run in CI)"
   task vision: :environment do
     require "yaml"
-    require "set"
 
     golden_path = Rails.root.join("test/fixtures/files/eval/vision_golden.yml")
     unless File.exist?(golden_path)

@@ -1017,6 +1017,11 @@ module Telegram
       end
     end
 
+    test "a JSON action with a repeated key and a comment is still executed" do
+      content = '{"action":"reply","action":"show_remedy", /* stock question */ "params":{"name":"Belladonna"}}'
+      assert_equal({ "action" => "show_remedy", "params" => { "name" => "Belladonna" } }, @router.send(:parse_action, content))
+    end
+
     test "unparseable model output is never echoed to the user" do
       [ "SECRET prompt text", "SECRET {not json}", '["SECRET"]' ].each do |content|
         action = @router.send(:parse_action, content)

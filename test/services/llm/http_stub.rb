@@ -1,5 +1,3 @@
-require "ostruct"
-
 # Replaces Faraday with a queue of canned outcomes, one per request.
 module LlmHttpStub
   ENV_KEYS = %w[
@@ -9,6 +7,12 @@ module LlmHttpStub
   OPENROUTER_KEY = "sk-openrouter-secret"
   LUMO_KEY = "sk-lumo-secret"
 
+  Options = Struct.new(:timeout, :open_timeout)
+  Request = Struct.new(:url, :headers, :body, :options)
+  Response = Data.define(:status, :body) do
+    def success? = status.between?(200, 299)
+  end
+
   class FakeConnection
     attr_reader :options
 
@@ -16,16 +20,16 @@ module LlmHttpStub
       @url = url
       @outcomes = outcomes
       @requests = requests
-      @options = OpenStruct.new
+      @options = Options.new
     end
 
     def request(*) = nil
     def response(*) = nil
 
     def post
-      req = OpenStruct.new(headers: {}, body: nil)
+      req = Request.new(url: @url, headers: {}, options: @options)
       yield req
-      @requests << OpenStruct.new(url: @url, headers: req.headers, body: req.body, options: @options)
+      @requests << req
       raise "unexpected extra LLM request to #{@url}" if @outcomes.empty?
 
       outcome = @outcomes.shift
@@ -65,7 +69,7 @@ module LlmHttpStub
   end
 
   def http(status, body = {})
-    OpenStruct.new(success?: status.between?(200, 299), status: status, body: body)
+    Response.new(status: status, body: body)
   end
 
   def capture_logs

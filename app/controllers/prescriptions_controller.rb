@@ -8,7 +8,7 @@ class PrescriptionsController < ApplicationController
     scope = current_family.prescriptions.includes(:remedy, :family_member, :user).order(created_at: :desc)
 
     respond_to do |format|
-      format.html { @pagy, @prescriptions = pagy(scope) }
+      format.html { @pagy, @prescriptions = paginate(scope) }
       # Full prescription history, not paginated -- an export is expected to
       # contain everything, not just the current page.
       format.csv do

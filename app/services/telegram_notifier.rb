@@ -14,18 +14,13 @@ class TelegramNotifier
   # Sending stops at the first failure: buttons must never show up under a
   # message whose earlier part is missing.
   #
-  # reply_markup is a plain Hash (see .confirm_cancel_keyboard) -- the
-  # telegram-bot-ruby gem only auto-JSON-encodes its own Dry::Struct
-  # Types::Base objects (anything responding to :to_compact_hash) or Arrays,
-  # so a raw Hash must be serialized here or it would otherwise be posted as
-  # nested form fields, which the Bot API does not understand for this
-  # parameter (it expects a single JSON-encoded string).
+  # reply_markup is a plain Hash (see .confirm_cancel_keyboard).
   def self.send_message(chat_id:, text:, reply_markup: nil)
     *leading, last = split_text(text)
     leading.each { |chunk| api.send_message({ chat_id: chat_id, text: chunk, parse_mode: "HTML" }) }
 
     params = { chat_id: chat_id, text: last, parse_mode: "HTML" }
-    params[:reply_markup] = reply_markup.to_json if reply_markup
+    params[:reply_markup] = reply_markup if reply_markup
     api.send_message(params)
     true
   rescue => e
@@ -35,7 +30,7 @@ class TelegramNotifier
 
   # Takes the inline buttons off an already sent message.
   def self.remove_keyboard(chat_id:, message_id:)
-    api.edit_message_reply_markup(chat_id: chat_id, message_id: message_id, reply_markup: { inline_keyboard: [] }.to_json)
+    api.edit_message_reply_markup(chat_id: chat_id, message_id: message_id, reply_markup: { inline_keyboard: [] })
   rescue => e
     Rails.logger.warn("Telegram edit_message_reply_markup failed: #{e.message}")
   end

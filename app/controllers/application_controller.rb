@@ -3,12 +3,13 @@ class ApplicationController < ActionController::Base
   stale_when_importmap_changes
 
   include Tenantable
-  include Pagy::Backend
+  include Pagy::Method
 
   # Resolves I18n.locale once per request (signed-in user's saved preference,
   # else the browser's Accept-Language, else config.i18n.default_locale) and
   # resets it afterwards via I18n.with_locale -- required since I18n.locale is
-  # a thread-local and Puma reuses threads across requests/tenants.
+  # a thread-local and Puma reuses threads across requests/tenants. Pagy keeps
+  # its own thread-local locale, so it is set on every request too.
   around_action :switch_locale
 
   helper_method :pending_invite, :sign_up_allowed?
@@ -44,7 +45,16 @@ class ApplicationController < ActionController::Base
   end
 
   def switch_locale(&action)
-    I18n.with_locale(resolve_locale, &action)
+    locale = resolve_locale
+    Pagy::I18n.locale = locale
+    I18n.with_locale(locale, &action)
+  end
+
+  # Pagy serves a page past the end (stale link, hand-edited URL) as an empty
+  # one; the HTML lists show the last page instead.
+  def paginate(scope)
+    page, records = pagy(scope)
+    page.in_range? ? [ page, records ] : pagy(scope, page: page.last, count: page.count)
   end
 
   def resolve_locale

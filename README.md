@@ -22,7 +22,7 @@ Multi-tenant homeopathy remedy inventory & prescription tracker with AI-powered 
 
 ## Stack
 
-- Ruby 3.4, Rails 8.1
+- Ruby 4.0, Rails 8.1
 - SQLite (primary, queue, cache, cable)
 - Solid Queue, Solid Cache, Solid Cable
 - Tailwind CSS v4, Hotwire (Turbo + Stimulus)
@@ -46,6 +46,9 @@ Multi-tenant homeopathy remedy inventory & prescription tracker with AI-powered 
 ## Development Setup
 
 ```bash
+# Install Ruby (the version is in .ruby-version; any version manager works)
+mise install
+
 # Install dependencies
 bundle config set --local path 'vendor/bundle'
 bundle install

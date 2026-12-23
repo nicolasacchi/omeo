@@ -6,7 +6,7 @@ class ScanSessionsController < ApplicationController
 
   def index
     scope = current_family.scan_sessions.with_attached_image.order(created_at: :desc, id: :desc)
-    @pagy, @scan_sessions = pagy(scope)
+    @pagy, @scan_sessions = paginate(scope)
     @item_counts = ScanItem.where(scan_session_id: @scan_sessions.map(&:id)).group(:scan_session_id).count
   end
 

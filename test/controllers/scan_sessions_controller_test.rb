@@ -79,7 +79,7 @@ class ScanSessionsControllerTest < ActionDispatch::IntegrationTest
 
   test "index is paginated" do
     now = Time.current
-    ScanSession.insert_all!(Array.new(Pagy::DEFAULT[:limit] + 1) {
+    ScanSession.insert_all!(Array.new(Pagy::OPTIONS[:limit] + 1) {
       { family_id: families(:rossi).id, user_id: users(:marco).id, status: 4, created_at: now, updated_at: now }
     })
 
@@ -88,6 +88,29 @@ class ScanSessionsControllerTest < ActionDispatch::IntegrationTest
     assert_select "a[href=?]", scan_session_path(scan_sessions(:pending_scan)), count: 0
     get scan_sessions_url(page: 2)
     assert_select "a[href=?]", scan_session_path(scan_sessions(:pending_scan)), count: 1
+
+    get scan_sessions_url(page: 999)
+    assert_select "[aria-current=page]", text: "2"
+    assert_select "a[href=?]", scan_session_path(scan_sessions(:pending_scan)), count: 1
+
+    [ "0", "-1", "abc", "", [ "1" ] ].each do |page|
+      get scan_sessions_url(page: page)
+      assert_response :success
+      assert_select "[aria-current=page]", text: "1"
+    end
+  end
+
+  test "pagination labels follow the language of each request" do
+    now = Time.current
+    ScanSession.insert_all!(Array.new(Pagy::OPTIONS[:limit] + 1) {
+      { family_id: families(:rossi).id, user_id: users(:marco).id, status: 4, created_at: now, updated_at: now }
+    })
+
+    { "it" => "Seguente", "en" => "Next" }.each do |locale, label|
+      users(:marco).update!(locale: locale)
+      get scan_sessions_url
+      assert_select "a[rel=next][aria-label=?]", label
+    end
   end
 
   test "index without scans links to a new scan" do

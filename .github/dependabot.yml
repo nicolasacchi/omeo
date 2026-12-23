@@ -16,3 +16,14 @@ updates:
   groups:
     actions:
       patterns: [ "*" ]
+- package-ecosystem: npm
+  directory: "/"
+  schedule:
+    interval: weekly
+  open-pull-requests-limit: 5
+# The Ruby image. A new Ruby version needs the same change in .ruby-version, or the build stops.
+- package-ecosystem: docker
+  directory: "/"
+  schedule:
+    interval: weekly
+  open-pull-requests-limit: 5

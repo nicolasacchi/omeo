@@ -37,7 +37,7 @@ class TelegramNotifierTest < ActiveSupport::TestCase
 
     assert_equal [ 4000, 1 ], sent.map { |m| m[:text].length }
     assert_nil sent.first[:reply_markup]
-    assert_equal keyboard.to_json, sent.last[:reply_markup]
+    assert_equal keyboard, sent.last[:reply_markup]
   end
 
   test "a long text is split between lines and loses none of them" do

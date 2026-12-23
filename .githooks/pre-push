@@ -1,6 +1,6 @@
 #!/bin/sh
-# Runs the whole CI (config/ci.rb) before anything reaches GitHub: private repos
-# have limited Actions minutes, so the checks there may not run at all.
+# Runs the whole CI (config/ci.rb) before anything reaches GitHub, where the
+# same checks can wait in the queue for an hour.
 # It checks the working tree, uncommitted changes included.
 #
 # Enabled by bin/setup (core.hooksPath=.githooks).
@@ -16,5 +16,8 @@ done
 
 # Git points these at this repository; a test that runs git must not inherit them.
 for v in $(git rev-parse --local-env-vars); do unset "$v"; done
+
+# Editors and agents run git without mise activated; use the Ruby of .ruby-version anyway.
+if command -v mise >/dev/null; then eval "$(mise env --shell bash)"; fi
 
 exec bin/ci

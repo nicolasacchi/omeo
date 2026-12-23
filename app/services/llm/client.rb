@@ -45,7 +45,7 @@ module Llm
     def post(body, read_timeout)
       connection = Faraday.new(url: @provider.url) do |f|
         f.request :json
-        f.response :json
+        f.response :json, parser_options: AnswerJson::OPTIONS
         f.options.timeout = read_timeout
         f.options.open_timeout = OPEN_TIMEOUT
       end
