@@ -20,7 +20,7 @@ intent classification).
 | Few-shot example | Added 3-tube JSON example with correct format |
 | Strict typing | "confidence must be a number 0.0-1.0 (NOT a string)" |
 
-### Test: Session 8 image (real user photo, 286K base64, 1024px)
+### Test: one tray photo (286K base64, 1024px)
 
 | Metric | Old Prompt (Mar 30) | New Prompt (Apr 2) |
 |--------|--------------------|--------------------|
