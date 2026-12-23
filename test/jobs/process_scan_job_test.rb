@@ -248,6 +248,20 @@ class ProcessScanJobTest < ActiveJob::TestCase
     assert_equal 0, @session.scan_items.count
   end
 
+  test "a photo too large to decode fails without decoding it and tells the sender" do
+    session, = telegram_scan(photo: false)
+    huge = Vips::Image.black(15_000, 15_000).jpegsave_buffer(Q: 20)
+    session.image.attach(io: StringIO.new(huge), filename: "t.jpg", content_type: "image/jpeg")
+
+    with_thumbnail_buffer_raising(RuntimeError.new("the photo was decoded")) do
+      ProcessScanJob.perform_now(session.id)
+    end
+
+    assert session.reload.failed?
+    refute session.retryable?
+    assert_includes @sent.sole[:text], I18n.t("telegram.scan_results.failed_too_large", locale: :en)
+  end
+
   private
 
   def button_texts(message)

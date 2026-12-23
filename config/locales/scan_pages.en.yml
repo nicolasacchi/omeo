@@ -1,0 +1,44 @@
+# Scans list, review page and the unclear tubes of confirmed scans.
+en:
+  flash:
+    scan_items:
+      added: "%{name} added to inventory."
+      incomplete: "The tube has not been added yet. Check the fields marked below."
+      changed_meanwhile: "This scan has changed in the meantime. Here is how it looks now."
+  scan_sessions:
+    index:
+      unclear:
+        one: "%{count} unclear tube"
+        other: "%{count} unclear tubes"
+      unclear_total:
+        one: "%{count} tube is still unclear: someone has to read its label."
+        other: "%{count} tubes are still unclear: someone has to read their labels."
+      unclear_cta: "Open the latest scan with unclear tubes"
+    show:
+      doubtful_first: "The tubes to check are at the top."
+      telegram_numbers: "The numbers are the ones you can use for corrections on Telegram."
+      failed_too_large: "This photo has too many pixels to be read. Upload it again at a lower resolution."
+    photo:
+      enlarge: "Tap the photo to enlarge it."
+    review_row:
+      tube_types:
+        granules: "granules"
+        globuli: "globuli"
+    confirmed_summary:
+      how_to_complete: "Read the label, fill in what is missing and save: the tube goes straight into the inventory."
+    added_tube:
+      added_html: "%{remedy} added to inventory."
+      in_stock: "Granules in stock now: %{granules}."
+    unclear_tube:
+      save: "Save"
+      remove: "Remove"
+      remove_confirm: "Remove this tube from the scan? It won't be added to inventory."
+      errors:
+        remedy_name: "Enter the name written on the label."
+        remedy_name_uncertain: "Is this the full name on the label? Complete it, or save again if it is."
+        potency: "Enter the potency, e.g. 30, 200 or MK."
+        scale: "Choose the scale written on the label."
+        brand: "Enter a shorter brand name."
+  telegram:
+    scan_results:
+      failed_too_large: "This photo has too many pixels to be read. Send it again as a photo instead of a file, or at a lower resolution."

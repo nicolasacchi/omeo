@@ -12,7 +12,7 @@ class ApplicationController < ActionController::Base
   # its own thread-local locale, so it is set on every request too.
   around_action :switch_locale
 
-  helper_method :pending_invite, :sign_up_allowed?
+  helper_method :pending_invite, :sign_up_allowed?, :mail_deliverable?
 
   protected
 
@@ -36,6 +36,11 @@ class ApplicationController < ActionController::Base
   # installation, which nobody could invite, needs none.
   def sign_up_allowed?
     pending_invite.present? || User.none?
+  end
+
+  # False in production without SMTP_ADDRESS: then nothing may promise an e-mail.
+  def mail_deliverable?
+    ActionMailer::Base.perform_deliveries
   end
 
   # The invite whose link this visitor opened, while it is still valid.

@@ -126,6 +126,8 @@ func text(v any) string {
 			return "-"
 		}
 		return strings.Join(parts, ", ")
+	case []string:
+		return clean(strings.Join(v, ", "))
 	case map[string]any:
 		raw, _ := json.Marshal(v)
 		return clean(string(raw))

@@ -1,0 +1,33 @@
+# Inventory pages: finishing or deleting a remedy, the link to an existing one.
+en:
+  flash:
+    remedies:
+      finished: "%{name} is finished. It will not show up on the shopping list."
+      running_course: "%{name} has a running course. Cancel the course first."
+      deleted: "%{name} deleted."
+      in_use: "%{name} has prescriptions or stock adjustments, so it cannot be deleted."
+  remedies:
+    errors:
+      open_existing: "Open %{name}"
+    show:
+      booked:
+        one: "Plus %{count} granule already set aside for running courses."
+        other: "Plus %{count} granules already set aside for running courses."
+      running_courses:
+        one: "To mark it as finished, first cancel the running course:"
+        other: "To mark it as finished, first cancel the running courses:"
+      finish: "Finished, don't buy it again"
+      finish_confirm: "Is the last tube of %{name} empty? The stock goes to 0 and it stays off the shopping list. The history is kept."
+      delete: "Delete"
+      delete_confirm: "Delete %{name} from the inventory?"
+    edit:
+      stock:
+        one: "In stock: %{count} granule."
+        other: "In stock: %{count} granules."
+      adjust_stock: "Adjust the stock"
+  inventory_adjustments:
+    new:
+      invalid_level: "Enter a whole number from 0 to %{max}."
+      booked:
+        one: "If you counted the tube, subtract %{count} granule: it is already set aside for running courses."
+        other: "If you counted the tube, subtract %{count} granules: they are already set aside for running courses."

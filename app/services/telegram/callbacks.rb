@@ -4,6 +4,9 @@ module Telegram
   class Callbacks
     SNOOZE_PERIOD = 30.minutes
 
+    # What to leave under the pressed message; nil when its buttons are spent.
+    attr_reader :keyboard
+
     # See AiRouter for `notifier` and `flow`.
     def initialize(user, chat_id, notifier: TelegramNotifier, flow: "ai_chat")
       @user = user
@@ -13,13 +16,11 @@ module Telegram
       @family = user.family
     end
 
-    # True when the press was handled (its buttons are spent); false when the
-    # data is unknown or names a record this family does not have. The latter
-    # sends no reply, so it reveals nothing about other families' records.
+    # True when the press was handled; false when the data is unknown or names a
+    # record this family does not have. The latter sends no reply, so it reveals
+    # nothing about other families' records.
     def handle(data)
-      if AiRouter::CALLBACK_ACTIONS.include?(data)
-        return AiRouter.new(@user, @chat_id, notifier: @notifier, flow: @flow).dispatch_callback!(data)
-      end
+      return true if AiRouter.new(@user, @chat_id, notifier: @notifier, flow: @flow).dispatch_callback!(data)
 
       text =
         case data
@@ -47,7 +48,7 @@ module Telegram
       if scan.confirmed? || scan.cancelled?
         TelegramConversation.where(flow: "scan_correction", scan_session_id: scan.id).destroy_all
       end
-      text
+      [ PhotoLabel.for(scan), text ].compact.join("\n")
     end
 
     def confirm_scan(scan, only_new:)
@@ -81,7 +82,10 @@ module Telegram
       return unless reminder
       return t("dose.prescription_cancelled") if reminder.prescription.cancelled?
 
-      action == "snooze" ? snooze(reminder) : record_dose(reminder, action)
+      text = action == "snooze" ? snooze(reminder) : record_dose(reminder, action)
+      # A wrong tap can be corrected with the other button.
+      @keyboard = Keyboards.dose(reminder, locale: @user.locale) if reminder.dose_event
+      text
     end
 
     def snooze(reminder)

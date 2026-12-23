@@ -3,7 +3,8 @@ class TelegramWebhookController < ApplicationController
   skip_before_action :set_current_family
 
   MAX_BODY_BYTES = 1.megabyte
-  SCAN_RATE_LIMIT_PER_MINUTE = 5
+  # A whole album: Telegram sends its up to ten photos as single messages.
+  SCAN_RATE_LIMIT_PER_MINUTE = 10
   LINK_RATE_LIMIT_PER_MINUTE = 10
   UNLINKED_RATE_LIMIT_PER_MINUTE = 10
   HINT_RATE_LIMIT_PER_MINUTE = 5
@@ -133,8 +134,10 @@ class TelegramWebhookController < ApplicationController
     user = User.find_by(telegram_chat_id: chat_id)
     return unless user
 
-    handled = Current.set(family: user.family) { Telegram::Callbacks.new(user, chat_id).handle(data) }
-    TelegramNotifier.remove_keyboard(chat_id: chat_id, message_id: message["message_id"]) if handled
+    callbacks = Telegram::Callbacks.new(user, chat_id)
+    if Current.set(family: user.family) { callbacks.handle(data) }
+      TelegramNotifier.replace_keyboard(chat_id: chat_id, message_id: message["message_id"], reply_markup: callbacks.keyboard)
+    end
   ensure
     if callback_id.present?
       begin
@@ -194,7 +197,11 @@ class TelegramWebhookController < ApplicationController
       return
     end
 
-    user.telegram_conversations.where(flow: "scan_correction").destroy_all
+    # Typed corrections are for the new photo. Scans whose results did not go out
+    # yet keep theirs, as the other photos of an album do: ProcessScanJob answers
+    # through it.
+    user.telegram_conversations.where(flow: "scan_correction")
+      .select { |conversation| conversation.state_data["step"] == "review" }.each(&:destroy)
 
     scan_session = user.family.scan_sessions.create!(
       user: user,

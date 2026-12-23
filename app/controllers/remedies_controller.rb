@@ -1,11 +1,16 @@
 class RemediesController < ApplicationController
+  # Also for the search results that Turbo loads into the list's frame: with the
+  # bare frame layout of turbo-rails, which lacks the tracked stylesheet, Turbo
+  # files the pages it leaves under the wrong address and Back shows another list.
+  layout "application"
+
   before_action :authenticate_user!
   before_action :require_family!
-  before_action :set_remedy, only: [ :show, :edit, :update ]
+  before_action :set_remedy, only: [ :show, :edit, :update, :destroy, :finish ]
 
   SORT_OPTIONS = %w[name fill recent].freeze
 
-  helper_method :family_locations, :expiry_state
+  helper_method :family_locations, :expiry_state, :duplicate_of
 
   def index
     scope = current_family.remedies.order(:name)
@@ -48,8 +53,8 @@ class RemediesController < ApplicationController
   end
 
   def create
-    @remedy = current_family.remedies.build(remedy_create_params)
-    @remedy.remaining_granules = @remedy.total_granules if @remedy.total_granules.present?
+    @remedy = current_family.remedies.build(remedy_params)
+    @remedy.remaining_granules = @remedy.total_granules
 
     if @remedy.save
       redirect_to remedy_path(@remedy), notice: t("flash.remedies.created", name: @remedy.display_name)
@@ -60,7 +65,7 @@ class RemediesController < ApplicationController
     # Defense-in-depth behind the model's uniqueness validation: a concurrent
     # request for the same [family, name, potency, scale] slipped past the
     # validation's SELECT and hit the DB's unique index on INSERT.
-    @remedy.errors.add(:base, t("remedies.errors.duplicate"))
+    @remedy.errors.add(:name, :taken)
     render :new, status: :unprocessable_entity
   end
 
@@ -68,14 +73,30 @@ class RemediesController < ApplicationController
   end
 
   def update
-    if @remedy.update(remedy_update_params)
+    # Under a lock, so that a new capacity is checked against the current stock.
+    if @remedy.with_lock { @remedy.update(remedy_params) }
       redirect_to inventory_path(@remedy), notice: t("flash.remedies.updated")
     else
       render :edit, status: :unprocessable_entity
     end
   rescue ActiveRecord::RecordNotUnique
-    @remedy.errors.add(:base, t("remedies.errors.duplicate"))
+    @remedy.errors.add(:name, :taken)
     render :edit, status: :unprocessable_entity
+  end
+
+  def destroy
+    if @remedy.destroy
+      redirect_to remedies_path, notice: t("flash.remedies.deleted", name: @remedy.display_name)
+    else
+      redirect_to remedy_path(@remedy), alert: t("flash.remedies.in_use", name: @remedy.display_name)
+    end
+  end
+
+  def finish
+    @remedy.finish!(user: current_user)
+    redirect_to remedy_path(@remedy), notice: t("flash.remedies.finished", name: @remedy.display_name)
+  rescue Remedy::RunningCourse
+    redirect_to remedy_path(@remedy), alert: t("flash.remedies.running_course", name: @remedy.display_name)
   end
 
   private
@@ -96,12 +117,21 @@ class RemediesController < ApplicationController
     end
   end
 
-  def remedy_create_params
-    params.require(:remedy).permit(:name, :potency, :scale, :total_granules, :brands, :location, :expires_on)
+  # The remedy that already has the name, potency and scale of a rejected one.
+  def duplicate_of(remedy)
+    return unless remedy.errors.of_kind?(:name, :taken)
+
+    current_family.remedies.find_by(name: remedy.name, potency: remedy.potency, scale: remedy.scale)
   end
 
-  def remedy_update_params
-    params.require(:remedy).permit(:name, :potency, :scale, :total_granules, :remaining_granules, :brands, :location, :expires_on)
+  # A typed name is stored as a scan would store it, or the remedy would be in
+  # the inventory twice. One left as it was stays: saving a location must not
+  # rename the remedy.
+  def remedy_params
+    attributes = params.require(:remedy).permit(:name, :potency, :scale, :total_granules, :brands, :location, :expires_on)
+    typed = attributes[:name]
+    attributes[:name] = RemedyNormalizer.normalize(typed) if typed && typed != @remedy&.name
+    attributes
   end
 
   def inventory_path(remedy)

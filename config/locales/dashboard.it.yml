@@ -35,7 +35,9 @@ it:
       prescription_created_for: "%{remedy} prescritto per %{member} da %{user}"
       prescription_cancelled: "Prescrizione di %{remedy} annullata"
       prescription_cancelled_for: "Prescrizione di %{remedy} per %{member} annullata"
-      inventory_adjustment: "%{remedy} modificato da %{user}: %{delta}g (%{type})"
+      inventory_adjustment:
+        one: "%{remedy} modificato da %{user}: %{delta} granulo (%{type})"
+        other: "%{remedy} modificato da %{user}: %{delta} granuli (%{type})"
       scan_session: "Scansione caricata da %{user} — %{status}"
     scan_statuses:
       processing: "in elaborazione"

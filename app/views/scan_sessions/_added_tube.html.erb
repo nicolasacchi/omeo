@@ -1,0 +1,5 @@
+<%# locals: (item:, remedy:) %>
+<li id="<%= dom_id(item) %>" role="status" class="p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-sm text-emerald-800">
+  <%= t(".added_html", remedy: link_to(remedy.display_name, remedy_path(remedy), class: "font-semibold underline")) %>
+  <%= t(".in_stock", granules: remedy.remaining_granules) %>
+</li>

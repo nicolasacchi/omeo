@@ -1,0 +1,35 @@
+# Italian counterpart of bot.en.yml.
+it:
+  telegram:
+    photo_label: "📷 Foto %{number} di oggi"
+    keyboards:
+      dose_taken_logged: "✅ Presa (registrata)"
+      dose_skipped_logged: "⏭ Saltata (registrata)"
+    ai_router:
+      stock: "%{remaining}/%{total} granuli"
+      granules:
+        one: "%{count} granulo"
+        other: "%{count} granuli"
+      stale_button: "Questa richiesta è scaduta o ha già avuto risposta. Non è cambiato nulla."
+      stock_changed: "Nel frattempo le scorte sono cambiate, quindi non ho ancora fatto nulla. Ecco la proposta con i nuovi numeri:"
+      adjustment:
+        summary_change: "%{before} → %{after} granuli (%{delta})"
+      finish:
+        summary_buy_again: "Rimedio finito\n\n%{remedy}\n%{before} → 0 granuli\n🛒 Resta nella lista della spesa."
+        summary_for_good: "Rimedio finito\n\n%{remedy}\n%{before} → 0 granuli\nNon sarà nella lista della spesa. Lo storico resta."
+        done_buy_again: "%{remedy} è finito. 🛒 È nella lista della spesa."
+        done_for_good: "%{remedy} è finito e non sarà nella lista della spesa."
+        already: "%{remedy} risulta già finito: le scorte sono a 0 granuli."
+        running_course: "C'è ancora una cura in corso con %{remedy}. Prima annullala dall'app web, poi dimmelo di nuovo."
+      unclear:
+        empty: "Non ci sono tubi da chiarire."
+        header:
+          one: "❓ %{count} tubo da chiarire:"
+          other: "❓ %{count} tubi da chiarire:"
+        more: "…e altri %{count}. Li trovi tutti nell'app web."
+        hint: "Dimmi cosa c'è scritto su un'etichetta, es. \"la bryonia era 15 CH\"."
+        which: "Quale tubo intendi?"
+        none_named: "Nessuno dei tubi da chiarire si chiama '%{name}'. È uno di questi?"
+        incomplete: "Non posso ancora aggiungere \"%{tube}\". Dimmi il nome completo, la potenza e la scala, es. \"la bryonia era 15 CH\"."
+        added: "✅ %{remedy}: aggiunti %{added}.\nOra in inventario: %{stock}"
+        completed: "✅ Segnato: %{tube}. Entrerà in inventario quando confermi la sua scansione."

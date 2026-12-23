@@ -1,0 +1,44 @@
+# Italian counterpart of scan_pages.en.yml.
+it:
+  flash:
+    scan_items:
+      added: "%{name} aggiunto all'inventario."
+      incomplete: "Il tubo non è ancora stato aggiunto. Controlla i campi segnalati qui sotto."
+      changed_meanwhile: "Nel frattempo questa scansione è cambiata. Ecco com'è adesso."
+  scan_sessions:
+    index:
+      unclear:
+        one: "%{count} tubo da chiarire"
+        other: "%{count} tubi da chiarire"
+      unclear_total:
+        one: "%{count} tubo è ancora da chiarire: qualcuno deve leggerne l'etichetta."
+        other: "%{count} tubi sono ancora da chiarire: qualcuno deve leggerne le etichette."
+      unclear_cta: "Apri l'ultima scansione con tubi da chiarire"
+    show:
+      doubtful_first: "I tubi da controllare sono in cima."
+      telegram_numbers: "I numeri sono quelli che puoi usare per le correzioni su Telegram."
+      failed_too_large: "Questa foto ha troppi pixel per essere letta. Caricala di nuovo a una risoluzione più bassa."
+    photo:
+      enlarge: "Tocca la foto per ingrandirla."
+    review_row:
+      tube_types:
+        granules: "granuli"
+        globuli: "globuli"
+    confirmed_summary:
+      how_to_complete: "Leggi l'etichetta, inserisci quello che manca e salva: il tubo entra subito in inventario."
+    added_tube:
+      added_html: "%{remedy} aggiunto all'inventario."
+      in_stock: "Granuli in scorta adesso: %{granules}."
+    unclear_tube:
+      save: "Salva"
+      remove: "Rimuovi"
+      remove_confirm: "Rimuovere questo tubo dalla scansione? Non verrà aggiunto all'inventario."
+      errors:
+        remedy_name: "Inserisci il nome scritto sull'etichetta."
+        remedy_name_uncertain: "È il nome completo scritto sull'etichetta? Completalo, oppure salva di nuovo se è giusto."
+        potency: "Inserisci la potenza, es. 30, 200 o MK."
+        scale: "Scegli la scala scritta sull'etichetta."
+        brand: "Inserisci una marca più breve."
+  telegram:
+    scan_results:
+      failed_too_large: "Questa foto ha troppi pixel per essere letta. Inviala di nuovo come foto anziché come file, oppure a una risoluzione più bassa."

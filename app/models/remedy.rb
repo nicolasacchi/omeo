@@ -1,16 +1,24 @@
 class Remedy < ApplicationRecord
+  class RunningCourse < StandardError
+    def initialize(remedy)
+      super("#{remedy.display_name} has a running course: cancel it first, then finish the remedy")
+    end
+  end
+
   # How far ahead an expiry date is worth pointing out.
   EXPIRY_WARNING = 60.days
 
   belongs_to :family
   has_many :prescriptions, dependent: :restrict_with_error
   has_many :inventory_adjustments, dependent: :restrict_with_error
+  # Preload it with its :dose_events for lists that show booked_granules.
+  has_many :active_prescriptions, -> { active }, class_name: "Prescription"
 
   validates :name, presence: true
   validates :potency, presence: true
   validates :scale, presence: true
   validates :total_granules, numericality: { greater_than_or_equal_to: 0 }
-  validates :remaining_granules, numericality: { greater_than_or_equal_to: 0, less_than_or_equal_to: :total_granules }
+  validates :remaining_granules, numericality: { greater_than_or_equal_to: 0, less_than_or_equal_to: :total_granules }, if: :total_granules
   validates :name, uniqueness: { scope: [ :family_id, :potency, :scale ] }
   validates :location, length: { maximum: 80 }
 
@@ -29,16 +37,27 @@ class Remedy < ApplicationRecord
   scope :name_matches, ->(query) {
     where("name LIKE ? ESCAPE '\\'", "%#{sanitize_sql_like(query.to_s)}%")
   }
+  # The remedies someone means by a name. A complete name means only itself, so
+  # that "Sulphur" does not bring up "Sulphur Iodatum"; anything else is a
+  # fragment. As typed too: the inventory may hold a name the dictionary would
+  # rewrite.
+  scope :named, ->(text) {
+    typed = text.to_s.squish
+    known = RemedyDictionary.exact(typed)
+    exact = where("name COLLATE NOCASE IN (?)", [ typed, known ].compact)
+    known || exact.exists? ? exact : name_matches(typed)
+  }
   # Either may be blank, or written as on the label.
   scope :with_dilution, ->(potency, scale) {
     potency, scale = Vision::Tube.canonical_dilution(potency, scale)
     where({ potency: potency.presence, scale: scale.presence }.compact)
   }
-  # Inventory search box: every word must appear in "Name 30CH", in any order,
-  # the same rule search_controller.js applies while typing.
+  # Inventory search box: every word must appear in "Name 30CH", in any order. A
+  # Korsakov potency also matches as spoken: "10mk" or "10m" for the stored XMK.
   scope :search, ->(query) {
     query.to_s.split.reduce(all) do |scope, word|
-      scope.where("name || ' ' || potency || scale LIKE ? ESCAPE '\\'", "%#{sanitize_sql_like(word)}%")
+      scope.where("name || ' ' || potency || scale LIKE ? ESCAPE '\\' OR (potency = ? AND scale = ?)",
+        "%#{sanitize_sql_like(word)}%", *Vision::Tube.canonical_dilution(word, "K"))
     end
   }
   scope :low_stock, ->(threshold_percent) {
@@ -111,16 +130,56 @@ class Remedy < ApplicationRecord
     expires_on.present? && expires_on < Date.current
   end
 
-  # A newly bought tube: capacity and stock both grow, the remedy leaves the
-  # shopping list, and the audit log shows where the granules came from.
-  def add_tube!(granules:, user:)
+  # Granules deducted for active courses but not used yet: still in the tube,
+  # though no longer in the stock.
+  def booked_granules
+    active_prescriptions.sum(&:unused_granules_estimate)
+  end
+
+  # The stock when +fraction+ of the capacity is physically left in the tube.
+  # Negative when the running courses need more than that.
+  def stock_at_fraction(fraction)
+    (total_granules * fraction).round - booked_granules
+  end
+
+  # Newly bought tubes, +granules+ in all and +tube_size+ in each: the stock
+  # grows, the remedy leaves the shopping list, and the audit log shows where the
+  # granules came from. The capacity keeps only the old tubes that can still hold
+  # something; the empty ones are thrown away.
+  def add_tube!(granules:, user:, tube_size: granules)
     Remedy.transaction do
       lock!
       previous = remaining_granules
-      update!(total_granules: total_granules + granules, remaining_granules: previous + granules, restock_requested_at: nil)
+      old_tubes = (previous + booked_granules).fdiv(tube_size).ceil * tube_size
+      update!(
+        total_granules: [ total_granules, old_tubes ].min + granules,
+        remaining_granules: previous + granules,
+        restock_requested_at: nil
+      )
       inventory_adjustments.create!(
         family: family, user: user, adjustment_type: :restock,
         previous_granules: previous, new_granules: remaining_granules
+      )
+    end
+  end
+
+  # The last tube is empty and will not be bought again. Without capacity the
+  # remedy is not low, so it stays off the shopping list, and the expiry date
+  # goes with the tube; its history remains.
+  # Finishing it again leaves no second audit row. Raises RunningCourse while a
+  # course is active: cancelling it later would credit granules that are gone.
+  def finish!(user:)
+    Remedy.transaction do
+      lock!
+      raise RunningCourse, self if active_prescriptions.any?
+      previous = remaining_granules
+      finished = total_granules.zero?
+      update!(total_granules: 0, remaining_granules: 0, restock_requested_at: nil, expires_on: nil)
+      next if finished
+
+      inventory_adjustments.create!(
+        family: family, user: user, adjustment_type: :finished,
+        previous_granules: previous, new_granules: 0
       )
     end
   end

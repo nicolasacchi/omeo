@@ -30,7 +30,8 @@ class I18nRenderSmokeTest < ActionDispatch::IntegrationTest
       duplicate_prescription_path(rx),
       new_scan_session_path,
       scan_session_path(scan_sessions(:pending_scan)),
-      settings_path
+      settings_path,
+      edit_user_registration_path
     ].each do |path|
       get path
       assert_response :success, "expected 200 rendering #{path}"

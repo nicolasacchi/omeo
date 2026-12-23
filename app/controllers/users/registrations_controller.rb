@@ -2,15 +2,8 @@ module Users
   # Sign-up is by invitation (see ApplicationController#sign_up_allowed?) and
   # an invite opens one account only: the invited address.
   #
-  # #destroy changes only its flash. Devise's default already works correctly
-  # with our data-safety model: User#destroy triggers has_many :prescriptions
-  # / :inventory_adjustments, dependent: :nullify (see app/models/user.rb),
-  # so self-deleting only removes the User row -- prescriptions, their
-  # reminders, and the adjustment audit trail created by this user stay with
-  # the family, just with a nil creator. The only thing we change here is the
-  # flash copy: Devise's default "cancelled" message doesn't mention that, so
-  # we swap in our own (config/locales/account.en.yml) to keep the message
-  # accurate about what actually happens to shared family data.
+  # #destroy changes only its flash, to say that the family keeps its data (see
+  # the associations in app/models/user.rb).
   class RegistrationsController < Devise::RegistrationsController
     before_action :require_invite, only: [ :new, :create ]
 

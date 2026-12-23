@@ -10,10 +10,10 @@ it:
     # `scope: "account.registrations"` explicitly so it resolves here instead.
     registrations:
       invite_only: "Su Remedium ci si registra solo su invito. Chiedi il link a qualcuno della famiglia."
-      destroyed: "Il tuo account è stato eliminato. Le prescrizioni e la cronologia delle modifiche all'inventario che hai creato restano alla tua famiglia per i loro archivi — è stato rimosso solo il tuo accesso."
+      destroyed: "Il tuo account è stato eliminato. Le prescrizioni, le dosi, le scansioni e le modifiche alle scorte che hai registrato restano alla tua famiglia."
   # Lazy-lookup key for app/views/devise/registrations/edit.html.erb
   # (t(".delete_warning") resolves to devise.registrations.edit.delete_warning).
   devise:
     registrations:
       edit:
-        delete_warning: "L'eliminazione del tuo account rimuove solo il tuo accesso. Le prescrizioni e la cronologia delle modifiche all'inventario che hai creato restano alla tua famiglia per i loro archivi."
+        delete_warning: "Viene rimosso solo il tuo accesso, insieme ai token API, al collegamento con Telegram e agli inviti che hai mandato. Le prescrizioni, le dosi, le scansioni e le modifiche alle scorte che hai registrato restano alla tua famiglia."

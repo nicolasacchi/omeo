@@ -136,7 +136,165 @@ class ScanItemsControllerTest < ActionDispatch::IntegrationTest
     assert_select "form[action=?] input[name=?][value=patch]", cancel_scan_session_path(session), "_method"
   end
 
+  test "skipping a tube in place removes its row, updates the counts and renumbers the rest" do
+    item = scan_items(:item_one)
+    last = unclear_item
+
+    delete scan_item_url(item), as: :turbo_stream
+    assert_turbo_stream action: :remove, target: item
+    assert_turbo_stream action: :replace, target: "review_actions" do
+      assert_select "button", text: "Add all (1)"
+    end
+    numbers = scan_sessions(:pending_scan).numbered_items.to_h { |other, number| [ other.id, number ] }
+    assert_equal 2, numbers[last.id]
+    assert_turbo_stream action: :update, target: "number_scan_item_#{last.id}" do
+      assert_select "template", text: "2"
+    end
+    assert_not ScanItem.exists?(item.id)
+  end
+
+  test "skipping the last tube in place leaves the empty review" do
+    scan_items(:item_one).destroy!
+    delete scan_item_url(scan_items(:item_low_conf)), as: :turbo_stream
+    assert_turbo_stream action: :replace, target: "scan_review" do
+      assert_select "form[action=?]", cancel_scan_session_path(scan_sessions(:pending_scan))
+    end
+  end
+
+  test "a tube that is already in the stock can't be removed from its confirmed scan" do
+    item = scan_items(:item_one)
+    item.scan_session.confirm_and_merge!
+
+    [ nil, :turbo_stream ].each do |format|
+      delete scan_item_url(item), as: format
+      assert_redirected_to scan_session_path(item.scan_session)
+      assert_equal I18n.t("flash.scan_items.changed_meanwhile"), flash[:alert]
+    end
+    assert ScanItem.exists?(item.id)
+  end
+
+  test "an unclear tube of a confirmed scan can be removed" do
+    item = unclear_item
+    item.scan_session.confirm_and_merge!
+
+    delete scan_item_url(item), as: :turbo_stream
+    assert_turbo_stream action: :remove, target: item
+    assert_turbo_stream action: :replace, target: "confirmed_summary"
+    assert_not ScanItem.exists?(item.id)
+  end
+
+  test "identify adds a tube of a confirmed scan to the stock once and says so" do
+    item = left_out_item(remedy_name: "?")
+
+    assert_difference -> { remedies(:belladonna).reload.remaining_granules }, 80 do
+      identify item, remedy_name: "Belladona", potency: "30", scale: "CH", brand: "Boiron"
+      assert_turbo_stream action: :replace, target: item do
+        assert_select "a[href=?]", remedy_path(remedies(:belladonna)), text: "Belladonna 30CH"
+        assert_select "li", text: /Granules in stock now: 145/
+      end
+      assert_turbo_stream action: :replace, target: "confirmed_summary" do
+        assert_select "p", text: I18n.t("scan_sessions.show.confirmed_unclear", count: 1), count: 0
+      end
+
+      identify item, remedy_name: "Belladonna", potency: "30", scale: "CH"
+      assert_redirected_to scan_session_path(item.scan_session)
+    end
+    assert_not item.reload.unclear?
+  end
+
+  test "identify shows what is missing next to its field and keeps what was typed" do
+    item = left_out_item(remedy_name: "?")
+
+    assert_no_difference "Remedy.count" do
+      identify item, remedy_name: "Sepia", potency: "abc", scale: "", brand: "Cemon"
+    end
+    assert_turbo_stream status: :unprocessable_entity, action: :replace, target: item do
+      assert_select "input[name='scan_item[remedy_name]'][value=Sepia]:not([aria-invalid])"
+      assert_select "input[name='scan_item[potency]'][value=abc][aria-invalid=true]"
+      assert_select "input[name='scan_item[brand]'][value=Cemon]"
+      assert_select "#potency_error_scan_item_#{item.id}", text: I18n.t("scan_sessions.unclear_tube.errors.potency")
+      assert_select "#scale_error_scan_item_#{item.id}", text: I18n.t("scan_sessions.unclear_tube.errors.scale")
+    end
+    assert item.reload.unclear?
+  end
+
+  test "identify asks about a partly readable name that was left alone, then accepts it" do
+    item = left_out_item(remedy_name: "Testplant")
+
+    identify item, remedy_name: "Testplant", potency: "30", scale: "CH"
+    assert_turbo_stream status: :unprocessable_entity, action: :replace, target: item do
+      assert_select "p", text: I18n.t("scan_sessions.unclear_tube.errors.remedy_name_uncertain")
+      assert_select "input[name=name_checked]"
+    end
+
+    patch identify_scan_item_url(item), as: :turbo_stream,
+      params: { name_checked: 1, scan_item: { remedy_name: "Testplant", potency: "30", scale: "CH" } }
+    assert_response :success
+    assert families(:rossi).remedies.exists?(name: "Testplant", potency: "30", scale: "CH")
+  end
+
+  test "identify answers with a page when the form was sent without Turbo" do
+    item = left_out_item(remedy_name: "?")
+
+    patch identify_scan_item_url(item), params: { scan_item: { remedy_name: "Sepia", potency: "", scale: "CH" } }
+    assert_response :unprocessable_entity
+    assert_select "main", text: /#{Regexp.escape(I18n.t("flash.scan_items.incomplete"))}/
+    assert_select "#scan_item_#{item.id} input[value=Sepia]"
+    assert_select "#potency_error_scan_item_#{item.id}"
+
+    patch identify_scan_item_url(item), params: { scan_item: { remedy_name: "Sulphur", potency: "30", scale: "CH" } }
+    assert_redirected_to scan_session_path(item.scan_session)
+    assert_equal I18n.t("flash.scan_items.added", name: "Sulphur 30CH"), flash[:notice]
+  end
+
+  test "without Turbo too, a correct name the dictionary lacks can be saved on the second try" do
+    item = left_out_item(remedy_name: "Rescue Complex")
+    other = item.scan_session.scan_items.create!(remedy_name: "Vomica", unclear: true)
+    fields = { remedy_name: "Rescue Complex", potency: "30", scale: "CH" }
+
+    patch identify_scan_item_url(item), params: { scan_item: fields }
+    assert_response :unprocessable_entity
+    assert_select "#scan_item_#{item.id} p", text: I18n.t("scan_sessions.unclear_tube.errors.remedy_name_uncertain")
+    assert_select "#scan_item_#{other.id} input[name=name_checked]", count: 0
+    checked = css_select("#scan_item_#{item.id} input[name=name_checked]").sole["value"]
+
+    patch identify_scan_item_url(item), params: { name_checked: checked, scan_item: fields }
+    assert_redirected_to scan_session_path(item.scan_session)
+    assert families(:rossi).remedies.exists?(name: "Rescue Complex", potency: "30", scale: "CH")
+  end
+
+  test "a tube of a scan still under review is not identified here" do
+    item = unclear_item
+
+    [ nil, :turbo_stream ].each do |format|
+      patch identify_scan_item_url(item), params: { scan_item: { potency: "", scale: "CH" } }, as: format
+      assert_redirected_to scan_session_path(item.scan_session)
+    end
+    assert item.reload.unclear?
+  end
+
+  test "tenant isolation: cannot identify another family's scan item" do
+    foreign = scan_items(:bianchi_item)
+    foreign.update!(unclear: true)
+    foreign.scan_session.update!(status: :confirmed)
+
+    assert_no_difference "Remedy.count" do
+      identify foreign, remedy_name: "Sulphur", potency: "30", scale: "CH"
+    end
+    assert_response :not_found
+    assert foreign.reload.unclear?
+  end
+
   private
+
+  def identify(item, **fields)
+    patch identify_scan_item_url(item), params: { scan_item: fields }, as: :turbo_stream
+  end
+
+  # An unclear tube of a scan that was confirmed without it.
+  def left_out_item(**attributes)
+    unclear_item(estimated_granules: 80, **attributes).tap { |item| item.scan_session.confirm_and_merge! }
+  end
 
   def unclear_item(**attributes)
     scan_sessions(:pending_scan).scan_items.create!({ remedy_name: "Sulphur", brand: "Boiron", unclear: true }.merge(attributes))

@@ -1,9 +1,12 @@
 class InventoryAdjustment < ApplicationRecord
   belongs_to :family
   belongs_to :remedy
-  belongs_to :user
+  # Nil once the author deleted their account, also for what their scan adds later.
+  belongs_to :user, optional: true
 
-  enum :adjustment_type, { spillage: 0, lost_tube: 1, recount: 2, damage: 3, other: 4, prescription_cancelled: 5, restock: 6 }
+  enum :adjustment_type, {
+    spillage: 0, lost_tube: 1, recount: 2, damage: 3, other: 4, prescription_cancelled: 5, restock: 6, finished: 7
+  }
 
   # The types a person can pick; the rest are written by the app itself.
   MANUAL_TYPES = %w[spillage lost_tube recount damage other].freeze

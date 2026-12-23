@@ -1,4 +1,9 @@
-<%= form_with model: prescription, url: url, method: method, class: "space-y-4", data: { controller: "prescription-calculator" } do |f| %>
+<%
+  default_times = (1..24).index_with { |doses| Prescription.default_reminder_times(doses) }
+  times = prescription.reminder_times.presence || default_times.fetch(prescription.doses_per_day.to_i.clamp(1, 24))
+%>
+<%= form_with model: prescription, url: url, method: method, class: "space-y-4",
+    data: { controller: "prescription-calculator reminder-times", reminder_times_defaults_value: default_times } do |f| %>
   <%= render "devise/shared/error_messages", resource: prescription %>
   <div>
     <%= f.label :remedy_id, t(".remedy"), class: "block text-sm font-medium text-stone-700 mb-1" %>
@@ -38,7 +43,8 @@
     <div>
       <%= f.label :doses_per_day, t(".doses_per_day"), class: "block text-sm font-medium text-stone-700 mb-1" %>
       <%= f.number_field :doses_per_day, min: 1, value: prescription.doses_per_day,
-          data: { prescription_calculator_target: "doses", action: "input->prescription-calculator#calculate" },
+          data: { prescription_calculator_target: "doses", reminder_times_target: "doses",
+                  action: "input->prescription-calculator#calculate input->reminder-times#propose" },
           class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" %>
     </div>
     <div>
@@ -51,7 +57,7 @@
 
   <div class="bg-stone-50 rounded-lg p-3">
     <p class="text-sm text-stone-600">
-      <%= t(".total") %>: <strong data-prescription-calculator-target="total"><%= prescription.granules_per_dose * prescription.doses_per_day * prescription.days %></strong> <%= t(".total_unit") %>
+      <%= t(".total") %>: <strong data-prescription-calculator-target="total"><%= prescription.granules_per_dose.to_i * prescription.doses_per_day.to_i * prescription.days.to_i %></strong> <%= t(".total_unit") %>
     </p>
   </div>
 
@@ -62,17 +68,15 @@
     </label>
   </div>
 
-  <% times = prescription.reminder_times.presence || [ "08:00", "14:00", "20:00" ] %>
   <div data-prescription-calculator-target="reminderTimes" class="<%= 'hidden' unless prescription.reminders_enabled? %> space-y-2">
+    <%= render "prescriptions/reminder_recipient", recipient: prescription.new_record? ? current_user : prescription.user %>
     <label class="block text-sm font-medium text-stone-700"><%= t(".reminder_times") %></label>
-    <div data-prescription-calculator-target="timeInputs" data-remove-label="<%= t(".remove_time") %>" class="space-y-2">
+    <div data-prescription-calculator-target="timeInputs" data-reminder-times-target="list" data-remove-label="<%= t(".remove_time") %>" class="space-y-2">
       <% times.each do |time| %>
-        <div class="flex items-center gap-2" data-reminder-row>
-          <input type="time" name="prescription[reminder_times][]" value="<%= time %>" class="rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 text-sm">
-          <button type="button" data-action="prescription-calculator#removeTime" aria-label="<%= t(".remove_time") %>" class="text-stone-400 hover:text-red-600 text-lg leading-none px-1">&times;</button>
-        </div>
+        <%= render "prescriptions/reminder_time", time: time %>
       <% end %>
     </div>
+    <template data-reminder-times-target="row"><%= render "prescriptions/reminder_time", time: nil %></template>
     <button type="button" data-action="prescription-calculator#addTime" class="text-emerald-700 hover:text-emerald-800 text-sm font-medium"><%= t(".add_time") %></button>
   </div>
 

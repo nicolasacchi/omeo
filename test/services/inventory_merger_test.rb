@@ -4,7 +4,7 @@ class InventoryMergerTest < ActiveSupport::TestCase
   setup do
     @family = families(:rossi)
     Current.family = @family
-    @merger = InventoryMerger.new(@family)
+    @merger = InventoryMerger.new(@family, user: users(:sofia))
   end
 
   test "merges into existing remedy pool" do
@@ -25,6 +25,39 @@ class InventoryMergerTest < ActiveSupport::TestCase
     remedy_before.reload
 
     assert_equal original_total + 80, remedy_before.total_granules
+  end
+
+  test "a scanned tube of a known remedy is logged and takes it off the shopping list" do
+    remedy = remedies(:nux_vomica) # 12/80
+    remedy.update!(restock_requested_at: Time.current)
+
+    merge tube("Nux Vomica", "200", "K")
+
+    remedy.reload
+    assert_equal [ 92, 160, nil ], remedy.values_at(:remaining_granules, :total_granules, :restock_requested_at)
+    adjustment = remedy.inventory_adjustments.sole
+    assert_equal [ "restock", 12, 92, users(:sofia) ],
+      [ adjustment.adjustment_type, adjustment.previous_granules, adjustment.new_granules, adjustment.user ]
+  end
+
+  test "a scan whose author is gone still leaves an audit row" do
+    remedy = remedies(:nux_vomica)
+    InventoryMerger.new(@family, user: nil).merge_scan_items([ tube("Nux Vomica", "200", "K") ])
+
+    assert_equal 92, remedy.reload.remaining_granules
+    assert_equal [ "restock", nil, 80 ], remedy.inventory_adjustments.sole.values_at(:adjustment_type, :user_id, :delta)
+  end
+
+  test "several tubes of one remedy in one scan add up, one entry each with the final stock" do
+    merged = merge(
+      tube("Nux Vomica", "200", "K"), tube("Sulphur", "30", "CH"), tube("Nux Vomica", "200", "K"), tube("Sulphur", "30", "CH")
+    )
+
+    nux = [ "Nux Vomica 200K", 172, 240 ]
+    sulphur = [ "Sulphur 30CH", 160, 160 ]
+    assert_equal [ nux, sulphur, nux, sulphur ],
+      merged.map { |remedy| [ remedy.display_name, remedy.remaining_granules, remedy.total_granules ] }
+    assert_equal [ 172, 240 ], remedies(:nux_vomica).reload.values_at(:remaining_granules, :total_granules)
   end
 
   test "creates new remedy when not found" do
@@ -69,5 +102,13 @@ class InventoryMergerTest < ActiveSupport::TestCase
 
     assert_includes remedies(:belladonna).brands, "UNDA"
     assert_includes remedies(:belladonna).brands, "Boiron"
+  end
+
+  private
+
+  def merge(*items) = @merger.merge_scan_items(items)
+
+  def tube(name, potency, scale)
+    scan_sessions(:pending_scan).scan_items.create!(remedy_name: name, potency: potency, scale: scale, estimated_granules: 80)
   end
 end

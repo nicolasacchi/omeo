@@ -143,6 +143,20 @@ module Telegram
       assert_equal 1, @rx.dose_events.count
     end
 
+    test "an answered dose leaves buttons to correct it, and marks the logged outcome" do
+      buttons = lambda do |data|
+        callbacks = Callbacks.new(@sofia, @sofia.telegram_chat_id)
+        assert callbacks.handle(data)
+        callbacks.keyboard&.fetch(:inline_keyboard)&.flatten&.to_h { |button| button.values_at(:callback_data, :text) }
+      end
+
+      assert_nil buttons.call("dose:snooze:#{@reminder.id}")
+      after_taken = buttons.call("dose:taken:#{@reminder.id}")
+      assert_equal [ "dose:taken:#{@reminder.id}", "dose:skipped:#{@reminder.id}" ], after_taken.keys
+      assert_equal [ "✅ Taken (logged)", "⏭ Skipped" ], after_taken.values
+      assert_equal [ "✅ Taken", "⏭ Skipped (logged)" ], buttons.call("dose:skipped:#{@reminder.id}").values
+    end
+
     test "dose replies use the user's language and escape names" do
       @sofia.update!(locale: "it")
       @rx.update!(family_member: families(:rossi).family_members.create!(name: "Zoe <3"))

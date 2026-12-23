@@ -50,6 +50,86 @@ class PrescriptionsControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
   end
 
+  test "the form proposes one reminder time per daily dose, or the course's own times" do
+    get new_prescription_url
+    assert_equal %w[08:00 14:00 20:00], proposed_times
+
+    rx = prescriptions(:active_belladonna)
+    rx.update!(doses_per_day: 2)
+    get edit_prescription_url(rx)
+    assert_equal %w[08:00 20:00], proposed_times
+
+    rx.update!(reminder_times: %w[07:15])
+    get edit_prescription_url(rx)
+    assert_equal %w[07:15], proposed_times
+  end
+
+  test "a form sent with an empty plan comes back with its errors" do
+    post prescriptions_url, params: {
+      prescription: { remedy_id: remedies(:belladonna).id, granules_per_dose: "", doses_per_day: "", days: "", reminders_enabled: false }
+    }
+    assert_response :unprocessable_entity
+  end
+
+  test "empty and repeated reminder times schedule nothing extra" do
+    travel_to Time.zone.local(2026, 12, 22, 7)
+    post prescriptions_url, params: {
+      prescription: { remedy_id: remedies(:belladonna).id, granules_per_dose: 1, doses_per_day: 2, days: 2,
+                      reminders_enabled: true, reminder_times: [ "20:00", "", "08:00", "20:00" ] }
+    }
+
+    rx = Prescription.order(:id).last
+    assert_equal %w[08:00 20:00], rx.reminder_times
+    assert_equal 4, rx.reminders.count
+  end
+
+  test "form and course page warn when the reminders reach nobody" do
+    rx = prescriptions(:active_belladonna) # created by marco, who has no channel
+    rx.update!(reminders_enabled: true, reminder_times: %w[08:00])
+
+    [ new_prescription_url, edit_prescription_url(rx), prescription_url(rx) ].each do |page|
+      get page
+      assert_select "[data-reminder-warning]", { count: 1 }, page
+      assert_select "[data-reminder-warning] a[href='#{settings_path}']"
+    end
+
+    sign_in users(:sofia) # linked, but the reminders of this course go to marco
+    get new_prescription_url
+    assert_select "[data-reminder-warning]", count: 0
+    get prescription_url(rx)
+    assert_select "[data-reminder-warning]", text: /marco@test\.com/
+
+    rx.update_columns(user_id: nil)
+    get prescription_url(rx)
+    assert_select "[data-reminder-warning]", text: /deleted their account/
+
+    rx.update_columns(user_id: users(:sofia).id)
+    get prescription_url(rx)
+    assert_select "[data-reminder-warning]", count: 0
+  end
+
+  test "the course page lists the recorded doses and offers to correct them" do
+    rx = prescriptions(:active_belladonna)
+    reminder = rx.reminders.create!(scheduled_at: 1.hour.ago)
+    answered = reminder.record_outcome!(status: :taken, user: users(:marco), source: :web)
+    loose = rx.dose_events.create!(family: rx.family, status: :skipped, source: :web)
+
+    get prescription_url(rx)
+    assert_select "#dose_event_#{answered.id}" do
+      assert_select "input[name=reminder_id][value='#{reminder.id}']"
+      assert_select "input[name=status][value=skipped]"
+    end
+    assert_select "#dose_event_#{loose.id}" do
+      assert_select "input[name=dose_event_id][value='#{loose.id}']"
+      assert_select "input[name=status][value=taken]"
+    end
+
+    rx.cancelled!
+    get prescription_url(rx)
+    assert_select "li[id^=dose_event_]", count: 2
+    assert_select "li[id^=dose_event_] form", count: 0
+  end
+
   test "edit is blocked on a non-active prescription" do
     rx = prescriptions(:completed_nux)
     get edit_prescription_url(rx)
@@ -87,6 +167,7 @@ class PrescriptionsControllerTest < ActionDispatch::IntegrationTest
 
   test "update with decreased doses returns granules" do
     rx = prescriptions(:active_belladonna)
+    rx.update_columns(started_at: Time.current)
     remedy = rx.remedy
     original = remedy.remaining_granules # 65
 
@@ -104,6 +185,7 @@ class PrescriptionsControllerTest < ActionDispatch::IntegrationTest
 
   test "update with different remedy swaps inventory" do
     rx = prescriptions(:active_belladonna)
+    rx.update_columns(started_at: Time.current)
     old_remedy = rx.remedy # belladonna, 65 remaining
     new_remedy = remedies(:nux_vomica) # 12 remaining
 
@@ -120,6 +202,19 @@ class PrescriptionsControllerTest < ActionDispatch::IntegrationTest
     assert_operator old_remedy.remaining_granules, :<=, old_remedy.total_granules
     # New remedy loses 1
     assert_equal 12 - 1, new_remedy.remaining_granules
+  end
+
+  test "update refuses fewer days than have gone by, in the user's language" do
+    users(:marco).update!(locale: "it")
+    rx = prescriptions(:active_belladonna) # all 3 days gone by
+
+    patch prescription_url(rx), params: {
+      prescription: { remedy_id: rx.remedy_id, granules_per_dose: 3, doses_per_day: 3, days: 2, reminders_enabled: false }
+    }
+
+    assert_response :unprocessable_entity
+    assert_select "li", text: "Giorni devono essere almeno 3: 27 granuli di questa cura sono già stati usati"
+    assert_equal 65, rx.remedy.reload.remaining_granules
   end
 
   test "create rejects cross-family remedy_id and does not deduct" do
@@ -374,5 +469,11 @@ class PrescriptionsControllerTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_no_match "Ready to print", response.body
+  end
+
+  private
+
+  def proposed_times
+    css_select("[data-reminder-times-target=list] input").map { |input| input["value"] }
   end
 end

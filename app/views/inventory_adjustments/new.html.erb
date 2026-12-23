@@ -6,14 +6,23 @@
   <h1 class="text-xl font-bold text-stone-800 mb-6"><%= t(".title") %></h1>
 
   <%= form_with model: @adjustment, url: remedy_adjustments_path(@remedy), class: "space-y-4" do |f| %>
-    <%= render "devise/shared/error_messages", resource: @adjustment %>
     <div class="bg-stone-50 rounded-lg p-3">
       <p class="text-sm text-stone-600"><%= t(".current_stock") %> <strong><%= @remedy.remaining_granules %></strong> / <%= @remedy.total_granules %> <%= t(".granules") %></p>
+      <% booked = @remedy.booked_granules %>
+      <% if booked.positive? %>
+        <p id="adjustment_booked" class="text-sm text-stone-600"><%= t(".booked", count: booked) %></p>
+      <% end %>
     </div>
 
     <div>
       <%= f.label :new_granules, t(".new_level"), class: "block text-sm font-medium text-stone-700 mb-1" %>
-      <%= f.number_field :new_granules, min: 0, max: @remedy.total_granules, class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" %>
+      <% invalid_level = @adjustment.errors.include?(:new_granules) %>
+      <%= f.number_field :new_granules, min: 0, max: @remedy.total_granules, required: true,
+            "aria-invalid": invalid_level || nil, "aria-describedby": ("new_granules_error" if invalid_level),
+            class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" %>
+      <% if invalid_level %>
+        <p id="new_granules_error" class="mt-1 text-sm text-red-700"><%= t(".invalid_level", max: @remedy.total_granules) %></p>
+      <% end %>
     </div>
 
     <div>

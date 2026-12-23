@@ -10,10 +10,10 @@ en:
     # `scope: "account.registrations"` explicitly so it resolves here instead.
     registrations:
       invite_only: "Remedium is open by invitation only. Ask someone in the family for an invite link."
-      destroyed: "Your account has been deleted. Prescriptions and inventory-adjustment history you created stay with your family for their records — only your login was removed."
+      destroyed: "Your account has been deleted. The prescriptions, doses, scans and stock changes you recorded stay with your family."
   # Lazy-lookup key for app/views/devise/registrations/edit.html.erb
   # (t(".delete_warning") resolves to devise.registrations.edit.delete_warning).
   devise:
     registrations:
       edit:
-        delete_warning: "Deleting your account only removes your login. Prescriptions and inventory-adjustment history you created stay with your family for their records."
+        delete_warning: "This only removes your login, together with your API tokens, your Telegram link and the invitations you sent. The prescriptions, doses, scans and stock changes you recorded stay with your family."

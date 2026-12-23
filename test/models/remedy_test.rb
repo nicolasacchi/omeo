@@ -85,6 +85,12 @@ class RemedyTest < ActiveSupport::TestCase
     assert remedy.errors[:remaining_granules].any?
   end
 
+  test "a blank capacity is a validation error" do
+    remedy = remedies(:belladonna)
+    refute remedy.update(total_granules: "")
+    assert remedy.errors.of_kind?(:total_granules, :not_a_number)
+  end
+
   test "low_stock? agrees with the SQL scope near the threshold (unrounded ratio)" do
     # 1996/10000 = 19.96%, which rounds to 20.0%. The predicate must NOT use the
     # rounded fill_percentage, or it would disagree with the low_stock scope.
@@ -151,6 +157,107 @@ class RemedyTest < ActiveSupport::TestCase
     assert_equal users(:sofia), adjustment.user
   end
 
+  test "add_tube! forgets the empty tubes, however often the remedy is bought" do
+    remedy = remedies(:nux_vomica) # 12/80
+    5.times do
+      remedy.update!(remaining_granules: 12)
+      remedy.add_tube!(granules: 80, user: users(:marco))
+      assert_equal [ 92, 160 ], stock(remedy)
+    end
+
+    remedy.update!(remaining_granules: 0)
+    remedy.add_tube!(granules: 80, user: users(:marco))
+    assert_equal [ 80, 80 ], stock(remedy)
+  end
+
+  test "add_tube! with several tubes counts the old ones by the size of one" do
+    remedy = remedies(:nux_vomica)
+    remedy.update!(total_granules: 240)
+    remedy.add_tube!(granules: 160, tube_size: 80, user: users(:marco))
+    assert_equal [ 172, 240 ], stock(remedy)
+  end
+
+  test "add_tube! with a tube of another size" do
+    remedy = remedies(:nux_vomica) # 12/80
+    remedy.add_tube!(granules: 140, user: users(:marco))
+    assert_equal [ 152, 220 ], stock(remedy)
+
+    remedy.update!(remaining_granules: 100)
+    remedy.add_tube!(granules: 80, user: users(:marco))
+    assert_equal [ 180, 240 ], stock(remedy)
+  end
+
+  test "a tube bought during a course leaves room for the granules a cancel gives back" do
+    remedy = create_remedy("Sulphur", total_granules: 160)
+    course = prescribe(remedy, days: 10)
+    assert_equal [ 70, 160 ], stock(remedy)
+
+    remedy.add_tube!(granules: 80, user: users(:marco))
+    assert_equal [ 150, 240 ], stock(remedy)
+
+    course.cancel_and_restore!
+    assert_equal [ 240, 240 ], stock(remedy)
+  end
+
+  test "booked_granules is what active courses have not used yet" do
+    remedy = remedies(:belladonna) # its fixture course has run out
+    assert_equal 0, remedy.booked_granules
+
+    course = prescribe(remedy, days: 3)
+    assert_equal 27, remedy.reload.booked_granules
+    travel(1.day + 1.minute) { assert_equal 18, remedy.booked_granules }
+
+    course.cancel_and_restore!
+    assert_equal 0, remedy.reload.booked_granules
+  end
+
+  test "finish! empties the remedy for good and keeps its history" do
+    remedy = remedies(:nux_vomica) # 12/80, low
+    remedy.update!(restock_requested_at: Time.current)
+
+    assert_no_difference("Prescription.count") { remedy.finish!(user: users(:sofia)) }
+
+    assert_equal [ 0, 0 ], stock(remedy)
+    refute remedy.low_stock?
+    assert_empty families(:rossi).remedies.to_restock(20)
+    adjustment = remedy.inventory_adjustments.sole
+    assert adjustment.finished?
+    assert_equal [ 12, 0, -12, users(:sofia) ],
+      [ adjustment.previous_granules, adjustment.new_granules, adjustment.delta, adjustment.user ]
+
+    assert_no_difference("InventoryAdjustment.count") { remedy.finish!(user: users(:sofia)) }
+  end
+
+  test "a finished remedy no longer counts as expiring" do
+    remedy = remedies(:nux_vomica)
+    remedy.update!(expires_on: 1.day.ago)
+    remedy.finish!(user: users(:marco))
+    assert_empty families(:rossi).remedies.expiring_within(60.days)
+  end
+
+  test "a finished remedy can be bought again" do
+    remedy = remedies(:nux_vomica)
+    remedy.finish!(user: users(:marco))
+    remedy.add_tube!(granules: 80, user: users(:marco))
+    assert_equal [ 80, 80 ], stock(remedy)
+  end
+
+  test "a remedy with a running course is finished only after the course is cancelled" do
+    remedy = create_remedy("Sulphur")
+    remedy.update!(restock_requested_at: Time.current)
+    course = prescribe(remedy, days: 3)
+
+    assert_no_difference("InventoryAdjustment.count") do
+      assert_raises(Remedy::RunningCourse) { remedy.finish!(user: users(:marco)) }
+    end
+    assert_equal [ 53, 80 ], stock(remedy)
+    assert remedy.restock_requested_at
+
+    course.cancel_and_restore!
+    remedy.finish!(user: users(:marco))
+    assert_equal [ 0, 0 ], stock(remedy)
+  end
+
   test "by_fill orders ascending by fill ratio in SQL" do
     ordered = families(:rossi).remedies.by_fill.to_a
     # nux_vomica 12/80 = 15% is the lowest-filled rossi remedy.
@@ -163,5 +270,54 @@ class RemedyTest < ActiveSupport::TestCase
     assert_equal [ remedies(:belladonna) ], family.remedies.search("30ch bella").to_a
     assert_empty family.remedies.search("belladonna 200")
     assert_empty family.remedies.search("%")
+  end
+
+  test "search finds Korsakov potencies as stored and as spoken" do
+    family = families(:rossi)
+    remedy = remedies(:nux_vomica)
+    { "MK" => %w[1mk 1M mk], "XMK" => %w[10mk 10m XMK], "LMK" => %w[50MK 50m lmk] }.each do |potency, words|
+      remedy.update!(potency: potency)
+      words.each { |word| assert_equal [ remedy ], family.remedies.search("nux #{word}").to_a, "#{potency} as #{word}" }
+    end
+    assert_empty family.remedies.search("nux 10mk")
+  end
+
+  test "named takes a complete name or an abbreviation for that remedy only" do
+    sulphur = create_remedy("Sulphur")
+    create_remedy("Sulphur Iodatum")
+    assert_named "sulphur", sulphur
+    assert_named "Bell.", remedies(:belladonna)
+    assert_named "Nux Moschata"
+  end
+
+  test "named searches a fragment, unless a remedy has exactly that name" do
+    forte = create_remedy("Zzyzx Forte")
+    families(:bianchi).remedies.create!(name: "Zzyzx", potency: "30", scale: "CH")
+    assert_named "zzyzx", forte
+
+    plain = create_remedy("Zzyzx")
+    assert_named "zzyzx", plain
+    assert_named "zzy", plain, forte
+  end
+
+  private
+
+  def stock(remedy) = remedy.reload.values_at(:remaining_granules, :total_granules)
+
+  def create_remedy(name, total_granules: 80)
+    families(:rossi).remedies.create!(
+      name: name, potency: "30", scale: "CH", total_granules: total_granules, remaining_granules: total_granules
+    )
+  end
+
+  # 9 granules a day.
+  def prescribe(remedy, days:)
+    Prescription.prescribe!(
+      family: remedy.family, user: users(:marco), remedy: remedy, granules_per_dose: 3, doses_per_day: 3, days: days
+    ).sole
+  end
+
+  def assert_named(text, *expected)
+    assert_equal expected.map(&:name).sort, families(:rossi).remedies.named(text).map(&:name).sort, text
   end
 end

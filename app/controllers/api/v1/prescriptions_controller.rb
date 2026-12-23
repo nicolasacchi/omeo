@@ -20,9 +20,9 @@ module Api
           scope = scope.where(remedy: current_family.remedies.find(params[:remedy_id].to_s))
         end
 
-        doses = dose_counts(scope)
-        render_page(scope.includes(:remedy, :family_member, :user).order(created_at: :desc, id: :desc)) do |prescription|
-          PrescriptionJson.call(prescription, doses: doses.fetch(prescription.id, {}))
+        reminders = Reminder.where(prescription_id: scope.select(:id)).group(:prescription_id).count
+        render_page(scope.includes(:remedy, :family_member, :user, :dose_events).order(created_at: :desc, id: :desc)) do |prescription|
+          PrescriptionJson.call(prescription, reminders_scheduled: reminders.fetch(prescription.id, 0))
         end
       end
 
@@ -40,7 +40,7 @@ module Api
         settings = reminder_settings(doses_per_day: plan[:doses_per_day], current_times: [])
 
         created = Prescription.prescribe!(family: current_family, user: current_user, remedy: remedy, members: members, **plan, **settings)
-        render_data created.map { |prescription| PrescriptionJson.call(prescription, doses: {}) }, status: :created
+        render_data created.map { |prescription| PrescriptionJson.call(prescription) }, status: :created
       rescue Prescription::InsufficientStock
         render_insufficient_stock(remedy, plan.values.reduce(:*) * [ members.size, 1 ].max)
       end
@@ -52,9 +52,11 @@ module Api
         @prescription.revise!(changes) if changes.any?
         render_data PrescriptionJson.call(@prescription)
       rescue Prescription::InsufficientStock
-        # The failed revision is still assigned: "was" is the plan in force.
-        booked = @prescription.remedy_id_changed? ? 0 : @prescription.total_deducted_was
-        render_insufficient_stock(@prescription.remedy, @prescription.total_deducted - booked)
+        # The failed revision is still assigned: "was" is the plan in force. A new
+        # remedy pays for what is still to be taken, the same one for the difference.
+        needed = @prescription.unused_granules_estimate
+        needed = @prescription.total_deducted - @prescription.total_deducted_was unless @prescription.remedy_id_changed?
+        render_insufficient_stock(@prescription.remedy, needed)
       end
 
       def cancel
@@ -67,12 +69,6 @@ module Api
 
       def set_prescription
         @prescription = current_family.prescriptions.find(params[:id])
-      end
-
-      # { prescription_id => { "taken" => n, "skipped" => n } }
-      def dose_counts(scope)
-        DoseEvent.where(prescription_id: scope.select(:id)).group(:prescription_id, :status).count
-          .each_with_object({}) { |((id, status), count), counts| (counts[id] ||= {})[status] = count }
       end
 
       def revision

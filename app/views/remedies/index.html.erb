@@ -1,39 +1,42 @@
 <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
   <h1 class="text-2xl font-bold text-stone-800"><%= t(".title") %></h1>
-  <div class="flex gap-2">
+  <div class="flex flex-wrap gap-2">
     <%= link_to new_scan_session_path, class: "px-4 py-2 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 text-sm font-medium inline-flex items-center gap-1.5" do %><%= icon(:camera) %><%= t(".scan_button") %><% end %>
     <%= link_to new_remedy_path, class: "px-4 py-2 border border-emerald-700 text-emerald-700 rounded-lg hover:bg-emerald-50 text-sm font-medium inline-flex items-center gap-1.5" do %><%= icon(:plus) %><%= t(".new_button") %><% end %>
-    <%# request.query_parameters is (effectively) indifferent-access, so merging
-        a symbol :format key into it silently downgrades to a string "format"
-        key -- which Rails' route generation then treats as a plain query
-        param ("?format=csv") instead of the ".csv" path extension. Explicitly
-        symbolizing keeps it a true Symbol so the extension is generated. %>
-    <%= link_to remedies_path(request.query_parameters.symbolize_keys.except(:page).merge(format: "csv")),
-          title: t(".export_csv"), "aria-label": t(".export_csv_aria"),
-          class: "px-4 py-2 border border-stone-300 text-stone-600 rounded-lg hover:bg-stone-50 text-sm font-medium inline-flex items-center gap-1.5" do %><%= icon(:document_text) %><%= t(".export_csv") %><% end %>
   </div>
 </div>
 
-<div data-controller="search">
-  <div class="mb-4 flex flex-col lg:flex-row lg:items-center gap-3">
-    <%= form_with url: remedies_path, method: :get, class: "flex flex-wrap items-center gap-2" do |f| %>
-      <%= f.hidden_field :sort, value: @sort if params[:sort].present? %>
-      <%= f.label :q, t(".search_label"), class: "sr-only" %>
-      <%= f.search_field :q, value: @query, maxlength: 50, placeholder: t(".search_placeholder"),
-            data: { search_target: "input", action: "input->search#filter" },
-            class: "w-full sm:w-64 rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 text-sm" %>
-      <% if family_locations.any? %>
-        <%= f.label :location, t(".location_label"), class: "sr-only" %>
-        <%= f.select :location, options_for_select([ [ t(".all_locations"), "" ] ] + family_locations, @location), {},
-              class: "rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 text-sm" %>
-      <% end %>
-      <button type="submit" class="px-3 py-2 bg-stone-100 hover:bg-stone-200 rounded-lg text-sm text-stone-700 cursor-pointer"><%= t(".search_submit") %></button>
-      <% if @query.present? || @location.present? %>
-        <%= link_to t(".clear_filters"), remedies_path, class: "text-sm text-stone-500 hover:text-stone-700" %>
-      <% end %>
-    <% end %>
+<%= form_with url: remedies_path, method: :get, class: "mb-4 flex flex-wrap items-center gap-2",
+      data: { controller: "search", action: "turbo:submit-start->search#started turbo:click@document->search#cancel",
+              turbo_frame: "inventory", turbo_action: "replace" } do |f| %>
+  <%= f.hidden_field :sort, value: @sort if params[:sort].present? %>
+  <%= f.label :q, t(".search_label"), class: "sr-only" %>
+  <%= f.search_field :q, value: @query, maxlength: 50, placeholder: t(".search_placeholder"),
+        data: { action: "search#submitSoon" },
+        class: "w-full sm:w-64 rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 text-sm" %>
+  <% if family_locations.any? %>
+    <%= f.label :location, t(".location_label"), class: "sr-only" %>
+    <%= f.select :location, options_for_select([ [ t(".all_locations"), "" ] ] + family_locations, @location), {},
+          class: "max-w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 text-sm" %>
+  <% end %>
+  <button type="submit" class="px-3 py-2 bg-stone-100 hover:bg-stone-200 rounded-lg text-sm text-stone-700 cursor-pointer"><%= t(".search_submit") %></button>
+<% end %>
 
-    <nav aria-label="<%= t(".sort_label") %>" class="flex items-center gap-1 text-sm">
+<% if @low_stock.any? %>
+  <div class="mb-6 p-3 bg-amber-50 border border-amber-200 rounded-lg">
+    <p class="text-sm font-medium text-amber-800 mb-1"><%= t(".low_stock_alert") %></p>
+    <p class="text-sm text-amber-700">
+      <%= @low_stock.map(&:display_name).join(", ") %>
+    </p>
+  </div>
+<% end %>
+
+<%# Links leave the frame, except those of the pager. Only a new page scrolls back
+    to the top of the list; while typing, the search box must stay in view. %>
+<%= turbo_frame_tag "inventory", target: "_top", class: "block",
+      autoscroll: (turbo_frame_request? && params[:page].present?) || nil, data: { autoscroll_block: "start" } do %>
+  <div class="mb-4 scroll-mt-16 flex flex-wrap items-center gap-x-4 gap-y-2">
+    <nav aria-label="<%= t(".sort_label") %>" class="flex flex-wrap items-center gap-1 text-sm">
       <span class="text-stone-500"><%= t(".sort_label") %>:</span>
       <% RemediesController::SORT_OPTIONS.each do |option| %>
         <%= link_to t(".sort_#{option}"),
@@ -42,70 +45,67 @@
               "aria-current": (@sort == option ? "true" : nil) %>
       <% end %>
     </nav>
-  </div>
-
-  <% if @low_stock.any? %>
-    <div class="mb-6 p-3 bg-amber-50 border border-amber-200 rounded-lg">
-      <p class="text-sm font-medium text-amber-800 mb-1"><%= t(".low_stock_alert") %></p>
-      <p class="text-sm text-amber-700">
-        <%= @low_stock.map(&:display_name).join(", ") %>
-      </p>
-    </div>
-  <% end %>
-
-  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3" data-search-target="list">
-    <% @remedies.each do |remedy| %>
-    <div class="bg-white rounded-xl border border-stone-200 hover:shadow-md transition-shadow relative group" data-search-name="<%= remedy.display_name.downcase %>">
-      <%= link_to remedy_path(remedy), class: "flex items-center gap-3 p-3" do %>
-        <%= render "remedies/tube", remedy: remedy, size: :sm %>
-        <div class="flex-1 min-w-0">
-          <div class="flex items-center gap-1.5">
-            <h3 class="font-semibold text-stone-800 truncate"><%= remedy.name %></h3>
-            <% if remedy.low_stock? %>
-              <span class="px-1.5 py-0.5 text-[10px] font-medium bg-red-100 text-red-700 rounded-full leading-none flex-shrink-0"><%= t(".low_badge") %></span>
-            <% end %>
-          </div>
-          <% expiry = expiry_state(remedy) %>
-          <% if expiry == :expired %>
-            <span class="inline-block px-1.5 py-0.5 text-[10px] font-medium bg-red-100 text-red-700 rounded-full leading-none"><%= t(".expired_badge") %></span>
-          <% elsif expiry == :soon %>
-            <span class="inline-block px-1.5 py-0.5 text-[10px] font-medium bg-amber-100 text-amber-700 rounded-full leading-none"><%= t(".expiring_badge") %></span>
-          <% end %>
-          <p class="text-sm text-stone-500"><%= remedy.potency %><%= remedy.scale %></p>
-          <p class="text-xs text-stone-400"><%= remedy.remaining_granules %> / <%= remedy.total_granules %></p>
-          <% if remedy.brands.present? %>
-            <p class="text-xs text-stone-400 truncate"><%= remedy.brands %></p>
-          <% end %>
-          <% if remedy.location.present? %>
-            <p class="text-xs text-stone-400 truncate"><%= remedy.location %></p>
-          <% end %>
-        </div>
-      <% end %>
-      <%= link_to edit_remedy_path(remedy), title: t(".edit"), "aria-label": t(".edit_aria", name: remedy.display_name), class: "absolute top-2 right-2 p-1.5 text-stone-400 hover:text-stone-600 hover:bg-stone-100 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity" do %><%= icon(:pencil, css_class: "w-3.5 h-3.5") %><% end %>
-    </div>
-  <% end %>
+    <% if @query.present? || @location.present? %>
+      <%= link_to t(".clear_filters"), remedies_path, class: "text-sm text-stone-500 hover:text-stone-700" %>
+    <% end %>
+    <%# request.query_parameters is (effectively) indifferent-access, so merging
+        a symbol :format key into it silently downgrades to a string "format"
+        key -- which Rails' route generation then treats as a plain query
+        param ("?format=csv") instead of the ".csv" path extension. Explicitly
+        symbolizing keeps it a true Symbol so the extension is generated. %>
+    <%= link_to remedies_path(request.query_parameters.symbolize_keys.except(:page).merge(format: "csv")),
+          title: t(".export_csv"), "aria-label": t(".export_csv_aria"),
+          class: "ml-auto px-3 py-1.5 border border-stone-300 text-stone-600 rounded-lg hover:bg-stone-50 text-sm font-medium inline-flex items-center gap-1.5" do %><%= icon(:document_text) %><%= t(".export_csv") %><% end %>
   </div>
 
   <% if @remedies.any? %>
-    <div data-search-target="noResults" class="hidden text-center py-12 text-stone-400">
-      <p class="text-sm"><%= t(".no_results") %></p>
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+      <% @remedies.each do |remedy| %>
+        <div class="bg-white rounded-xl border border-stone-200 hover:shadow-md transition-shadow relative group">
+          <%= link_to remedy_path(remedy), class: "flex items-center gap-3 p-3" do %>
+            <%= render "remedies/tube", remedy: remedy, size: :sm %>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center gap-1.5">
+                <h3 class="font-semibold text-stone-800 truncate"><%= remedy.name %></h3>
+                <% if remedy.low_stock? %>
+                  <span class="px-1.5 py-0.5 text-[10px] font-medium bg-red-100 text-red-700 rounded-full leading-none flex-shrink-0"><%= t(".low_badge") %></span>
+                <% end %>
+              </div>
+              <% expiry = expiry_state(remedy) %>
+              <% if expiry == :expired %>
+                <span class="inline-block px-1.5 py-0.5 text-[10px] font-medium bg-red-100 text-red-700 rounded-full leading-none"><%= t(".expired_badge") %></span>
+              <% elsif expiry == :soon %>
+                <span class="inline-block px-1.5 py-0.5 text-[10px] font-medium bg-amber-100 text-amber-700 rounded-full leading-none"><%= t(".expiring_badge") %></span>
+              <% end %>
+              <p class="text-sm text-stone-500"><%= remedy.potency %><%= remedy.scale %></p>
+              <p class="text-xs text-stone-400"><%= remedy.remaining_granules %> / <%= remedy.total_granules %></p>
+              <% if remedy.brands.present? %>
+                <p class="text-xs text-stone-400 truncate"><%= remedy.brands %></p>
+              <% end %>
+              <% if remedy.location.present? %>
+                <p class="text-xs text-stone-400 truncate"><%= remedy.location %></p>
+              <% end %>
+            </div>
+          <% end %>
+          <%= link_to edit_remedy_path(remedy), title: t(".edit"), "aria-label": t(".edit_aria", name: remedy.display_name), class: "absolute top-2 right-2 p-1.5 text-stone-400 hover:text-stone-600 hover:bg-stone-100 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity" do %><%= icon(:pencil, css_class: "w-3.5 h-3.5") %><% end %>
+        </div>
+      <% end %>
+    </div>
+  <% else %>
+    <div class="text-center py-12 text-stone-400">
+      <% if @query.present? || @location.present? %>
+        <p class="text-sm"><%= t(".no_results") %></p>
+      <% else %>
+        <p class="text-lg mb-2"><%= t(".empty_title") %></p>
+        <p class="text-sm"><%= t(".empty_body") %></p>
+      <% end %>
     </div>
   <% end %>
-</div>
 
-<% if @pagy.pages > 1 %>
-  <div class="mt-6 flex justify-center">
-    <%== @pagy.series_nav(aria_label: t(".pagination_label")) %>
-  </div>
-<% end %>
-
-<% if @remedies.empty? %>
-  <div class="text-center py-12 text-stone-400">
-    <% if @query.present? || @location.present? %>
-      <p class="text-sm"><%= t(".no_results") %></p>
-    <% else %>
-      <p class="text-lg mb-2"><%= t(".empty_title") %></p>
-      <p class="text-sm"><%= t(".empty_body") %></p>
-    <% end %>
-  </div>
+  <% if @pagy.pages > 1 %>
+    <div class="mt-6 flex justify-center">
+      <%== @pagy.series_nav(aria_label: t(".pagination_label"),
+             anchor_string: 'data-turbo-frame="inventory" data-turbo-action="advance"') %>
+    </div>
+  <% end %>
 <% end %>

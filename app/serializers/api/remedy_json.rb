@@ -1,5 +1,5 @@
 module Api
-  # Reads the family's low-stock threshold: preload :family for lists.
+  # Preload :family (its low-stock threshold) and active_prescriptions: { dose_events: :reminder } for lists.
   module RemedyJson
     module_function
 
@@ -12,6 +12,7 @@ module Api
         display_name: remedy.display_name,
         remaining_granules: remedy.remaining_granules,
         total_granules: remedy.total_granules,
+        booked_granules: remedy.booked_granules,
         fill_percent: remedy.fill_percentage,
         low_stock: remedy.low_stock?,
         brands: remedy.brands_list,
@@ -25,7 +26,12 @@ module Api
     end
 
     def brief(remedy)
-      { id: remedy.id, display_name: remedy.display_name }
+      {
+        id: remedy.id,
+        display_name: remedy.display_name,
+        remaining_granules: remedy.remaining_granules,
+        total_granules: remedy.total_granules
+      }
     end
   end
 end

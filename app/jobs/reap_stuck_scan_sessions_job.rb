@@ -26,6 +26,7 @@ class ReapStuckScanSessionsJob < ApplicationJob
   def reap(session)
     session.update!(status: :failed)
     Rails.logger.warn("ReapStuckScanSessionsJob: reaped stuck scan_session #{session.id} (processing since #{session.updated_at})")
+    ProcessScanJob.new.notify_telegram_failed(session) if session.telegram?
   rescue => e
     Rails.logger.error("ReapStuckScanSessionsJob: failed to reap scan_session #{session.id}: #{e.class} #{e.message}")
   end

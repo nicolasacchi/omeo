@@ -16,7 +16,8 @@ class Api::V1::MetaTest < ActionDispatch::IntegrationTest
     listed = endpoints.map { |endpoint| "#{endpoint["method"]} #{endpoint["path"]}" }
     assert_equal listed.uniq, listed
     [ "GET /", "GET /me", "PATCH /family", "DELETE /members/:id", "PUT /remedies/:remedy_id/restock", "POST /ask/choice",
-      "GET /scans/:scan_id/image", "POST /scans/:scan_id/items/:id/identify", "GET /unclear-tubes" ].each do |endpoint|
+      "GET /scans/:scan_id/image", "POST /scans/:scan_id/items/:id/identify", "GET /unclear-tubes",
+      "POST /remedies/:id/finish", "DELETE /prescriptions/:prescription_id/doses/:id" ].each do |endpoint|
       assert_includes listed, endpoint
     end
     assert_not_includes listed, "PUT /family"
@@ -25,6 +26,7 @@ class Api::V1::MetaTest < ActionDispatch::IntegrationTest
   end
 
   test "me describes the user, the family, the token and what needs attention" do
+    travel_to Time.zone.local(2026, 12, 22, 14, 30)
     remedies(:belladonna).update!(expires_on: Date.yesterday, restock_requested_at: Time.current)
     remedies(:bianchi_arnica).update!(expires_on: Date.yesterday)
     course = prescriptions(:active_belladonna)
@@ -47,11 +49,18 @@ class Api::V1::MetaTest < ActionDispatch::IntegrationTest
     assert_equal({ "id" => users(:marco).id, "email" => "marco@test.com", "locale" => "en" }, data["user"])
     assert_equal({ "id" => family.id, "name" => "Rossi Family", "low_stock_threshold_percent" => 20 }, data["family"])
     assert_equal({ "name" => "test", "access" => "read" }, data["token"])
+    assert_equal [], data["reminder_channels"]
     assert_equal(
       { "remedies" => 2, "low_stock" => 1, "to_restock" => 2, "expiring" => 1,
-        "active_prescriptions" => 1, "scans_to_review" => 1, "unclear_tubes" => 1, "doses_open_today" => 1 },
+        "active_prescriptions" => 1, "scans_to_review" => 1, "unclear_tubes" => 1, "doses_open_today" => 1,
+        "reminders_undelivered" => 1 },
       data["counts"]
     )
+
+    api(:get, "/me", token: api_token(users(:sofia)))
+    assert_equal [ "telegram" ], data["reminder_channels"]
+    api(:get, "/me", token: api_token(users(:luigi)))
+    assert_equal 0, data["counts"]["reminders_undelivered"]
   end
 
   test "activity merges the family's events, newest first, pointing at their records" do

@@ -84,7 +84,7 @@ module Telegram
       conv = @user.telegram_conversations.active.last
       pending = conv.state_data["pending_prescription"]
       assert_equal [ member_a.id, member_b.id ].sort, pending["member_ids"].sort
-      assert_match(/per person × 2 = 54g total/, Thread.current[:_sent].last[:text])
+      assert_match(/27 per person × 2 = 54 granules in total/, Thread.current[:_sent].last[:text])
     end
 
     test "create_prescription falls back to legacy member string" do
@@ -120,14 +120,14 @@ module Telegram
     test "confirm_prescription rolls back ALL prescriptions when stock insufficient mid-loop" do
       m1 = @family.family_members.create!(name: "Persona1")
       m2 = @family.family_members.create!(name: "Persona2")
-      remedy = @family.remedies.create!(name: "TestRemedyC", potency: "30", scale: "CH", total_granules: 200, remaining_granules: 50)
+      remedy = @family.remedies.create!(name: "TestRemedyC", potency: "30", scale: "CH", total_granules: 200, remaining_granules: 100)
 
       conv = @user.telegram_conversations.create!(
         chat_id: @chat_id, flow: "ai_chat",
         state: { "messages" => [], "pending_prescription" => {
           "remedy_id" => remedy.id, "member_ids" => [ m1.id, m2.id ],
           "granules_per_dose" => 5, "doses_per_day" => 3, "days" => 4,
-          "total" => 120, "created_at" => Time.current.iso8601
+          "stock" => 100, "created_at" => Time.current.iso8601
         } },
         expires_at: 30.minutes.from_now
       )
@@ -138,7 +138,7 @@ module Telegram
 
       assert_equal before, @family.prescriptions.count, "no Rx should persist on rollback"
       remedy.reload
-      assert_equal 50, remedy.remaining_granules, "stock must not be partially deducted"
+      assert_equal 100, remedy.remaining_granules, "stock must not be partially deducted"
     end
 
     test "show_remedy with wrong potency lists available potencies" do
@@ -157,13 +157,9 @@ module Telegram
     end
 
     test "show_remedy on unknown name suggests near-matches from family inventory" do
-      # Family already has Belladonna via fixtures; ensure it's there for the suggestion path
-      assert @family.remedies.where(name: "Belladonna").exists?
-      stub_llm({ "action" => "show_remedy", "params" => { "name" => "Belladona" } })
-      @router.process("show belladona")
-      msg = Thread.current[:_sent].last[:text]
-      assert_match(/Did you mean/, msg)
-      assert_match(/Belladonna/, msg)
+      stub_llm({ "action" => "show_remedy", "params" => { "name" => "Beladona" } })
+      @router.process("show beladona")
+      assert_match(/'Beladona'.*Did you mean Belladonna/, Thread.current[:_sent].last[:text])
     end
 
     test "validate_action sanitizes string entries inside arrays" do
@@ -452,13 +448,13 @@ module Telegram
         "remedy_name" => "FracAdj", "potency" => "30", "scale" => "CH",
         "fraction_remaining" => 0.5, "adjustment_type" => "lost_tube"
       } })
-      @router.process("ho perso meta del tubo di FracAdj")
+      @router.process("il tubo di FracAdj è mezzo pieno")
 
       pending = @user.telegram_conversations.where(flow: "ai_chat").order(:id).last.state_data["pending_adjustment"]
       assert_equal 40, pending["new_granules"], "80 total x 0.5 = 40"
     end
 
-    test "adjust_inventory with neither amount, fraction_remaining, nor new_granules asks for clarification instead of defaulting to zero" do
+    test "adjust_inventory without any amount asks for clarification instead of defaulting to zero" do
       @family.remedies.create!(name: "NoDeltaAdj", potency: "30", scale: "CH", total_granules: 80, remaining_granules: 60)
       stub_llm({ "action" => "adjust_inventory", "params" => {
         "remedy_name" => "NoDeltaAdj", "potency" => "30", "scale" => "CH", "adjustment_type" => "other"
@@ -616,7 +612,7 @@ module Telegram
       @router.process("show inventory")
 
       msg = Thread.current[:_sent].last[:text]
-      rendered = msg.lines.count { |l| l =~ %r{\d+/\d+g \(\d+%\)} }
+      rendered = msg.lines.count { |l| l =~ %r{\d+/\d+ granules \(\d+%\)} }
       assert_equal AiRouter::MAX_INVENTORY_LINES, rendered, "body must be capped at MAX_INVENTORY_LINES rows"
       assert_match(/more/i, msg)
     end
@@ -663,7 +659,8 @@ module Telegram
       markup = Thread.current[:_sent].last[:reply_markup]
       assert markup, "pending prescription summary must carry an inline keyboard"
       buttons = markup[:inline_keyboard].flatten
-      assert_equal %w[confirm_prescription cancel_prescription], buttons.map { |b| b[:callback_data] }
+      id = ai_chat_state["pending_prescription"]["id"]
+      assert_equal [ "confirm_prescription:#{id}", "cancel_prescription:#{id}" ], buttons.map { |b| b[:callback_data] }
       assert_equal [ "✅ Confirm", "❌ Cancel" ], buttons.map { |b| b[:text] }
     end
 
@@ -675,9 +672,8 @@ module Telegram
       } })
       @router.process("spilled some KeyboardAdj")
 
-      markup = Thread.current[:_sent].last[:reply_markup]
-      buttons = markup[:inline_keyboard].flatten
-      assert_equal %w[confirm_adjustment cancel_adjustment], buttons.map { |b| b[:callback_data] }
+      id = ai_chat_state["pending_adjustment"]["id"]
+      assert_equal [ "confirm_adjustment:#{id}", "cancel_adjustment:#{id}" ], last_buttons
     end
 
     test "scan_correction re-prompt attaches buttons naming the corrected scan" do
@@ -713,12 +709,13 @@ module Telegram
       } })
       @router.process("prescribe CallbackRx")
 
-      assert @router.dispatch_callback!("confirm_prescription")
+      confirm = last_buttons.first
+      assert @router.dispatch_callback!(confirm)
       assert_equal 1, @family.prescriptions.where(remedy: remedy).count
 
-      assert @router.dispatch_callback!("confirm_prescription")
+      assert @router.dispatch_callback!(confirm)
       assert_equal 1, @family.prescriptions.where(remedy: remedy).count, "second callback must not double-create"
-      assert_match(/No pending prescription/i, Thread.current[:_sent].last[:text])
+      assert_match(/already answered/, Thread.current[:_sent].last[:text])
     end
 
     test "dispatch_callback! cancel_prescription clears the pending prescription without creating it" do
@@ -729,7 +726,7 @@ module Telegram
       } })
       @router.process("prescribe CancelRxCB")
 
-      assert @router.dispatch_callback!("cancel_prescription")
+      assert @router.dispatch_callback!(last_buttons.last)
 
       conv = @user.telegram_conversations.where(flow: "ai_chat").order(:id).last
       assert_nil conv.state_data["pending_prescription"]
@@ -746,14 +743,15 @@ module Telegram
       @router.process("spilled some CallbackAdj")
 
       before = InventoryAdjustment.count
-      assert @router.dispatch_callback!("confirm_adjustment")
+      confirm = last_buttons.first
+      assert @router.dispatch_callback!(confirm)
       assert_equal before + 1, InventoryAdjustment.count
       assert_equal 40, remedy.reload.remaining_granules
 
-      assert @router.dispatch_callback!("confirm_adjustment")
+      assert @router.dispatch_callback!(confirm)
       assert_equal before + 1, InventoryAdjustment.count, "second callback must not double-adjust"
       assert_equal 40, remedy.reload.remaining_granules
-      assert_match(/No pending adjustment/i, Thread.current[:_sent].last[:text])
+      assert_match(/already answered/, Thread.current[:_sent].last[:text])
     end
 
     test "dispatch_callback! cancel_adjustment clears the pending adjustment without touching stock" do
@@ -768,7 +766,7 @@ module Telegram
       assert conv.state_data["pending_adjustment"], "must have a pending adjustment before cancelling"
 
       before = InventoryAdjustment.count
-      assert @router.dispatch_callback!("cancel_adjustment")
+      assert @router.dispatch_callback!(last_buttons.last)
 
       assert_nil conv.reload.state_data["pending_adjustment"]
       assert_equal before, InventoryAdjustment.count, "cancel must not write an audit row"
@@ -776,13 +774,433 @@ module Telegram
       assert_match(/Cancelled/i, Thread.current[:_sent].last[:text])
     end
 
+    # --- Proposals and their buttons ---
+
+    test "confirming under an older message neither executes nor drops the newer proposal" do
+      ask("adjust_inventory", "remedy_name" => "Belladonna", "amount" => -5)
+      older = last_buttons
+      ask("adjust_inventory", "remedy_name" => "Nux Vomica", "amount" => -2)
+
+      assert_no_difference -> { InventoryAdjustment.count } do
+        older.each do |button|
+          assert @router.dispatch_callback!(button)
+          assert_match(/expired/, last_message[:text])
+        end
+      end
+
+      ask("confirm_adjustment")
+      assert_equal 10, remedies(:nux_vomica).reload.remaining_granules
+      assert_equal 65, remedies(:belladonna).reload.remaining_granules
+    end
+
+    test "buttons sent before proposals had an id answer expired and change nothing" do
+      ask("adjust_inventory", "remedy_name" => "Belladonna", "amount" => -5)
+
+      %w[confirm_adjustment cancel_adjustment confirm_prescription cancel_prescription].each do |button|
+        assert @router.dispatch_callback!(button)
+        assert_match(/expired/, last_message[:text])
+      end
+      assert_equal 65, remedies(:belladonna).reload.remaining_granules
+      assert ai_chat_state["pending_adjustment"]
+    end
+
+    test "a typed yes can only mean the newest proposal, whatever its kind" do
+      prescribe
+      ask("adjust_inventory", "remedy_name" => "Belladonna", "amount" => -5)
+
+      assert_no_difference -> { Prescription.count } do
+        assert_match(/No pending prescription/, ask("confirm_prescription"))
+      end
+      ask("confirm_adjustment")
+      assert_equal 60, remedies(:belladonna).reload.remaining_granules
+    end
+
+    test "a stock change is proposed again when the stock moved in between" do
+      ask("adjust_inventory", "remedy_name" => "Belladonna", "amount" => -5)
+      remedies(:belladonna).update!(remaining_granules: 40)
+
+      assert_no_difference -> { InventoryAdjustment.count } do
+        assert_match(/stock has changed.*40 → 35 granules/m, ask("confirm_adjustment"))
+      end
+      assert_equal 40, remedies(:belladonna).reload.remaining_granules
+
+      @router.dispatch_callback!(last_buttons.first)
+      assert_equal 35, remedies(:belladonna).reload.remaining_granules
+    end
+
+    test "new tubes and prescriptions are proposed again too when the stock moved" do
+      ask("add_tube", "remedy_name" => "Belladonna", "granules" => 80, "tubes" => 2)
+      remedies(:belladonna).update!(remaining_granules: 40)
+      assert_match(/40 → 200 granules/, ask("confirm_adjustment"))
+      assert_equal 40, remedies(:belladonna).reload.remaining_granules
+
+      prescribe("reminder_times" => [ "08:00" ])
+      remedies(:belladonna).update!(remaining_granules: 30)
+      assert_no_difference -> { Prescription.count } do
+        assert_match(%r{stock has changed.*Remaining after: 26/80.*08:00}m, ask("confirm_prescription"))
+      end
+      assert_difference(-> { Prescription.count }, 1) { ask("confirm_prescription") }
+    end
+
+    test "a prescription for two is not created for one when the other left the family" do
+      other = @family.family_members.create!(name: "Giulia")
+      prescribe("members" => [ "Marco", "Giulia" ])
+      other.destroy!
+
+      assert_no_difference -> { Prescription.count } do
+        assert_match(/Not everyone is in the family/, ask("confirm_prescription"))
+      end
+    end
+
+    # --- Remedies whose name contains another one's ---
+
+    test "sulphur never means Hepar Sulphuris, the only one in stock" do
+      hepar = @family.remedies.create!(name: "Hepar Sulphuris Calcareum", potency: "30", scale: "CH", total_granules: 80, remaining_granules: 80)
+      @family.prescriptions.create!(remedy: hepar, user: @user, granules_per_dose: 1, doses_per_day: 1, days: 3)
+      before = hepar.reload.attributes
+
+      assert_no_difference -> { DoseEvent.count } do
+        %w[add_tube finish_remedy set_location add_to_shopping_list create_prescription adjust_inventory show_remedy record_dose].each do |action|
+          text = ask(action, "remedy_name" => "sulphur", "name" => "sulphur", "location" => "drawer", "amount" => -5)
+          refute_match(/Hepar/, text, action)
+        end
+      end
+      assert_nil ai_chat_state["pending_adjustment"]
+      assert_nil ai_chat_state["pending_prescription"]
+      assert_equal before, hepar.reload.attributes
+    end
+
+    test "Sulphur can be chosen when Hepar Sulphuris is in stock as well" do
+      [ "Hepar Sulphuris Calcareum", "Sulphur" ].each do |name|
+        @family.remedies.create!(name: name, potency: "30", scale: "CH", total_granules: 80, remaining_granules: 80)
+      end
+
+      ask("set_location", "remedy_name" => "sulphur", "location" => "drawer")
+      assert_equal [ "Sulphur" ], @family.remedies.where(location: "drawer").pluck(:name)
+    end
+
+    # --- Finished remedies ---
+
+    test "a finished remedy goes to zero after the confirmation and is on the shopping list" do
+      remedy = remedies(:belladonna)
+      prescriptions(:active_belladonna).completed!
+      assert_match(/65 → 0 granules/, ask("finish_remedy", "remedy_name" => "Belladonna"))
+      assert_equal 65, remedy.reload.remaining_granules
+
+      assert_match(/on the shopping list/, ask("confirm_adjustment"))
+      assert_equal [ 80, 0 ], remedy.reload.slice(:total_granules, :remaining_granules).values
+      assert_includes @family.remedies.to_restock(20), remedy
+      assert_equal(-65, remedy.inventory_adjustments.finished.sole.delta)
+
+      assert_match(/already finished/, ask("finish_remedy", "remedy_name" => "Belladonna"))
+    end
+
+    test "a finished remedy that won't be bought again leaves the shopping list" do
+      remedy = remedies(:nux_vomica)
+      assert_match(/won't be on the shopping list/i, ask("finish_remedy", "remedy_name" => "Nux Vomica", "buy_again" => "false"))
+      ask("confirm_adjustment")
+
+      assert_equal [ 0, 0 ], remedy.reload.slice(:total_granules, :remaining_granules).values
+      refute_includes @family.remedies.to_restock(20), remedy
+      assert_equal 1, remedy.prescriptions.count
+    end
+
+    test "a remedy with a running course can't be finished, bought again or not, even at zero" do
+      [ 65, 0 ].each do |stock|
+        remedies(:belladonna).update!(remaining_granules: stock)
+        [ true, false ].each do |buy_again|
+          assert_match(/Cancel it in the web app first/, ask("finish_remedy", "remedy_name" => "Belladonna", "buy_again" => buy_again))
+          assert_nil ai_chat_state["pending_adjustment"]
+        end
+      end
+    end
+
+    test "a course started after the proposal still stops finishing the remedy" do
+      ask("finish_remedy", "remedy_name" => "Nux Vomica")
+      course_for_sofia(remedies(:nux_vomica))
+
+      assert_match(/Cancel it in the web app first/, ask("confirm_adjustment"))
+      assert_equal 12, remedies(:nux_vomica).reload.remaining_granules
+    end
+
+    # --- Fractions ---
+
+    test "losing half counts from what is left, a half full tube from its capacity" do
+      remedies(:nux_vomica).update!(remaining_granules: 20)
+
+      assert_match(/20 → 10 granules/, ask("adjust_inventory", "remedy_name" => "Nux Vomica", "fraction_lost" => 0.5))
+      assert_match(/20 → 40 granules/, ask("adjust_inventory", "remedy_name" => "Nux Vomica", "fraction_remaining" => 0.5))
+      assert_match(/20 → 0 granules/, ask("adjust_inventory", "remedy_name" => "Nux Vomica", "fraction_lost" => 3))
+    end
+
+    test "losing half of a tube with granules booked for a course leaves what half full would" do
+      remedies(:nux_vomica).update!(remaining_granules: 50)
+      @family.prescriptions.create!(remedy: remedies(:nux_vomica), user: @user, granules_per_dose: 5, doses_per_day: 2, days: 3)
+
+      assert_match(/50 → 10 granules/, ask("adjust_inventory", "remedy_name" => "Nux Vomica", "fraction_lost" => 0.5))
+      assert_match(/50 → 10 granules/, ask("adjust_inventory", "remedy_name" => "Nux Vomica", "fraction_remaining" => 0.5))
+      assert_match(/A course still uses/, ask("adjust_inventory", "remedy_name" => "Nux Vomica", "fraction_lost" => 0.9))
+      assert_match(/A course still uses/, ask("adjust_inventory", "remedy_name" => "Nux Vomica", "fraction_remaining" => 0.1))
+    end
+
+    # --- Which course a dose belongs to ---
+
+    def course_for_sofia(remedy = remedies(:belladonna))
+      @family.prescriptions.create!(remedy: remedy, user: @user, family_member: family_members(:sofia_member),
+        granules_per_dose: 3, doses_per_day: 3, days: 3)
+    end
+
+    test "record_dose is logged for the named person" do
+      rx = course_for_sofia
+
+      assert_match(/for Sofia/, ask("record_dose", "remedy_name" => "Belladonna", "member" => "sofia"))
+      assert_equal 1, rx.dose_events.count
+      assert_equal 0, prescriptions(:active_belladonna).dose_events.count
+    end
+
+    test "record_dose is logged for the stated dilution" do
+      other = @family.remedies.create!(name: "Belladonna", potency: "200", scale: "K", total_granules: 80, remaining_granules: 80)
+      rx = course_for_sofia(other)
+
+      ask("record_dose", "remedy_name" => "Belladonna", "potency" => "200", "scale" => "K")
+      assert_equal 1, rx.dose_events.count
+
+      assert_no_difference -> { DoseEvent.count } do
+        assert_match(/'Belladonna 9CH'/, ask("record_dose", "remedy_name" => "Belladonna", "potency" => "9", "scale" => "CH"))
+      end
+    end
+
+    test "record_dose for somebody unknown logs nothing and names the members" do
+      assert_no_difference -> { DoseEvent.count } do
+        assert_match(/couldn't find: Luigi.*Marco/, ask("record_dose", "remedy_name" => "Belladonna", "member" => "Luigi"))
+      end
+    end
+
+    test "the question which course is answered by one button, once" do
+      rx = course_for_sofia
+      ask("record_dose", "remedy_name" => "Belladonna", "status" => "skipped")
+      assert_equal [ "Belladonna 30CH (Marco)", "Belladonna 30CH (Sofia)" ].sort,
+        last_message[:reply_markup][:inline_keyboard].flatten.pluck(:text).sort
+      button = last_buttons.find { |data| data.end_with?(":#{rx.id}") }
+
+      assert_difference -> { DoseEvent.count }, 1 do
+        assert @router.dispatch_callback!(button)
+        assert_match(/Logged as skipped: Belladonna 30CH for Sofia/, last_message[:text])
+        assert @router.dispatch_callback!(button)
+        assert_match(/already answered/, last_message[:text])
+      end
+      assert rx.dose_events.sole.skipped?
+    end
+
+    test "the question which course can't be answered with another family's, or too late" do
+      foreign = Prescription.create!(family: families(:bianchi), remedy: remedies(:bianchi_arnica), user: users(:luigi),
+        granules_per_dose: 3, doses_per_day: 1, days: 3)
+      rx = course_for_sofia
+      ask("record_dose", "remedy_name" => "Belladonna")
+      id = ai_chat_state["pending_choice"]["id"]
+
+      assert_no_difference -> { DoseEvent.count } do
+        @router.dispatch_callback!("pick:#{id}:#{foreign.id}")
+        travel 11.minutes
+        @router.dispatch_callback!("pick:#{id}:#{rx.id}")
+      end
+      assert_match(/expired/, last_message[:text])
+    end
+
+    test "a dose that answered a reminder comes with the buttons to correct it" do
+      travel_to Time.zone.local(2026, 12, 22, 12, 0) do
+        reminder = prescriptions(:active_belladonna).reminders.create!(scheduled_at: 5.minutes.ago, delivered_at: 5.minutes.ago)
+        ask("record_dose", "remedy_name" => "Belladonna")
+
+        assert reminder.reload.dose_event.taken?
+        assert_equal [ "dose:taken:#{reminder.id}", "dose:skipped:#{reminder.id}" ], last_buttons
+      end
+    end
+
+    # --- Unclear tubes ---
+
+    def confirmed_scan_with(*items)
+      session, conversation = pending_scan_with(*items)
+      conversation.destroy!
+      session.confirmed!
+      session
+    end
+
+    test "show_unclear_tubes lists what is known of each, and no other family's" do
+      assert_match(/no unclear tubes/, ask("show_unclear_tubes"))
+
+      scan_sessions(:bianchi_scan).scan_items.create!(remedy_name: "Zincum", unclear: true)
+      confirmed_scan_with({ remedy_name: "Natrum", potency: nil, brand: "Boiron", note: "blue cap" }, { remedy_name: "Aurum Fictum" })
+
+      text = ask("show_unclear_tubes")
+      assert_match(/1 tube to identify/, text)
+      assert_match(/^- Natrum \? CH \(Boiron\) — blue cap$/, text)
+      refute_match(/Zincum|Aurum/, text)
+    end
+
+    test "identify_tube puts a tube of a confirmed scan into the stock and tells the new level" do
+      scan = confirmed_scan_with({ remedy_name: "Bryonia", potency: nil, scale: nil }, { remedy_name: "Sepia", potency: nil })
+
+      text = ask("identify_tube", "name" => "bryonia", "potency" => "15", "scale" => "CH")
+
+      assert_match(%r{Bryonia 15CH: added 50 granules.*50/50 granules}m, text)
+      assert_equal 50, @family.remedies.find_by!(name: "Bryonia", potency: "15", scale: "CH").remaining_granules
+      assert_equal [ "Sepia" ], scan.reload.unclear_items.pluck(:remedy_name)
+    end
+
+    test "identify_tube finds a tube by the full name of what its label shows only in part" do
+      scan = confirmed_scan_with({ remedy_name: "Natrum", potency: nil, scale: nil }, { remedy_name: "Sepia", potency: nil })
+
+      assert_match(/Natrum Muriaticum 200K: added/, ask("identify_tube", "name" => "Natrum Muriaticum", "potency" => "200", "scale" => "K"))
+      assert @family.remedies.exists?(name: "Natrum Muriaticum", potency: "200", scale: "K")
+      assert_equal [ "Sepia" ], scan.reload.unclear_items.pluck(:remedy_name)
+    end
+
+    test "identify_tube finds a tube with a full name by a part of it, and keeps the full name" do
+      confirmed_scan_with({ remedy_name: "Natrum Muriaticum", potency: nil, scale: nil }, { remedy_name: "Nux Vomica", potency: nil, scale: nil })
+
+      ask("identify_tube", "name" => "natrum", "potency" => "200", "scale" => "K")
+      ask("identify_tube", "name" => "vomica", "potency" => "30", "scale" => "CH")
+
+      assert @family.remedies.exists?(name: "Natrum Muriaticum", potency: "200", scale: "K")
+      assert @family.remedies.exists?(name: "Nux Vomica", potency: "30", scale: "CH")
+    end
+
+    test "identify_tube asks when one label shows the full name and another one a part of it" do
+      scan = confirmed_scan_with({ remedy_name: "Natrum", potency: nil }, { remedy_name: "Natrum Muriaticum", potency: nil }, { remedy_name: "Natrum Carbonicum", potency: nil })
+      fragment, full, = scan.scan_items.order(:id).to_a
+
+      assert_no_difference -> { @family.remedies.count } do
+        ask("identify_tube", "name" => "Natrum Muriaticum", "potency" => "200", "scale" => "K")
+      end
+      assert_equal [ fragment.id, full.id ], last_buttons.map { |data| data[/\d+\z/].to_i }
+
+      @router.dispatch_callback!(last_buttons.first)
+      assert_equal [ "Natrum Muriaticum", "200", "K" ], fragment.reload.slice(:remedy_name, :potency, :scale).values
+      assert full.reload.unclear?
+    end
+
+    test "identify_tube asks for what it does not know instead of guessing" do
+      scan = confirmed_scan_with({ remedy_name: "Natrum", potency: nil })
+
+      assert_no_difference -> { @family.remedies.count } do
+        assert_match(/full name, potency and scale/, ask("identify_tube", "name" => "natrum", "potency" => "30", "scale" => "CH"))
+        assert_match(/full name, potency and scale/, ask("identify_tube", "name" => "Natrum Muriaticum"))
+      end
+      assert scan.scan_items.sole.unclear?
+    end
+
+    test "identify_tube in a scan under review leaves adding it to the confirm" do
+      session, = pending_scan_with({ remedy_name: "Bryonia", potency: nil })
+
+      assert_no_difference -> { @family.remedies.count } do
+        assert_match(/Bryonia 15CH.*when you confirm/, ask("identify_tube", "name" => "Bryonia", "potency" => "15", "scale" => "CH"))
+      end
+      refute session.scan_items.sole.unclear?
+      assert_includes last_buttons, "scan:add:#{session.id}"
+    end
+
+    test "identify_tube asks which one when several fit, and a button completes it once" do
+      scan = confirmed_scan_with({ remedy_name: "Bryonia", potency: nil, note: "blue cap" }, { remedy_name: "Bryonia", potency: nil }, { remedy_name: "Sepia", potency: nil })
+      first, second, = scan.scan_items.order(:id).to_a
+
+      assert_match(/Which tube/, ask("identify_tube", "name" => "Bryonia", "potency" => "15", "scale" => "CH"))
+      assert_equal [ first.id, second.id ], last_buttons.map { |data| data[/\d+\z/].to_i }
+
+      button = last_buttons.first
+      2.times { @router.dispatch_callback!(button) }
+      assert_match(/already answered/, last_message[:text])
+      assert_equal 50, @family.remedies.find_by!(name: "Bryonia", potency: "15").remaining_granules
+      refute first.reload.unclear?
+      assert second.reload.unclear?
+    end
+
+    test "identify_tube with a name on no tube offers the nameless ones first and never guesses" do
+      scan = confirmed_scan_with({ remedy_name: "Hepar Sulphuris Calcareum", potency: nil }, { remedy_name: "?", potency: nil })
+
+      assert_no_difference -> { @family.remedies.count } do
+        assert_match(/None of the unclear tubes is called 'Sulphur'/, ask("identify_tube", "name" => "Sulphur", "potency" => "30", "scale" => "CH"))
+      end
+      nameless = scan.scan_items.find_by!(remedy_name: "?")
+      assert last_buttons.first.end_with?(":#{nameless.id}")
+
+      @router.dispatch_callback!(last_buttons.first)
+      assert @family.remedies.exists?(name: "Sulphur", potency: "30", scale: "CH")
+    end
+
+    test "a tube of another family can't be identified" do
+      foreign = scan_sessions(:bianchi_scan).scan_items.create!(remedy_name: "Bryonia", unclear: true)
+      confirmed_scan_with({ remedy_name: "Sepia", potency: nil })
+
+      ask("identify_tube", "name" => "Bryonia", "potency" => "15", "scale" => "CH")
+      refute(last_buttons.any? { |data| data.end_with?(":#{foreign.id}") })
+      @router.dispatch_callback!("pick:#{ai_chat_state["pending_choice"]["id"]}:#{foreign.id}")
+
+      assert foreign.reload.unclear?
+    end
+
+    # --- Several photos ---
+
+    test "typed corrections go to the newest photo in review and say which one it is" do
+      older, = pending_scan_with({ remedy_name: "Aurum Fictum" })
+      newer, = pending_scan_with({ remedy_name: "Zincum Fictum" })
+      processing, = pending_scan_with
+      processing.processing!
+
+      text = ask("scan_correction", "corrections" => [ { "index" => 1, "potency" => "9", "scale" => "CH" } ])
+      assert_match(/\A📷 Photo 2 of today\n/, text)
+      assert_equal "9", newer.scan_items.sole.potency
+      assert_equal "30", older.scan_items.sole.potency
+
+      assert_match(/Photo 2 of today/, ask("confirm_scan"))
+      assert newer.reload.confirmed?
+      assert_match(/Photo 1 of today/, ask("cancel_pending"))
+      assert older.reload.cancelled?
+    end
+
+    # --- Italian ---
+
+    test "Italian answers have no English labels, dates or abbreviated granules" do
+      @user.update!(locale: "it")
+      @router = AiRouter.new(@user, @chat_id)
+
+      text = ask("adjust_inventory", "remedy_name" => "Belladonna", "amount" => -5, "adjustment_type" => "lost_tube")
+      assert_match(/65 → 60 granuli \(-5\)\nMotivo: Tubo perso/, text)
+
+      prescriptions(:active_belladonna).update!(created_at: Time.zone.local(2026, 12, 22, 12))
+      assert_match(%r{^22/12/2026 \| Belladonna 30CH per Marco \| 3 granuli, .*\[Attiva\]$}, ask("show_history"))
+      assert_match(%r{Belladonna 30CH: 65/80 granuli}, ask("show_inventory"))
+    end
+
+    # --- Logging ---
+
+    test "the model's answer is logged by its action only" do
+      client = Object.new
+      def client.chat(_messages) = '{"action":"show_remedy","params":{"name":"Belladonna"}}'
+      @router.instance_variable_set(:@llm_client, client)
+      io = StringIO.new
+      original = Rails.logger
+      Rails.logger = ActiveSupport::Logger.new(io)
+
+      @router.process("quanta belladonna ho?")
+
+      assert_match(/action: show_remedy$/, io.string)
+      refute_match(/params/, io.string)
+    ensure
+      Rails.logger = original
+    end
+
     # --- Scan confirmation by text ---
+
+    def last_buttons
+      last_message[:reply_markup][:inline_keyboard].flatten.pluck(:callback_data)
+    end
 
     def pending_scan_with(*items)
       session = @family.scan_sessions.create!(user: @user, source: :telegram, status: :pending_review)
       items.each { |attrs| session.scan_items.create!(estimated_granules: 50, scale: "CH", potency: "30", **attrs) }
       conversation = @user.telegram_conversations.create!(
-        chat_id: @chat_id, flow: "scan_correction",
+        chat_id: @chat_id, flow: "scan_correction", scan_session: session,
         state: { "scan_session_id" => session.id, "messages" => [] },
         expires_at: 30.minutes.from_now
       )
@@ -807,7 +1225,7 @@ module Telegram
       session, = pending_scan_with({ remedy_name: "Zincum Fictum" }, { remedy_name: "Aurum Fictum" })
 
       assert_difference -> { @family.remedies.count }, 2 do
-        assert_match(/\A2 remedies added/, ask("confirm_scan"))
+        assert_match(/2 tubes added/, ask("confirm_scan"))
       end
       assert session.reload.confirmed?
 
@@ -899,7 +1317,7 @@ module Telegram
 
       assert_difference -> { @family.remedies.count }, 1 do
         text = ask("confirm_scan")
-        assert_match(/\A1 remedies added/, text)
+        assert_match(/1 tube added/, text)
         assert_match(/1 unclear tube was not added/, text)
       end
       assert session.reload.confirmed?
@@ -957,7 +1375,7 @@ module Telegram
         rx = @family.prescriptions.order(:id).last
         assert rx.reminders_enabled?
         assert_equal %w[08:00 20:00], rx.reminder_times
-        assert_equal [ "22 20:00", "23 08:00", "23 20:00" ],
+        assert_equal [ "22 20:00", "23 08:00", "23 20:00", "24 08:00" ],
           rx.reminders.order(:scheduled_at).map { |r| r.scheduled_at.strftime("%d %H:%M") }
       end
     end
@@ -976,16 +1394,6 @@ module Telegram
       refute @family.prescriptions.order(:id).last.reminders_enabled?
     end
 
-    test "confirming a course whose reminder times have all passed does not promise reminders" do
-      travel_to Time.zone.local(2026, 12, 22, 21, 0) do
-        prescribe("days" => 1, "reminder_times" => [ "08:00" ])
-
-        assert_no_difference -> { Reminder.count } do
-          assert_match(/No reminders/, ask("confirm_prescription"))
-        end
-      end
-    end
-
     # --- Shopping list ---
 
     test "add_to_shopping_list puts a well-stocked remedy on the list next to the low ones" do
@@ -994,8 +1402,8 @@ module Telegram
       assert_match(/Belladonna 30CH added/, ask("add_to_shopping_list", "remedy_name" => "Belladonna"))
 
       list = ask("show_shopping_list")
-      assert_match(%r{Belladonna 30CH: 65/80g}, list)
-      assert_match(%r{Nux Vomica 200K: 12/80g}, list)
+      assert_match(%r{Belladonna 30CH: 65/80 granules}, list)
+      assert_match(%r{Nux Vomica 200K: 12/80 granules}, list)
     end
 
     test "show_shopping_list says so when there is nothing to buy" do
@@ -1009,12 +1417,10 @@ module Telegram
       remedy = remedies(:belladonna)
       remedy.update!(restock_requested_at: Time.current)
 
-      assert_match(/65g → 145g/, ask("add_tube", "remedy_name" => "Belladonna"))
-      assert_equal %w[confirm_adjustment cancel_adjustment],
-        last_message[:reply_markup][:inline_keyboard].flatten.map { |b| b[:callback_data] }
+      assert_match(/65 → 145 granules/, ask("add_tube", "remedy_name" => "Belladonna"))
       assert_equal [ 80, 65 ], remedy.reload.slice(:total_granules, :remaining_granules).values
 
-      assert_match(%r{145/160g \(\+80g\)}, ask("confirm_adjustment"))
+      assert_match(%r{145/160 granules \(\+80\)}, ask("confirm_adjustment"))
       assert_equal [ 160, 145 ], remedy.reload.slice(:total_granules, :remaining_granules).values
       assert_nil remedy.restock_requested_at
 
@@ -1061,7 +1467,7 @@ module Telegram
       foreign = remedies(:bianchi_arnica)
       before = foreign.attributes
 
-      %w[add_tube set_location add_to_shopping_list create_prescription adjust_inventory].each do |action|
+      %w[add_tube finish_remedy set_location add_to_shopping_list create_prescription adjust_inventory].each do |action|
         text = ask(action, "remedy_name" => foreign.name, "potency" => "9", "scale" => "CH", "location" => "drawer", "amount" => -5)
         assert_match(/not found in inventory/, text, action)
       end
@@ -1069,7 +1475,9 @@ module Telegram
 
       # Even a pending payload that names a foreign id must not reach it.
       @user.telegram_conversations.where(flow: "ai_chat").order(:id).last.update_state!(
-        "pending_adjustment" => { "remedy_id" => foreign.id, "new_tube" => true, "granules" => 80, "created_at" => Time.current.iso8601 }
+        "pending_adjustment" => {
+          "remedy_id" => foreign.id, "stock" => 80, "kind" => "tube", "tube_size" => 80, "granules" => 80, "created_at" => Time.current.iso8601
+        }
       )
       assert_match(/no longer available/, ask("confirm_adjustment"))
       assert_equal before, foreign.reload.attributes

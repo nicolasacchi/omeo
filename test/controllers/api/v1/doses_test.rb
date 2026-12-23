@@ -83,6 +83,43 @@ class Api::V1::DosesTest < ActionDispatch::IntegrationTest
     assert_equal 0, DoseEvent.count
   end
 
+  test "destroy removes a dose and opens the reminder it answered" do
+    reminder = @prescription.reminders.create!(scheduled_at: Time.zone.local(2026, 12, 22, 14), delivered_at: Time.current)
+    dose = reminder.record_outcome!(status: "taken", user: users(:marco), source: :web)
+
+    api :delete, "/prescriptions/#{@prescription.id}/doses/#{dose.id}"
+    assert_response :ok
+    assert_equal({
+      "deleted" => true, "progress" => { "taken" => 0, "skipped" => 0, "scheduled" => 9, "adherence_percent" => 0 }
+    }, data)
+    assert_nil reminder.reload.dose_event
+
+    api :delete, "/prescriptions/#{@prescription.id}/doses/#{dose.id}"
+    assert_response :not_found
+  end
+
+  test "destroy leaves the doses of a cancelled course alone" do
+    dose = @prescription.log_dose!(status: "taken", user: users(:marco), source: :web)
+    @prescription.cancelled!
+
+    api :delete, "/prescriptions/#{@prescription.id}/doses/#{dose.id}"
+    assert_response :conflict
+    assert DoseEvent.exists?(dose.id)
+  end
+
+  test "destroy stays inside the prescription and the family" do
+    foreign = @foreign.log_dose!(status: "taken", user: users(:luigi), source: :web)
+    other = prescriptions(:completed_nux).log_dose!(status: "taken", user: users(:marco), source: :web)
+
+    api :delete, "/prescriptions/#{@foreign.id}/doses/#{foreign.id}"
+    assert_response :not_found
+    [ foreign, other ].each do |dose|
+      api :delete, "/prescriptions/#{@prescription.id}/doses/#{dose.id}"
+      assert_response :not_found
+    end
+    assert_equal 2, DoseEvent.count
+  end
+
   test "doses of another family do not exist" do
     api :get, "/prescriptions/#{@foreign.id}/doses"
     assert_response :not_found

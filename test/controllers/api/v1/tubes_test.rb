@@ -27,6 +27,12 @@ class Api::V1::TubesTest < ActionDispatch::IntegrationTest
     assert_nil @remedy.reload.last_low_stock_alert_at
   end
 
+  test "the capacity keeps only the old tubes that still hold something" do
+    @remedy.update!(total_granules: 240)
+    add granules: 80, tubes: 2
+    assert_equal [ 172, 240 ], data["remedy"].values_at("remaining_granules", "total_granules")
+  end
+
   test "granules default to the usual content of the brand" do
     BrandDefault.create!(brand: "Cemon Dynamis", tube_type: "granules", estimated_granules: 120)
     add
@@ -39,7 +45,8 @@ class Api::V1::TubesTest < ActionDispatch::IntegrationTest
   end
 
   test "a tube that leaves the remedy low sends no alert" do
-    add granules: 1
+    families(:rossi).update!(low_stock_threshold_percent: 60)
+    add granules: 80 # 92 of 160
     assert_response :created
     assert data["remedy"]["low_stock"]
     assert_empty @alerts

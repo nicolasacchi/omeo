@@ -25,7 +25,7 @@
         <p class="text-sm text-stone-500"><%= rx.protocol_summary %></p>
         <div class="flex justify-between items-center mt-2">
           <p class="text-xs text-stone-400"><%= t(".started", date: rx.started_at&.strftime("%b %d, %Y")) %></p>
-          <p class="text-xs text-stone-400"><%= t(".deducted", granules: rx.total_deducted) %></p>
+          <p class="text-xs text-stone-400"><%= t(".deducted", count: rx.total_deducted) %></p>
         </div>
       <% end %>
       <%= link_to duplicate_prescription_path(rx), title: t(".represcribe"), "aria-label": t(".represcribe_aria", name: rx.remedy.display_name), class: "absolute top-2 right-10 p-1.5 text-stone-400 hover:text-stone-600 hover:bg-stone-100 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity" do %><%= icon(:duplicate, css_class: "w-3.5 h-3.5") %><% end %>

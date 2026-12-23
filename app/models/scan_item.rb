@@ -77,14 +77,30 @@ class ScanItem < ApplicationRecord
         problems["remedy_name"] ||= "was only partly readable: send the full name"
       end
       save_reading!(tube, fields, problems)
-      remedy = InventoryMerger.new(scan_session.family).merge_scan_items([ self ]).first if scan_session.confirmed?
+      if scan_session.confirmed?
+        remedy = InventoryMerger.new(scan_session.family, user: scan_session.user).merge_scan_items([ self ]).first
+      end
     end
     remedy
+  end
+
+  # Takes the tube out of a scan under review, or an unclear one out of a
+  # confirmed scan: the clear tubes of that are already in the stock.
+  def remove!
+    scan_session.while_reviewable!(or_confirmed: true) do
+      reload
+      raise ScanSession::NotReviewable if scan_session.confirmed? && !unclear?
+
+      destroy!
+    end
   end
 
   def low_confidence?
     confidence.present? && confidence < 0.8
   end
+
+  # Worth comparing with the photo before the rest.
+  def doubtful? = unclear? || low_confidence?
 
   def auto_fill_granules!
     self.estimated_granules ||= BrandDefault.estimate_granules(brand, tube_type.presence || "granules")

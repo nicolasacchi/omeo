@@ -8,7 +8,11 @@
   <% end %>
 
   <%- if devise_mapping.recoverable? && controller_name != 'passwords' && controller_name != 'registrations' %>
-    <p><%= link_to t("devise_views.links.forgot_password"), new_password_path(resource_name), class: "text-emerald-700 hover:text-emerald-800 font-medium" %></p>
+    <% if mail_deliverable? %>
+      <p><%= link_to t("devise_views.links.forgot_password"), new_password_path(resource_name), class: "text-emerald-700 hover:text-emerald-800 font-medium" %></p>
+    <% else %>
+      <p><%= t("devise_views.links.ask_for_reset_link") %></p>
+    <% end %>
   <% end %>
 
   <%- if devise_mapping.confirmable? && controller_name != 'confirmations' %>

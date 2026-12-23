@@ -9,15 +9,14 @@ en:
       prescription:
         summary_reminders: "⏰ Reminders at: %{times}"
         reminders_scheduled: "⏰ I'll remind you at: %{times}"
-        reminders_all_past: "⏰ No reminders: the chosen times (%{times}) have already passed for this course."
       shopping_list:
         header: "Shopping list (%{total})"
         empty: "Nothing to buy: your shopping list is empty."
         more: "…and %{count} more. See the full list in the web app."
         added: "🛒 %{remedy} added to the shopping list."
       add_tube:
-        summary: "New tube\n\n%{remedy}\nTubes: %{tubes}, granules added: %{granules}\n%{before}g → %{after}g"
-        added: "Tube added!\n%{remedy}: %{remaining}/%{total}g (%{delta}g)"
+        summary: "New tube\n\n%{remedy}\nTubes: %{tubes}, granules added: %{granules}\n%{before} → %{after} granules"
+        added: "Tube added!\n%{remedy}: %{remaining}/%{total} granules (%{delta})"
         unknown_hint: "To add it, send me a photo of the tube or create it in the web app."
       location:
         which: "Where do you keep %{remedy}?"

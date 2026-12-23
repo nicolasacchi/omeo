@@ -64,11 +64,11 @@ module DashboardHelper
   def inventory_adjustment_description(adj)
     actor = adj.user&.email || t("account.deleted_user_label")
     t("dashboard.activity_items.inventory_adjustment",
-      remedy: adj.remedy.display_name, delta: adj.signed_delta, type: adj.type_label, user: actor)
+      remedy: adj.remedy.display_name, count: adj.delta.abs, delta: adj.signed_delta, type: adj.type_label, user: actor)
   end
 
   def scan_session_description(scan)
     t("dashboard.activity_items.scan_session",
-      user: scan.user.email, status: t("dashboard.scan_statuses.#{scan.status}"))
+      user: scan.user&.email || t("account.deleted_user_label"), status: t("dashboard.scan_statuses.#{scan.status}"))
   end
 end

@@ -121,7 +121,7 @@ func commands() []*command {
 					q.Set("q", strings.Join(c.args, " "))
 				}
 				return c.list("/remedies", q, listView("No remedy found.",
-					"ID", "id", "REMEDY", "display_name", "GRANULES", "{remaining_granules}/{total_granules}", "FILL", "{fill_percent}%",
+					"ID", "id", "REMEDY", "display_name", "GRANULES", "{remaining_granules}/{total_granules}", "BOOKED", "booked_granules", "FILL", "{fill_percent}%",
 					"LOW", "low_stock", "EXPIRES", "expires_on", "LOCATION", "location"))
 			},
 		},
@@ -161,7 +161,8 @@ func commands() []*command {
 		},
 		{
 			name: "remedies remove", args: "REMEDY", min: 1, max: 1,
-			summary: "delete a remedy without prescriptions or adjustments",
+			summary: "delete a remedy without prescriptions or adjustments; cannot be undone",
+			notes:   "For one with a history whose last tube is empty: `remedies finish`.",
 			example: "remedium remedies remove 12",
 			run: withRemedy(func(c *call, id int) error {
 				return c.send("DELETE", path("/remedies/%d", id), nil, lineView("Remedy removed."))
@@ -170,13 +171,13 @@ func commands() []*command {
 		{
 			name: "remedies adjust", args: "REMEDY", min: 1, max: 1, post: true,
 			summary: "correct the stock: spilled, lost, damaged or recounted granules",
-			notes:   "Give exactly one of --new-granules, --delta and --fraction-remaining.",
+			notes:   "Give exactly one of --new-granules, --delta and --fraction-remaining. The stock leaves out the granules booked for running courses (`remedies show`), although they are still in the tube: --fraction-remaining subtracts them for you, from a count you must subtract them yourself.",
 			example: `remedium remedies adjust "belladonna 30ch" --type spillage --delta -10 --reason "dropped the tube"`,
 			flags: []flagDef{
 				{name: "type", value: "TYPE", field: "type", required: true, choices: []string{"spillage", "lost_tube", "recount", "damage", "other"}, usage: "spillage, lost_tube, recount, damage or other"},
-				{name: "new-granules", value: "N", kind: kindInt, field: "new_granules", usage: "the stock is now N"},
+				{name: "new-granules", value: "N", kind: kindInt, field: "new_granules", usage: "the stock is now N, without the booked granules"},
 				{name: "delta", value: "N", kind: kindInt, field: "delta", usage: "add N granules, or take them off when negative"},
-				{name: "fraction-remaining", value: "F", kind: kindNumber, field: "fraction_remaining", usage: "the stock is now this share of the capacity, 0 to 1"},
+				{name: "fraction-remaining", value: "F", kind: kindNumber, field: "fraction_remaining", usage: "the tube is still this full, 0 to 1; booked granules are subtracted"},
 				{name: "reason", value: "TEXT", field: "reason", usage: "note for the audit trail"},
 			},
 			run: adjust,
@@ -192,7 +193,8 @@ func commands() []*command {
 		},
 		{
 			name: "remedies add-tube", args: "REMEDY", min: 1, max: 1, post: true,
-			summary: "record a newly bought tube: capacity and stock grow",
+			summary: "record a newly bought tube: the stock grows; old empty tubes leave the capacity",
+			notes:   "To undo it take the granules off with `remedies adjust`, then set the capacity it had before, total_granules in `remedies show`, with `remedies edit --total-granules`.",
 			example: `remedium remedies add-tube "belladonna 30ch" --granules 80`,
 			flags: []flagDef{
 				{name: "granules", value: "N", kind: kindInt, field: "granules", usage: "granules per tube (default: what the brand usually holds)"},
@@ -200,6 +202,16 @@ func commands() []*command {
 			},
 			run: withRemedy(func(c *call, id int) error {
 				return c.send("POST", path("/remedies/%d/tubes", id), c.fields(), stockView)
+			}),
+		},
+		{
+			name: "remedies finish", args: "REMEDY", min: 1, max: 1, post: true,
+			summary: "the last tube is empty and won't be bought again; the history stays",
+			notes:   "Stock and capacity become 0 and the remedy leaves the shopping list. If it will be bought again set the stock to 0 with `remedies adjust` instead: it stays on the shopping list. In both cases `rx cancel` a running course first; until then this command is refused (in_use, with prescription_ids).",
+			example: `remedium remedies finish "belladonna 30ch"`,
+			run: withRemedy(func(c *call, id int) error {
+				return c.send("POST", path("/remedies/%d/finish", id), nil,
+					lineView("{display_name} (id {id}) is finished: {remaining_granules} granules left, off the shopping list, history kept."))
 			}),
 		},
 		{
@@ -293,6 +305,19 @@ func commands() []*command {
 		doseCommand("take", "taken"),
 		doseCommand("skip", "skipped"),
 		{
+			name: "dose remove", args: "RX_ID DOSE_ID", min: 2, max: 2,
+			summary: "delete a dose recorded by mistake; a reminder it answered is open again",
+			notes:   "`rx doses RX_ID` lists the doses with their ids.",
+			example: "remedium dose remove 7 52",
+			run: withID("the prescription id", func(c *call, id int) error {
+				dose, err := c.id(1, "the dose id")
+				if err != nil {
+					return err
+				}
+				return c.send("DELETE", path("/prescriptions/%d/doses/%d", id, dose), nil, lineView("Dose removed. "+progressLine))
+			}),
+		},
+		{
 			name: "reminders list", paged: true,
 			summary: "the reminders of a day (default today)",
 			example: "remedium reminders list --open",
@@ -379,8 +404,8 @@ func commands() []*command {
 		},
 		{
 			name: "scans add-items", args: "SCAN_ID FILE", min: 2, max: 2, post: true,
-			summary: "append tubes to a scan under review from a JSON list (- for stdin)",
-			notes:   itemsNote + " A confirmed scan still takes unclear tubes.",
+			summary: "append tubes to a scan under review, or to a failed one, from a JSON list (- for stdin)",
+			notes:   itemsNote + " It appends: a photo the app's model has read already has items, see `scans show`. A failed scan with a photo goes to review. A confirmed scan still takes unclear tubes.",
 			example: "remedium scans add-items 9 tubes.json",
 			run: withScan(func(c *call, id int) error {
 				items, err := c.readItems(c.args[1])
@@ -474,7 +499,8 @@ func commands() []*command {
 		{
 			name: "choose", args: "CHOICE", min: 1, max: 1, post: true,
 			summary: "execute a choice offered by `ask` in the last 10 minutes",
-			example: "remedium choose confirm_prescription",
+			notes:   "Give the choice exactly as `ask` printed it. If the stock changed since, nothing is done and the answer offers new choices.",
+			example: "remedium choose confirm_prescription:1f2e3d4c",
 			run:     func(c *call) error { return c.askLLM("/ask/choice", map[string]any{"choice": c.args[0]}) },
 		},
 		{
@@ -547,6 +573,8 @@ func waitFlags() []flagDef {
 	}
 }
 
+const progressLine = "Progress: {progress.taken} taken, {progress.skipped} skipped of {progress.scheduled}."
+
 func doseCommand(verb, status string) *command {
 	return &command{
 		name: "dose " + verb, args: "RX_ID", min: 1, max: 1, post: true,
@@ -558,7 +586,7 @@ func doseCommand(verb, status string) *command {
 			body := c.fields()
 			body["status"] = status
 			return c.send("POST", path("/prescriptions/%d/doses", id), body,
-				lineView("Dose {dose.status}. Progress: {progress.taken} taken, {progress.skipped} skipped of {progress.scheduled}."))
+				lineView("Dose {dose.id} {dose.status}. "+progressLine))
 		}),
 	}
 }
@@ -620,18 +648,21 @@ var (
 	statusView = detailView(
 		"User", "user.email", "Family", "family.name", "Token", "{token.name} ({token.access})",
 		"Remedies", "counts.remedies", "Low stock", "counts.low_stock", "To restock", "counts.to_restock", "Expiring", "counts.expiring",
-		"Active prescriptions", "counts.active_prescriptions", "Scans to review", "counts.scans_to_review", "Unclear tubes", "counts.unclear_tubes", "Open doses today", "counts.doses_open_today")
+		"Active prescriptions", "counts.active_prescriptions", "Scans to review", "counts.scans_to_review", "Unclear tubes", "counts.unclear_tubes", "Open doses today", "counts.doses_open_today",
+		"Reminders reach you by", "reminder_channels", "Reminders not delivered", "counts.reminders_undelivered")
 	familyView = detailView("Family", "{name} (id {id})", "Low stock below", "{low_stock_threshold_percent}%")
 	memberView = detailView("Member", "{name} (id {id})", "Active prescriptions", "active_prescriptions")
 	remedyView = detailView(
 		"Remedy", "{display_name} (id {id})", "Granules", "{remaining_granules} of {total_granules} ({fill_percent}%)",
+		"Booked for courses", "{booked_granules} (in the tube, not in the stock)",
 		"Low stock", "low_stock", "Requested", "restock_requested", "Brands", "brands", "Location", "location",
 		"Expires", "expires_on", "Expired", "expired")
-	stockView = lineView("{remedy.display_name} (id {remedy.id}): {adjustment.previous_granules} -> {adjustment.new_granules} granules, capacity {remedy.total_granules}.")
+	stockView = lineView("{remedy.display_name} (id {remedy.id}): {adjustment.previous_granules} -> {adjustment.new_granules} granules, capacity {remedy.total_granules}, booked for courses {remedy.booked_granules}.")
 	rxView    = detailView(
 		"Prescription", "{id} ({status})", "Remedy", "{remedy.display_name} (id {remedy.id})", "Member", "member.name",
-		"Dose", "{granules_per_dose} granules, {doses_per_day} a day, {days} days", "Course", "{total_granules} granules",
-		"From", "started_at", "To", "ends_at", "Reminders", "reminder_times",
+		"Dose", "{granules_per_dose} granules, {doses_per_day} a day, {days} days", "Course", "{total_granules} granules, {used_granules} used",
+		"Stock left", "{remedy.remaining_granules} of {remedy.total_granules} granules",
+		"From", "started_at", "To", "ends_at", "Reminders", "reminder_times", "Reminders scheduled", "reminders_scheduled",
 		"Progress", "{progress.taken} taken, {progress.skipped} skipped of {progress.scheduled} (adherence {progress.adherence_percent}%)")
 	reminderView = detailView("Reminder", "{id} at {scheduled_at}", "Remedy", "{remedy.display_name}, {granules} granules", "Member", "member.name", "Prescription", "prescription_id", "Outcome", "outcome")
 	reminderList = listView("No reminders.",
@@ -646,7 +677,7 @@ var (
 func identifiedTube(w io.Writer, data any) {
 	line := "Identified. It is not in the stock yet: that happens when scan {scan.id} is confirmed."
 	if dig(data, "remedy") != nil {
-		line = "Identified and added to the stock: {remedy.display_name} (id {remedy.id})."
+		line = "Identified and added to the stock: {remedy.display_name} (id {remedy.id}), now {remedy.remaining_granules} of {remedy.total_granules} granules."
 	}
 	fmt.Fprintf(w, "%s\n\n", cell(data, line))
 	scanView(w, dig(data, "scan"))
@@ -655,7 +686,8 @@ func identifiedTube(w io.Writer, data any) {
 func rxLines(w io.Writer, data any) {
 	listView("No prescriptions.",
 		"ID", "id", "STATUS", "status", "REMEDY", "remedy.display_name", "MEMBER", "member.name",
-		"DOSE", "{granules_per_dose} x {doses_per_day}/day x {days}d", "TAKEN", "{progress.taken}/{progress.scheduled}", "ENDS", "ends_at")(w, data)
+		"DOSE", "{granules_per_dose} x {doses_per_day}/day x {days}d", "TAKEN", "{progress.taken}/{progress.scheduled}", "USED", "{used_granules}/{total_granules}",
+		"REMINDERS", "reminders_scheduled", "ENDS", "ends_at")(w, data)
 }
 
 func (c *call) document(content string, data any) error {

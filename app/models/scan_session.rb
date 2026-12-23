@@ -11,7 +11,8 @@ class ScanSession < ApplicationRecord
   ACCEPTED_CONTENT_TYPES = %w[image/jpeg image/png image/webp image/heic image/heif].freeze
 
   belongs_to :family
-  belongs_to :user
+  # Nil once the person who made the scan deleted their account.
+  belongs_to :user, optional: true
   has_many :scan_items, dependent: :destroy
   has_one_attached :image
 
@@ -54,19 +55,24 @@ class ScanSession < ApplicationRecord
       # Items loaded before the claim may have been identified since.
       scan_items.reset
       items = only_new ? clear_items - known_items : clear_items
-      merged = InventoryMerger.new(family).merge_scan_items(items)
+      merged = InventoryMerger.new(family, user: user).merge_scan_items(items)
       reload
     end
     merged
   end
 
-  # The [name, potency, scale] identities a family already owns.
+  # The [name, potency, scale] identities a family already owns. A finished
+  # remedy has no capacity left: a tube of it is as new as one never owned.
   def self.inventory_keys(family)
-    family.remedies.pluck(:name, :potency, :scale).to_set
+    family.remedies.where("total_granules > 0").pluck(:name, :potency, :scale).to_set
   end
 
   def clear_items = scan_items.reject(&:unclear?)
   def unclear_items = scan_items.select(&:unclear?)
+
+  # [ item, number ] pairs. People correct a tube over Telegram by its number,
+  # so it is the position by id wherever the tube is shown.
+  def numbered_items = scan_items.sort_by(&:id).each.with_index(1).to_a
 
   # Clear items whose remedy (name + potency + scale) is already in inventory.
   def known_items(inventory = self.class.inventory_keys(family))
@@ -93,16 +99,24 @@ class ScanSession < ApplicationRecord
     tubes.map { |tube| ScanItem.from_reading(tube.to_h, estimated_granules: tube.estimated_granules) }
   end
 
+  # Adding items to a failed scan with a photo reopens it for review: somebody
+  # else read the photo our model could not.
   def add_items!(readings)
-    raise NotReviewable unless pending_review? || confirmed?
+    reopening = failed? && image.attached?
+    raise NotReviewable unless pending_review? || confirmed? || reopening
 
     items = read_items(readings)
-    while_reviewable!(or_confirmed: items.all?(&:unclear?)) do
-      if scan_items.count + items.size > MAX_ITEMS
-        add_too_many_items_error
-        raise ActiveRecord::RecordInvalid, self
+    transaction do
+      # Matches nothing if a retry was faster, and then the scan isn't reviewable.
+      self.class.failed.where(id: id).update_all(status: self.class.statuses[:pending_review]) if reopening
+
+      while_reviewable!(or_confirmed: items.all?(&:unclear?)) do
+        if scan_items.count + items.size > MAX_ITEMS
+          add_too_many_items_error
+          raise ActiveRecord::RecordInvalid, self
+        end
+        items.each { |item| item.update!(scan_session: self) }
       end
-      items.each { |item| item.update!(scan_session: self) }
     end
   end
 
@@ -137,8 +151,12 @@ class ScanSession < ApplicationRecord
   end
 
   def retryable?
-    image.attached? && (failed? || (pending_review? && scan_items.none?))
+    (failed? || (pending_review? && scan_items.none?)) && photo_viewable?
   end
+
+  # Asked before anything makes a variant of the photo, because that decodes it.
+  def photo_viewable? = image.attached? && !photo_too_large?
+  def photo_too_large? = image.attached? && ScanPhoto.too_large?(image.blob)
 
   private
 

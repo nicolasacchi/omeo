@@ -9,10 +9,7 @@ en:
       created: "%{name} added to inventory."
   remedies:
     errors:
-      # Defense-in-depth message for the rare RecordNotUnique race (the
-      # uniqueness validation already catches the common case with a
-      # field-level error on :name via the standard error_messages partial).
-      duplicate: "A remedy with this name, potency and scale already exists for your family. Adjust its stock instead, or change the potency/scale."
+      duplicate: "%{name} is already in the inventory. Add to its stock instead, or change the potency or scale."
     index:
       new_button: "New Remedy"
     new:

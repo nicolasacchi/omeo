@@ -1,9 +1,10 @@
 # syntax=docker/dockerfile:1
 # check=error=true
 
-# This Dockerfile is designed for production, not development. Use with Kamal or build'n'run by hand:
+# This Dockerfile is designed for production, not development. The app expects an HTTPS proxy in front of it.
 # docker build -t remedium .
-# docker run -d -p 80:3000 -e RAILS_MASTER_KEY=<value from config/master.key> --name remedium remedium
+# docker run -d -p 3000:3000 -v remedium-storage:/rails/storage -e APP_DOMAIN=<host> -e SECRET_KEY_BASE=<bin/rails secret> -e TELEGRAM_WEBHOOK_SECRET=<random string> --name remedium remedium
+# /rails/storage holds the databases and the photos. All variables: README.md, "Environment Variables".
 
 # For a containerized dev environment, see Dev Containers: https://guides.rubyonrails.org/getting_started_with_devcontainer.html
 

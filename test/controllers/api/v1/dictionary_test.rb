@@ -12,8 +12,17 @@ class Api::V1::DictionaryTest < ActionDispatch::IntegrationTest
     assert_includes data, { "name" => "Sulphur Iodatum", "exact" => false }
   end
 
+  test "a known variant stands for one name, which comes first" do
+    { "arnica" => "Arnica Montana", "Calcarea" => "Calcarea Carbonica", "nuxvomica" => "Nux Vomica" }.each do |variant, name|
+      api :get, "/dictionary", params: { q: variant }
+
+      assert_equal({ "name" => name, "exact" => true }, data.first)
+      assert_equal 1, data.count { |entry| entry["exact"] }
+    end
+  end
+
   test "suggests names for a beginning or a misspelling, ten at most" do
-    api :get, "/dictionary", params: { q: "belladona" }
+    api :get, "/dictionary", params: { q: "beladonna" }
     assert_equal({ "name" => "Belladonna", "exact" => false }, data.first)
 
     api :get, "/dictionary", params: { q: "a" }

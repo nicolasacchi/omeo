@@ -1,0 +1,11 @@
+<%# Warns when the reminders reach nobody. +recipient+ is nil once the creator deleted their account. %>
+<% if Reminder.channels_for(recipient).empty? %>
+  <div data-reminder-warning class="p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800 print:hidden">
+    <% if recipient.nil? %>
+      <%= t("prescriptions.reminder_recipient.nobody") %>
+    <% else %>
+      <%= recipient == current_user ? t("prescriptions.reminder_recipient.you") : t("prescriptions.reminder_recipient.other", user: recipient.email) %>
+      <%= link_to t("prescriptions.reminder_recipient.settings"), settings_path, class: "font-medium underline" %>
+    <% end %>
+  </div>
+<% end %>

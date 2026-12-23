@@ -26,13 +26,16 @@ module Telegram
       { inline_keyboard: rows }
     end
 
+    # Once answered, the button of the logged outcome says so and the other one
+    # corrects it.
     def dose(reminder, locale:)
-      {
-        inline_keyboard: [
-          [ button("dose_taken", "dose:taken:#{reminder.id}", locale), button("dose_skipped", "dose:skipped:#{reminder.id}", locale) ],
-          [ button("dose_snooze", "dose:snooze:#{reminder.id}", locale) ]
-        ]
-      }
+      logged = reminder.dose_event&.status
+      outcomes = %w[taken skipped].map do |status|
+        button("dose_#{status}#{"_logged" if status == logged}", "dose:#{status}:#{reminder.id}", locale)
+      end
+      rows = [ outcomes ]
+      rows << [ button("dose_snooze", "dose:snooze:#{reminder.id}", locale) ] unless logged
+      { inline_keyboard: rows }
     end
 
     def button(key, data, locale, **args)

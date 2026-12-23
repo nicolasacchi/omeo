@@ -1,6 +1,7 @@
 class InventoryMerger
-  def initialize(family)
+  def initialize(family, user:)
     @family = family
+    @user = user
   end
 
   # The inventory identity [name, potency, scale] a clear scan item merges into.
@@ -8,6 +9,8 @@ class InventoryMerger
     [ RemedyNormalizer.normalize(item.remedy_name), item.potency, item.scale ]
   end
 
+  # Returns the remedy of every merged item, so one that got two tubes is there
+  # twice.
   def merge_scan_items(scan_items)
     results = []
     scan_items.each do |item|
@@ -21,7 +24,10 @@ class InventoryMerger
       remedy.add_brand(item.brand) if item.brand.present?
       results << remedy
     end
-    results
+
+    # The last instance of a remedy has the stock after all its tubes.
+    latest = results.index_by(&:id)
+    results.map { |remedy| latest[remedy.id] }
   end
 
   private
@@ -35,12 +41,7 @@ class InventoryMerger
       Remedy.transaction do
         remedy = @family.remedies.find_by(name: name, potency: potency, scale: scale)
         if remedy
-          # Atomic SQL UPDATE to avoid read-modify-write lost updates.
-          Remedy.where(id: remedy.id).update_all([
-            "total_granules = total_granules + ?, remaining_granules = remaining_granules + ?, updated_at = ?",
-            granules, granules, Time.current
-          ])
-          remedy.reload
+          remedy.add_tube!(granules: granules, user: @user)
         else
           remedy = @family.remedies.create!(
             name: name,

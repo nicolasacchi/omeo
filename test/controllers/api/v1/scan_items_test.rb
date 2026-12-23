@@ -84,6 +84,33 @@ class Api::V1::ScanItemsTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "adding items to a failed scan with a photo opens it for review" do
+    failed = failed_scan_with_photo
+
+    api :post, "/scans/#{failed.id}/items", params: { items: [ BELLADONNA.merge(scale: "Q") ] }
+    assert_response :unprocessable_entity
+    assert failed.reload.failed?
+
+    api :post, "/scans/#{failed.id}/items", params: { items: [ BELLADONNA ] }
+    assert_response :success
+    assert_equal [ "pending_review", 1 ], data.values_at("status", "item_count")
+
+    api :post, "/scans/#{failed.id}/confirm", params: { mode: "all" }
+    assert_response :success
+    assert_equal 65 + 80, remedies(:belladonna).reload.remaining_granules
+  end
+
+  test "a failed scan that is being analysed again takes no items" do
+    failed = failed_scan_with_photo
+    stale = ScanSession.find(failed.id)
+    assert failed.restart_processing!
+
+    assert_no_difference "ScanItem.count" do
+      assert_raises(ScanSession::NotReviewable) { stale.add_items!([ BELLADONNA.stringify_keys ]) }
+    end
+    assert failed.reload.processing?
+  end
+
   test "a change that raced a confirm is refused" do
     stale = ScanSession.find(@scan.id)
     @scan.confirm_and_merge!
@@ -193,7 +220,8 @@ class Api::V1::ScanItemsTest < ActionDispatch::IntegrationTest
 
     identify unclear, remedy_name: "Belladona", potency: "30CH", brand: "Unda", estimated_granules: 40
     assert_response :success
-    assert_equal({ "id" => remedies(:belladonna).id, "display_name" => "Belladonna 30CH" }, data["remedy"])
+    assert_equal [ remedies(:belladonna).id, "Belladonna 30CH", 65 + 40 ],
+      data["remedy"].values_at("id", "display_name", "remaining_granules")
     assert_equal [ "confirmed", 0 ], data["scan"].values_at("status", "unclear_count")
     assert_equal [ "Belladonna", "30", "CH", "Unda", false, true ],
       data["scan"]["items"].last.values_at("remedy_name", "potency", "scale", "brand", "unclear", "known")
@@ -245,6 +273,12 @@ class Api::V1::ScanItemsTest < ActionDispatch::IntegrationTest
   end
 
   private
+
+  def failed_scan_with_photo
+    families(:rossi).scan_sessions.create!(user: users(:marco), status: :failed).tap do |scan|
+      scan.image.attach(io: StringIO.new("fake-jpeg"), filename: "tray.jpg", content_type: "image/jpeg")
+    end
+  end
 
   def item_path(item = @item) = "/scans/#{@scan.id}/items/#{item.id}"
 

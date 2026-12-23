@@ -11,6 +11,16 @@
     </div>
   <% end %>
 
+  <% if @undelivered_reminders_count.positive? %>
+    <div id="undelivered_reminders" class="mb-6 p-4 bg-amber-50 border border-amber-200 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="min-w-0">
+        <p class="text-sm font-medium text-amber-800"><%= t(".undelivered_title", count: @undelivered_reminders_count) %></p>
+        <p class="text-sm text-amber-700"><%= t(@reminder_channels.any? ? ".undelivered_check" : ".undelivered_no_channel") %></p>
+      </div>
+      <%= link_to t(".undelivered_cta"), settings_path, class: "px-3 py-1.5 text-sm font-medium bg-white border border-amber-300 text-amber-800 rounded-lg hover:bg-amber-100 flex-shrink-0" %>
+    </div>
+  <% end %>
+
   <% if @has_remedies %>
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
       <div class="bg-white rounded-xl border border-stone-200 p-4 flex items-center gap-3">
@@ -77,7 +87,10 @@
                   <% end %>
                 </div>
                 <% if reminder.dose_event %>
-                  <span class="px-2 py-0.5 text-xs font-medium rounded-full flex-shrink-0 <%= reminder.dose_event.taken? ? "bg-emerald-100 text-emerald-700" : "bg-stone-100 text-stone-600" %>"><%= t(".outcome_#{reminder.dose_event.status}") %></span>
+                  <div class="flex items-center gap-2 flex-shrink-0">
+                    <span class="px-2 py-0.5 text-xs font-medium rounded-full <%= reminder.dose_event.taken? ? "bg-emerald-100 text-emerald-700" : "bg-stone-100 text-stone-600" %>"><%= t(".outcome_#{reminder.dose_event.status}") %></span>
+                    <%= render "prescriptions/correct_dose", dose: reminder.dose_event, label: "#{rx.remedy.display_name}, #{time}" %>
+                  </div>
                 <% else %>
                   <div class="flex items-center gap-1.5 flex-shrink-0">
                     <%= button_to dose_events_path, params: { prescription_id: rx.id, reminder_id: reminder.id, status: "taken" }, "aria-label": "#{t(".dose_taken")}: #{rx.remedy.display_name}, #{time}", class: "px-2 py-1 text-xs bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 cursor-pointer inline-flex items-center gap-1" do %><%= icon(:check, css_class: "w-3.5 h-3.5") %><%= t(".dose_taken") %><% end %>

@@ -1,0 +1,5 @@
+# Italian counterpart of stock_rules.en.yml.
+it:
+  inventory_adjustments:
+    types:
+      finished: "Finito"

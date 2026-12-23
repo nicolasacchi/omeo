@@ -29,6 +29,25 @@ class ReapStuckScanSessionsJobTest < ActiveJob::TestCase
     assert session.reload.processing?
   end
 
+  test "the sender of a stuck Telegram scan is told once that it failed" do
+    user = users(:marco)
+    user.update!(locale: "it")
+    session = user.family.scan_sessions.create!(user: user, source: :telegram, status: :processing)
+    session.image.attach(io: StringIO.new("fake-jpeg"), filename: "t.jpg", content_type: "image/jpeg")
+    session.update_column(:updated_at, 21.minutes.ago)
+    conversation = user.telegram_conversations.create!(
+      chat_id: "555", flow: "scan_correction", scan_session_id: session.id,
+      state: { "scan_session_id" => session.id, "messages" => [], "step" => "waiting" }, expires_at: 10.minutes.from_now
+    )
+
+    sent = capturing_telegram { 2.times { ReapStuckScanSessionsJob.new.perform } }
+
+    assert session.reload.failed?
+    assert_equal "555", sent.sole[:chat_id]
+    assert_includes sent.sole[:text], I18n.t("telegram.scan_results.failed_retryable", locale: :it)
+    refute TelegramConversation.exists?(conversation.id)
+  end
+
   test "one record raising on reap does not abort the sweep" do
     bad = families(:rossi).scan_sessions.create!(user: users(:marco), source: :web, status: :processing)
     bad.update_column(:updated_at, 30.minutes.ago)
@@ -44,6 +63,16 @@ class ReapStuckScanSessionsJobTest < ActiveJob::TestCase
   end
 
   private
+
+  def capturing_telegram
+    sent = []
+    original = TelegramNotifier.method(:send_message)
+    TelegramNotifier.define_singleton_method(:send_message) { |**message| sent << message }
+    yield
+    sent
+  ensure
+    TelegramNotifier.define_singleton_method(:send_message, original)
+  end
 
   # Monkeypatch ScanSession#update! to raise for one specific id, for the
   # duration of the block, restoring the original method afterward.

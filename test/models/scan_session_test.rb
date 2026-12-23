@@ -105,6 +105,16 @@ class ScanSessionTest < ActiveSupport::TestCase
     assert_equal [ "Sulphur 30CH" ], session.confirm_and_merge!.map(&:display_name)
   end
 
+  test "a tube of a finished remedy is not known, an empty but not finished one is" do
+    session = @family.scan_sessions.create!(user: @user, source: :web, status: :pending_review)
+    session.scan_items.create!(remedy_name: "Nux Vomica", potency: "200", scale: "K")
+    empty = session.scan_items.create!(remedy_name: "Belladonna", potency: "30", scale: "CH")
+    remedies(:nux_vomica).finish!(user: @user)
+    remedies(:belladonna).update!(remaining_granules: 0)
+
+    assert_equal [ empty ], session.known_items
+  end
+
   test "known_items never contains an unclear tube" do
     session = @family.scan_sessions.create!(user: @user, source: :web, status: :pending_review)
     known = session.scan_items.create!(remedy_name: "Belladonna", potency: "30", scale: "CH")

@@ -12,7 +12,7 @@ Multi-tenant homeopathy remedy inventory & prescription tracker with AI-powered 
 - **Dose Reminders** -- Telegram (with Taken / Skipped / Later buttons) and web push.
 - **AI Telegram Bot** -- Talk to it in plain Italian or English: "quanta belladonna ho?", "prescrivi arnica a Marco, 3 granuli due volte al giorno per 5 giorni, ricordamelo alle 8 e alle 20", "ho comprato un tubo di arnica 30ch", "dov'è la mia arnica?".
 - **API and CLI** -- External agents read and write everything through `/api/v1` or the `remedium` command, without going through the app's own LLM. See [API and CLI](#api-and-cli).
-- **Remedy Dictionary** -- 500+ homeopathic remedy names with fuzzy matching (Levenshtein distance) for OCR correction. 120+ abbreviation/spelling variant mappings.
+- **Remedy Dictionary** -- 500+ homeopathic remedy names with their abbreviations and spelling variants; corrects misread labels without guessing between two remedies.
 - **Multi-Tenant** -- Families as tenants. All data scoped via `current_user.family`. No cross-family data leaks.
 - **Inventory Adjustments** -- Track lost, spilled, or damaged tubes with a full audit log. Adjust stock from the web UI or via natural language in Telegram.
 - **Prescription Management** -- Edit, duplicate (represcribe), and cancel prescriptions with automatic inventory reconciliation.
@@ -73,15 +73,23 @@ Visit http://localhost:3000. Demo account: `demo@remedium.test` / `password123`
 | `OPENROUTER_TEXT_MODEL`, `OPENROUTER_VISION_MODEL` | Model overrides | `nvidia/nemotron-3.5-super-vl:free` |
 | `LUMO_TEXT_MODEL`, `LUMO_VISION_MODEL` | Model overrides | `lumo-max` |
 | `TELEGRAM_BOT_TOKEN` | Telegram bot token from @BotFather | required for bot |
+| `TELEGRAM_BOT_USERNAME` | Name of the bot, linked in Settings | -- |
 | `TELEGRAM_WEBHOOK_SECRET` | Secret for webhook verification | required in production |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Keys for web push reminders; no web push without them. Create a pair with `bin/rails runner 'k = WebPush.generate_key; puts k.public_key, k.private_key'` | -- |
+| `VAPID_SUBJECT` | Contact for the push services, `mailto:` or `https:` | `mailto:support@remedium.app` |
+| `SMTP_ADDRESS` | Mail server. Without it no mail is sent: share invite links by hand, and create password reset links with `bin/rails "account:reset_link[email]"` | -- |
+| `SMTP_PORT`, `SMTP_AUTHENTICATION` | Mail server settings | `587`, `plain` |
+| `SMTP_USERNAME`, `SMTP_PASSWORD` | Mail server login | -- |
+| `MAILER_FROM` | Sender of the mails | `Remedium <noreply@homeo.scc.im>` |
 | `APP_DOMAIN` | Production domain | `homeo.scc.im` |
+| `APP_TIME_ZONE` | Time zone of reminders and dates | `Europe/Rome` |
 | `SECRET_KEY_BASE` | Rails secret | required in production |
 | `RAILS_MASTER_KEY` | Master key for credentials | from `config/master.key` |
-| `SOLID_QUEUE_IN_PUMA` | Run Solid Queue in Puma process | `true` |
+| `SOLID_QUEUE_IN_PUMA` | Run the background jobs inside Puma; any value turns it on, even `false` | `true` in the Docker image |
 
 ## Testing
 
-`bin/ci` runs every check. `bin/setup` enables the git hooks in `.githooks`: a quick style check on commit, `bin/ci` before a push (about a minute; `git push --no-verify` skips it).
+`bin/ci` runs every check. Its browser tests need `npm ci` and `npx playwright install chromium` once. `bin/setup` enables the git hooks in `.githooks`: a quick style check on commit, `bin/ci` before a push (about a minute; `git push --no-verify` skips it).
 
 ```bash
 bin/rails test                # Rails tests
@@ -105,7 +113,7 @@ An agent without a shell can call the API directly. Give every agent its own tok
 
 ```bash
 remedium status
-remedium remedies list --low
+remedium remedies list --low-stock
 remedium scans upload tray.jpg --no-llm       # the calling agent reads the photo itself
 remedium ask "cosa sta finendo?"              # uses the app's LLM
 ```
@@ -134,6 +142,16 @@ docker compose exec remedium bin/rails console
 
 Secrets reach the container as environment variables (see [Environment Variables](#environment-variables)); keep them out of the repository.
 
+### Data and backup
+
+`/rails/storage` must be a volume, or every new container starts empty. It holds all there is to back up: the primary database `production.sqlite3` and the photos, in the two-character folders. The queue, cache and cable databases next to them are expendable.
+
+The database runs in WAL mode, so a plain `cp` can miss recent changes or be corrupt. Let SQLite make the copy, then save it together with the photos:
+
+```bash
+docker compose exec remedium sqlite3 storage/production.sqlite3 ".backup storage/backup.sqlite3"
+```
+
 ## Telegram Bot
 
 The bot uses AI-powered natural language understanding. Just talk to it:
@@ -154,6 +172,8 @@ The bot uses AI-powered natural language understanding. Just talk to it:
 
 1. In the app, open Settings and click "Generate Link Token"
 2. In Telegram, send `/link <token>` to the bot
+
+"Unlink Telegram" in Settings undoes it.
 
 ## Security
 

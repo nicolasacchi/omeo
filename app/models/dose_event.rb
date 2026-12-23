@@ -15,6 +15,8 @@ class DoseEvent < ApplicationRecord
   validates :recorded_at, presence: true
 
   before_validation :set_recorded_at
+  # The dose of the plan may change later; this one was taken as it was then.
+  before_validation(on: :create) { self.granules ||= prescription&.granules_per_dose }
 
   scope :for_family, ->(family) { where(family: family) }
   scope :recent, -> { order(recorded_at: :desc) }

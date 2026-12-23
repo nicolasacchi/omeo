@@ -6,7 +6,7 @@
 {"message":"chi sono i membri della famiglia?","pending_flags":{},"expected_action":"show_members","expected_params_subset":{}}
 {"message":"ciao come stai?","pending_flags":{},"expected_action":"reply","expected_params_subset":{}}
 {"message":"show me my inventory","pending_flags":{},"expected_action":"show_inventory","expected_params_subset":{}}
-{"message":"I spilled half of my Sulphur 30CH","pending_flags":{},"expected_action":"adjust_inventory","expected_params_subset":{"remedy_name":"sulphur","potency":"30","scale":"ch","adjustment_type":"spillage"}}
+{"message":"I spilled half of my Sulphur 30CH","pending_flags":{},"expected_action":"adjust_inventory","expected_params_subset":{"remedy_name":"sulphur","potency":"30","scale":"ch","adjustment_type":"spillage","fraction_lost":0.5}}
 {"message":"si","pending_flags":{},"expected_action":"reply","expected_params_subset":{}}
 {"message":"grazie mille","pending_flags":{},"expected_action":"reply","expected_params_subset":{}}
 {"message":"prendi 3 granuli di arnica 30ch 2 volte al giorno per 5 giorni, ricordamelo alle 8 e alle 20","pending_flags":{},"expected_action":"create_prescription","expected_params_subset":{"remedy_name":"arnica","doses_per_day":2,"days":5,"reminder_times":["08:00","20:00"]}}
@@ -26,3 +26,17 @@
 {"history":["ho comprato un tubo di sulphur 200k","chi sono i membri della famiglia?"],"message":"grazie!","pending_flags":{},"expected_action":"reply","expected_params_subset":{}}
 {"history":["quanta arnica 30ch ho?"],"message":"mettila nella lista della spesa","pending_flags":{},"expected_action":"add_to_shopping_list","expected_params_subset":{"remedy_name":"arnica"}}
 {"history":["quanta belladonna 30ch ho?"],"message":"ne ho rovesciati 10 granuli","pending_flags":{},"expected_action":"adjust_inventory","expected_params_subset":{"remedy_name":"belladonna","amount":-10}}
+{"message":"ho perso metà della nux vomica 200k","pending_flags":{},"expected_action":"adjust_inventory","expected_params_subset":{"remedy_name":"nux vomica","potency":"200","fraction_lost":0.5}}
+{"message":"il tubo di arnica 30ch è mezzo pieno","pending_flags":{},"expected_action":"adjust_inventory","expected_params_subset":{"remedy_name":"arnica","fraction_remaining":0.5}}
+{"message":"I only have a quarter of the Sulphur 30CH tube left","pending_flags":{},"expected_action":"adjust_inventory","expected_params_subset":{"remedy_name":"sulphur","fraction_remaining":0.25}}
+{"message":"ho finito l'arnica 30","pending_flags":{},"expected_action":"finish_remedy","expected_params_subset":{"remedy_name":"arnica","potency":"30"}}
+{"message":"la pulsatilla 9ch è finita e non la ricompro","pending_flags":{},"expected_action":"finish_remedy","expected_params_subset":{"remedy_name":"pulsatilla","potency":"9","buy_again":false}}
+{"message":"quali rimedi sono quasi finiti?","pending_flags":{},"expected_action":"show_stock_alerts","expected_params_subset":{}}
+{"message":"Giulia ha preso l'arnica 30ch","pending_flags":{},"expected_action":"record_dose","expected_params_subset":{"remedy_name":"arnica","potency":"30","member":"giulia","status":"taken"}}
+{"message":"Marco skipped his belladonna today","pending_flags":{},"expected_action":"record_dose","expected_params_subset":{"remedy_name":"belladonna","member":"marco","status":"skipped"}}
+{"message":"quali tubi sono da chiarire?","pending_flags":{},"expected_action":"show_unclear_tubes","expected_params_subset":{}}
+{"message":"la calendula era 9 CH","pending_flags":{},"expected_action":"identify_tube","expected_params_subset":{"name":"calendula","potency":"9","scale":"ch"}}
+{"message":"the unclear Natrum tube is Natrum Muriaticum 200K","pending_flags":{},"expected_action":"identify_tube","expected_params_subset":{"name":"natrum","potency":"200","scale":"k"}}
+{"message":"il numero 3 è 200 K","pending_flags":{},"expected_action":"scan_correction","expected_params_subset":{"corrections":[{"index":3,"potency":"200","scale":"K"}]}}
+{"message":"3 nux vomica 200 K","pending_flags":{},"expected_action":"scan_correction","expected_params_subset":{"corrections":[{"index":3,"name":"nux vomica","potency":"200","scale":"K"}]}}
+{"message":"la 5 è una 6 LM","pending_flags":{},"expected_action":"scan_correction","expected_params_subset":{"corrections":[{"index":5,"potency":"6","scale":"LM"}]}}

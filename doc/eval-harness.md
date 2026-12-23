@@ -103,9 +103,12 @@ leave wired into any keyless environment, including CI (it is intentionally
   golden set, so brittle exact-match would make the harness flaky rather than
   a useful signal. Only assert the params that actually matter for a case
   (e.g. don't assert `adjustment_type` if the point of the case is the
-  language, and don't assert the `amount`/`fraction_remaining`/`new_granules`
-  choice for `adjust_inventory` — the model may legitimately pick any of the
-  three ways to describe the same change).
+  language). Do assert `fraction_lost` or `fraction_remaining` when the message
+  states a fraction: "lost half" counts from what was left, "half full" from
+  the capacity, so mixing them up gives a wrong stock.
+  `corrections` (of `scan_correction`) are compared strictly: the same tubes by
+  `index`, the same potency and scale, and no field the case doesn't list. Only
+  `name` is matched loosely.
 
 The 11 seeded cases are a direct transcription of the "11 messages (Italian +
 English)" table in `doc/prompt-testing-results.md` — the harness's first job

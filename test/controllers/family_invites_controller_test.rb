@@ -78,4 +78,16 @@ class FamilyInvitesControllerTest < ActionDispatch::IntegrationTest
 
     assert_match invite.token, flash[:notice]
   end
+
+  test "create promises no email when none can be sent" do
+    sign_in @marco
+    ActionMailer::Base.perform_deliveries = false
+
+    post family_invites_path, params: { family_invite: { email: "friend@test.com" } }
+
+    link = accept_family_invite_url(FamilyInvite.find_by!(email: "friend@test.com").token)
+    assert_equal "Invitation created for friend@test.com. Share this link: #{link}", flash[:notice]
+  ensure
+    ActionMailer::Base.perform_deliveries = true
+  end
 end

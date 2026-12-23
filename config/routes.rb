@@ -1,5 +1,5 @@
 Rails.application.routes.draw do
-  devise_for :users, controllers: { registrations: "users/registrations" }
+  devise_for :users, controllers: { registrations: "users/registrations", passwords: "users/passwords" }
 
   # Active Storage takes direct uploads from anyone, of any size and without a
   # login. The app never uses them: photos go through its own controllers.
@@ -23,7 +23,8 @@ Rails.application.routes.draw do
   get "invites/:token", to: "family_invites#show", as: :accept_family_invite
   post "invites/:token/accept", to: "family_invites#accept", as: :do_accept_family_invite
 
-  resources :remedies, only: [ :index, :new, :create, :show, :edit, :update ], path: "inventory" do
+  resources :remedies, only: [ :index, :new, :create, :show, :edit, :update, :destroy ], path: "inventory" do
+    patch :finish, on: :member
     # Shopping list: request/dismiss a restock, or add a newly bought tube.
     resource :restock, only: [ :create, :update, :destroy ]
     resources :inventory_adjustments, only: [ :new, :create ], as: :adjustments, path: "adjustments"
@@ -43,7 +44,9 @@ Rails.application.routes.draw do
       patch :retry
       patch :cancel
     end
-    resources :scan_items, only: [ :update, :destroy ], shallow: true
+    resources :scan_items, only: [ :update, :destroy ], shallow: true do
+      patch :identify, on: :member
+    end
   end
   resources :prescriptions, only: [ :index, :new, :create, :show, :edit, :update ] do
     member do
@@ -55,6 +58,7 @@ Rails.application.routes.draw do
   resources :family_invites, only: [ :create, :destroy ]
   resource :settings, only: [ :show, :update ] do
     post :generate_telegram_token
+    delete :telegram, action: :unlink_telegram
   end
 
   resources :api_tokens, only: [ :create, :destroy ]
@@ -69,6 +73,7 @@ Rails.application.routes.draw do
       resources :members, only: [ :index, :show, :create, :update, :destroy ]
 
       resources :remedies, only: [ :index, :show, :create, :update, :destroy ] do
+        post :finish, on: :member
         resources :adjustments, only: [ :index, :create ]
         resources :tubes, only: [ :create ]
         resource :restock, only: [ :update, :destroy ]
@@ -78,7 +83,7 @@ Rails.application.routes.draw do
 
       resources :prescriptions, only: [ :index, :show, :create, :update ] do
         post :cancel, on: :member
-        resources :doses, only: [ :index, :create ]
+        resources :doses, only: [ :index, :create, :destroy ]
       end
       resources :reminders, only: [ :index ] do
         member do

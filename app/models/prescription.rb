@@ -77,33 +77,37 @@ class Prescription < ApplicationRecord
     prescriptions
   end
 
-  # Applies edited attributes, moving stock between the old and the new plan
-  # and rebuilding the reminders; answered ones stay with their dose. Raises
+  # Applies edited attributes to the rest of the course and rebuilds the
+  # reminders. What is already used stays used: only the granules still to be
+  # taken are booked anew, and they go back to the remedy they came from. So
+  # stock plus booked granules is what the tubes hold, before and after. Raises
   # NotActive, InsufficientStock or ActiveRecord::RecordInvalid.
   def revise!(attributes)
     Prescription.transaction do
       # Re-read inside the transaction: a concurrent edit may have moved the
       # stock this one is about to reconcile against.
       lock!
-      old_remedy = remedy
-      old_total = total_deducted
+      raise NotActive, "prescription is not active" unless active?
+
+      old_remedy, booked = remedy, unused_granules_estimate
+      # More doses than the course had can be on record.
+      used = [ used_granules, granules_recorded ].max
+      days_gone = elapsed_days
       assign_attributes(attributes)
 
       validate!
-      recalculate_and_reconcile_inventory!(old_remedy, old_total)
-      reminders.where.missing(:dose_event).destroy_all
-      schedule_reminders!
+      if days < days_gone
+        errors.add(:days, :already_used, minimum: days_gone, count: used)
+        raise ActiveRecord::RecordInvalid, self
+      end
+      rebook!(old_remedy, booked: booked, used: used)
+      rebuild_reminders!
     end
     LowStockChecker.check_after_change(remedy)
   end
 
   def calculate_total_deducted
     self.total_deducted = granules_per_dose * doses_per_day * days
-  end
-
-  def sufficient_stock?
-    calculate_total_deducted
-    remedy.remaining_granules >= total_deducted
   end
 
   # Atomic create-and-deduct: wrap the stock check + save + deduction in one
@@ -133,64 +137,40 @@ class Prescription < ApplicationRecord
     end
   end
 
+  # The course runs for whole days from its start, not for calendar days: the
+  # times already past on the first day come due on the extra last one, so there
+  # are as many reminders as doses deducted.
   def schedule_reminders!
     return unless reminders_enabled? && reminder_times.present?
 
-    start = started_at || Time.current
-    # A dose taken early leaves an answered reminder that is still to come.
-    existing = reminders.pluck(:scheduled_at)
-    days.times do |day_offset|
-      reminder_times.each do |time_str|
-        hour, minute = time_str.split(":").map(&:to_i)
-        scheduled = (start + day_offset.days).change(hour: hour, min: minute)
-        next if scheduled <= Time.current || existing.include?(scheduled)
-        reminders.create!(scheduled_at: scheduled, channel: :telegram)
+    ends_at = started_at + days.days
+    planned = reminders.map(&:planned_at)
+    (0..days).each do |day_offset|
+      day = started_at + day_offset.days
+      slots = reminder_times.sort.map do |time|
+        hour, minute = time.split(":").map(&:to_i)
+        day.change(hour: hour, min: minute)
+      end
+      slots.select! { |slot| slot > started_at && slot <= ends_at }
+
+      existing = planned.select { |time| time.to_date == day.to_date }
+      added = slots - existing
+      # A dose answered at a time the plan no longer has stands for the nearest
+      # new one of that day: moving 08:00 to 09:00 must not ask for it again.
+      (existing - slots).each { |time| added.delete(added.min_by { |slot| (slot - time).abs }) }
+      added.each do |slot|
+        reminders.create!(scheduled_at: slot, channel: :telegram) if slot.future?
       end
     end
   end
 
-  def recalculate_and_reconcile_inventory!(old_remedy, old_total)
-    Prescription.transaction do
-      # Defense-in-depth behind the controller's active? guard: never reconcile a
-      # cancelled/completed prescription (would double-count stock with no
-      # restore path). Re-read the COMMITTED status under a row lock — a plain
-      # active?/in-memory read is stale (a concurrent cancel could have committed
-      # after the controller's before_action), and lock!/reload would discard the
-      # caller's unsaved attribute changes. Load a separate locked copy and check
-      # its status, leaving `self`'s pending changes intact.
-      locked = self.class.lock.find_by(id: id)
-      raise NotActive, "prescription is not active" unless locked&.active?
-
-      self.total_deducted = granules_per_dose * doses_per_day * days
-
-      if remedy_id == old_remedy.id
-        remedy.lock!
-        delta = total_deducted - old_total
-        if delta > 0 && remedy.remaining_granules < delta
-          raise InsufficientStock, "have #{remedy.remaining_granules}, need #{delta} more"
-        end
-        save!
-        # delta < 0 returns granules; cap at tube capacity so remaining can
-        # never exceed total_granules (mirrors cancel_and_restore!).
-        remedy.update!(remaining_granules: [ remedy.remaining_granules - delta, remedy.total_granules ].min)
-      else
-        # Lock in consistent id order to avoid deadlocks.
-        ordered = [ old_remedy, remedy ].sort_by(&:id)
-        ordered.each(&:lock!)
-        if remedy.remaining_granules < total_deducted
-          raise InsufficientStock, "have #{remedy.remaining_granules}, need #{total_deducted}"
-        end
-        save!
-        # Credit the full prior deduction back to the old remedy, capped at its capacity.
-        old_remedy.update!(remaining_granules: [ old_remedy.remaining_granules + old_total, old_remedy.total_granules ].min)
-        remedy.update!(remaining_granules: remedy.remaining_granules - total_deducted)
-      end
-    end
-    self
-  end
-
-  def protocol_summary
-    "#{granules_per_dose}g x #{doses_per_day}/day x #{days}d = #{total_deducted}g"
+  # "3 granules, 2 times a day for 5 days (30 in all)". The bot passes its user's
+  # locale, which is not the ambient one.
+  def protocol_summary(locale: I18n.locale)
+    I18n.t("prescriptions.protocol.summary", locale: locale, total: total_deducted,
+      granules: I18n.t("prescriptions.protocol.granules", locale: locale, count: granules_per_dose),
+      times: I18n.t("prescriptions.protocol.times", locale: locale, count: doses_per_day),
+      days: I18n.t("prescriptions.protocol.days", locale: locale, count: days))
   end
 
   # i18n-routed status label for views (the raw enum value bypassed translation).
@@ -211,12 +191,11 @@ class Prescription < ApplicationRecord
       next false unless active?
 
       unused = unused_granules_estimate
-      update!(status: :cancelled)
-      next true if unused <= 0
-
       remedy.lock!
       remaining_before = remedy.remaining_granules
       new_remaining = [ remaining_before + unused, remedy.total_granules ].min
+      update!(status: :cancelled, returned_granules: new_remaining - remaining_before)
+      next true if returned_granules.zero?
 
       remedy.inventory_adjustments.create!(
         family: family,
@@ -224,7 +203,7 @@ class Prescription < ApplicationRecord
         adjustment_type: :prescription_cancelled,
         previous_granules: remaining_before,
         new_granules: new_remaining,
-        delta: new_remaining - remaining_before,
+        delta: returned_granules,
         reason: "Cancelled prescription ##{id}"
       )
       remedy.update!(remaining_granules: new_remaining)
@@ -242,11 +221,18 @@ class Prescription < ApplicationRecord
     update!(status: :completed)
   end
 
+  # Granules of an active course still in the tube. Every whole day gone by
+  # counts as taken in full, since doses are not always recorded; of the current
+  # day only the doses recorded as taken do. Lists preload :dose_events.
   def unused_granules_estimate
-    return 0 unless started_at && days.to_i > 0
-    elapsed_days = ((Time.current - started_at) / 1.day).floor.clamp(0, days)
-    remaining_days = days - elapsed_days
-    [ granules_per_dose.to_i * doses_per_day.to_i * remaining_days, total_deducted.to_i ].min
+    return 0 unless active? && started_at
+
+    [ granules_to_come, total_deducted - granules_recorded ].min.clamp(0..)
+  end
+
+  # What the course took out of the stock for good, so far.
+  def used_granules
+    total_deducted - (cancelled? ? returned_granules : unused_granules_estimate)
   end
 
   # Logs a dose reported without pointing at a reminder ("I took the arnica").
@@ -291,21 +277,62 @@ class Prescription < ApplicationRecord
     (((taken || doses_taken).to_f / scheduled) * 100).round
   end
 
-  # Where the course SHOULD be right now on its prescribed schedule (1-based
-  # ordinal among total_scheduled_doses), derived purely from elapsed time
-  # since started_at and doses_per_day -- independent of how many DoseEvents
-  # have actually been logged. Used to show "expected" progress alongside the
-  # actual taken/skipped tally. Clamped so a course that has fully elapsed (or
-  # a not-yet-started/degenerate record) never reports past the last dose.
-  def current_dose_position
-    scheduled = total_scheduled_doses
-    return 0 if scheduled.zero? || started_at.nil?
+  private
 
-    elapsed_doses = ((Time.current - started_at) / 1.day * doses_per_day.to_i).floor
-    (elapsed_doses + 1).clamp(1, scheduled)
+  # Whole days of the course gone by.
+  def elapsed_days
+    ((Time.current - started_at) / 1.day).floor.clamp(0, days)
   end
 
-  private
+  # What the plan still asks for, without today's doses recorded as taken. A late
+  # answer belongs to the time it was planned for, not to when it was given.
+  def granules_to_come
+    current_day = started_at + (elapsed_days * 24).hours
+    taken_today = dose_events.count { |dose| dose.taken? && (dose.reminder&.planned_at || dose.recorded_at) >= current_day }
+    doses = (days - elapsed_days) * doses_per_day - taken_today
+    doses.clamp(0..) * granules_per_dose
+  end
+
+  def granules_recorded
+    dose_events.select(&:taken?).sum(&:granules)
+  end
+
+  # Books the edited plan, given what the old one had +used+ and still +booked+
+  # on +old_remedy+. The total is no longer dose x frequency x days when the plan
+  # changed on the way. Stock is capped at the capacity, as in cancel_and_restore!.
+  def rebook!(old_remedy, booked:, used:)
+    needed = granules_to_come
+    self.total_deducted = used + needed
+
+    if remedy_id == old_remedy.id
+      needed -= booked
+    else
+      old_remedy.lock!
+      old_remedy.update!(remaining_granules: [ old_remedy.remaining_granules + booked, old_remedy.total_granules ].min)
+    end
+
+    remedy.lock!
+    if remedy.remaining_granules < needed
+      raise InsufficientStock, "have #{remedy.remaining_granules}, need #{needed}"
+    end
+    save!
+    remedy.update!(remaining_granules: [ remedy.remaining_granules - needed, remedy.total_granules ].min)
+  end
+
+  # Answered reminders stay with their dose. So do those someone is about to
+  # answer, unless their time left the plan: its new time asks for the dose.
+  def rebuild_reminders!
+    reminders.where.missing(:dose_event).each { |reminder| reminder.destroy! unless in_use?(reminder) }
+    schedule_reminders!
+  end
+
+  # Delivered today, with its buttons waiting in a chat, or snoozed.
+  def in_use?(reminder)
+    delivered_today = reminder.delivered_at&.today?
+    return delivered_today unless reminders_enabled?
+
+    (delivered_today || reminder.snoozed?) && reminder_times&.include?(reminder.planned_at.strftime("%H:%M"))
+  end
 
   def remedy_belongs_to_family
     return if remedy.nil? || family_id.nil?

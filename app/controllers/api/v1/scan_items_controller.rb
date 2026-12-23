@@ -29,13 +29,8 @@ module Api
       end
 
       def destroy
-        @scan.while_reviewable!(or_confirmed: true) do
-          item = find_item
-          # A clear item of a confirmed scan is already in the stock.
-          raise ScanSession::NotReviewable if @scan.confirmed? && !item.unclear?
-
-          item.destroy!
-        end
+        find_item.remove!
+        @scan.reload
         render_scan
       end
 

@@ -1,0 +1,21 @@
+# The account section and the Telegram link in Settings, and what the app says
+# when it cannot send mail.
+en:
+  devise_views:
+    links:
+      ask_for_reset_link: "Forgot your password? Ask the person in your family who runs Remedium: they can create a reset link for you."
+  flash:
+    family_invites:
+      link_only: "Invitation created for %{email}. Share this link: %{link}"
+    settings:
+      telegram_unlinked: "Telegram unlinked."
+  settings:
+    api_access:
+      locked: "Too many wrong passwords. Try again in 15 minutes."
+    show:
+      account_section: "Your account"
+      signed_in_as: "Signed in as %{email}"
+      edit_account: "Change email or password, delete account"
+      telegram_bot_html: "The bot is %{bot}."
+      telegram_unlink: "Unlink Telegram"
+      telegram_unlink_confirm: "Unlink Telegram? Reminders and stock alerts will no longer reach you there."

@@ -1,5 +1,6 @@
 class RemedyNormalizer
-  # Common abbreviations and spelling variants → canonical names
+  # Abbreviations and spelling variants => canonical names. RemedyDictionary adds the
+  # regular ones (Kali X, Natrium X, Acidum X, f for ph).
   ABBREVIATIONS = {
     # Standard abbreviations
     "Acon." => "Aconitum Napellus", "Acon" => "Aconitum Napellus", "Aconite" => "Aconitum Napellus",
@@ -13,43 +14,52 @@ class RemedyNormalizer
     "Anac." => "Anacardium Orientale",
     "Ant-c." => "Antimonium Crudum", "Ant. Crud." => "Antimonium Crudum",
     "Ant-t." => "Antimonium Tartaricum", "Ant. Tart." => "Antimonium Tartaricum",
-    "Apis" => "Apis Mellifica", "Apis Mel." => "Apis Mellifica", "Apis Mel" => "Apis Mellifica",
+    "Apis" => "Apis Mellifica", "Apis Mel." => "Apis Mellifica", "Apis Mel" => "Apis Mellifica", "Apis Mellifera" => "Apis Mellifica",
     "Arg-n." => "Argentum Nitricum", "Arg. Nit." => "Argentum Nitricum", "Arg Nit" => "Argentum Nitricum",
     "Arg-m." => "Argentum Metallicum",
     "Arn." => "Arnica Montana", "Arn. Mont." => "Arnica Montana", "Arn. Mont" => "Arnica Montana", "Arnica" => "Arnica Montana",
     "Ars." => "Arsenicum Album", "Ars. Alb." => "Arsenicum Album", "Ars Alb" => "Arsenicum Album", "Arsenicum" => "Arsenicum Album",
-    "Aur." => "Aurum Metallicum", "Aur-m." => "Aurum Metallicum",
+    "Aur." => "Aurum Metallicum", "Aur-m." => "Aurum Muriaticum", "Aurum Mur." => "Aurum Muriaticum",
     "Bapt." => "Baptisia Tinctoria",
-    "Bar-c." => "Baryta Carbonica", "Baryta Carb." => "Baryta Carbonica",
+    "Bar-c." => "Baryta Carbonica", "Baryta Carb." => "Baryta Carbonica", "Barium Carbonicum" => "Baryta Carbonica",
+    "Barium Aceticum" => "Baryta Acetica",
+    "Barium Iodatum" => "Baryta Iodata",
+    "Barium Muriaticum" => "Baryta Muriatica", "Barium Chloratum" => "Baryta Muriatica",
     "Bell." => "Belladonna", "Bell" => "Belladonna", "Belladona" => "Belladonna",
     "Berb." => "Berberis Vulgaris", "Berberis" => "Berberis Vulgaris",
     "Bor." => "Borax",
     "Bov." => "Bovista",
     "Brom." => "Bromium",
-    "Bry." => "Bryonia", "Bry" => "Bryonia",
+    "Bry." => "Bryonia", "Bry" => "Bryonia", "Bryonia Alba" => "Bryonia", "Bryonia Cretica" => "Bryonia", "Bryonia Dioica" => "Bryonia",
     "Cact." => "Cactus Grandiflorus",
     "Calc." => "Calcarea Carbonica", "Calc. Carb." => "Calcarea Carbonica", "Calc Carb" => "Calcarea Carbonica", "Calcarea" => "Calcarea Carbonica",
-    "Calc-f." => "Calcarea Fluorica", "Calc. Fluor." => "Calcarea Fluorica",
-    "Calc-p." => "Calcarea Phosphorica", "Calc. Phos." => "Calcarea Phosphorica",
-    "Calc-s." => "Calcarea Sulphurica",
+    "Calcarea Carbonica Hahnemanni" => "Calcarea Carbonica", "Calcarea Carbonica Ostrearum" => "Calcarea Carbonica",
+    "Calcium Carbonicum" => "Calcarea Carbonica", "Calcium Carbonicum Hahnemanni" => "Calcarea Carbonica", "Calcium Carb. Hahn." => "Calcarea Carbonica",
+    "Calcium Arsenicosum" => "Calcarea Arsenicosa",
+    "Calcium Iodatum" => "Calcarea Iodata",
+    "Calcium Silicicum" => "Calcarea Silicata",
+    "Calc-f." => "Calcarea Fluorica", "Calc. Fluor." => "Calcarea Fluorica", "Calcarea Fluorata" => "Calcarea Fluorica", "Calcium Fluoratum" => "Calcarea Fluorica",
+    "Calc-p." => "Calcarea Phosphorica", "Calc. Phos." => "Calcarea Phosphorica", "Calcium Phosphoricum" => "Calcarea Phosphorica",
+    "Calc-s." => "Calcarea Sulphurica", "Calcium Sulphuricum" => "Calcarea Sulphurica",
     "Calend." => "Calendula Officinalis", "Calendula" => "Calendula Officinalis",
     "Camph." => "Camphora",
-    "Canth." => "Cantharis",
+    "Canth." => "Cantharis", "Cantharis Vesicatoria" => "Cantharis",
     "Caps." => "Capsicum Annuum",
-    "Carb-v." => "Carbo Vegetabilis", "Carbo Veg." => "Carbo Vegetabilis",
-    "Caust." => "Causticum",
+    "Carb-v." => "Carbo Vegetabilis", "Carbo Veg." => "Carbo Vegetabilis", "Carbo Vegetalis" => "Carbo Vegetabilis",
+    "Caust." => "Causticum", "Causticum Hahnemanni" => "Causticum",
     "Cham." => "Chamomilla", "Chamomilla Vulgaris" => "Chamomilla",
     "Chel." => "Chelidonium Majus", "Chelidonium" => "Chelidonium Majus",
     "China" => "China Rubra", "Chin." => "China Rubra", "China Officinalis" => "China Rubra",
     "Cic." => "Cicuta Virosa",
     "Cimic." => "Cimicifuga Racemosa", "Cimicifuga" => "Cimicifuga Racemosa",
+    "Cinnabaris" => "Cinnabar",
     "Cocc." => "Cocculus Indicus", "Cocculus" => "Cocculus Indicus",
     "Coff." => "Coffea Cruda", "Coffea" => "Coffea Cruda",
     "Colch." => "Colchicum Autumnale",
     "Coloc." => "Colocynthis",
     "Con." => "Conium Maculatum", "Conium" => "Conium Maculatum",
     "Crot-h." => "Crotalus Horridus",
-    "Cupr." => "Cuprum Metallicum", "Cuprum" => "Cuprum Metallicum",
+    "Cupr." => "Cuprum Metallicum", "Cuprum" => "Cuprum Metallicum", "Cuprum Arsenicosum" => "Cuprum Arsenicicum",
     "Dig." => "Digitalis Purpurea", "Digitalis" => "Digitalis Purpurea",
     "Dros." => "Drosera Rotundifolia", "Drosera" => "Drosera Rotundifolia",
     "Dulc." => "Dulcamara",
@@ -60,9 +70,9 @@ class RemedyNormalizer
     "Gels." => "Gelsemium Sempervirens", "Gelsemium" => "Gelsemium Sempervirens",
     "Glon." => "Glonoinum",
     "Graph." => "Graphites",
-    "Ham." => "Hamamelis Virginiana", "Hamamelis" => "Hamamelis Virginiana",
+    "Ham." => "Hamamelis Virginiana", "Hamamelis" => "Hamamelis Virginiana", "Hamamelis Virginica" => "Hamamelis Virginiana",
     "Hep." => "Hepar Sulphuris Calcareum", "Hep. Sulf." => "Hepar Sulphuris Calcareum",
-    "Hepar Sulphur" => "Hepar Sulphuris Calcareum", "Hepar Sulfur" => "Hepar Sulphuris Calcareum",
+    "Hepar Sulphur" => "Hepar Sulphuris Calcareum", "Hepar Sulphur Calcareum" => "Hepar Sulphuris Calcareum",
     "HcPA. Sulfur" => "Hepar Sulphuris Calcareum",
     "Hydr." => "Hydrastis Canadensis", "Hydrastis" => "Hydrastis Canadensis",
     "Hyos." => "Hyoscyamus Niger",
@@ -73,24 +83,26 @@ class RemedyNormalizer
     "Iris" => "Iris Versicolor",
     "Kali-bi." => "Kalium Bichromicum", "Kali Bich." => "Kalium Bichromicum", "Kali Bich" => "Kalium Bichromicum",
     "Kali-c." => "Kalium Carbonicum", "Kali Carb." => "Kalium Carbonicum",
-    "Kali-m." => "Kalium Muriaticum", "Kali Mur." => "Kalium Muriaticum",
+    "Kali-m." => "Kalium Muriaticum", "Kali Mur." => "Kalium Muriaticum", "Kalium Chloratum" => "Kalium Muriaticum",
     "Kali-p." => "Kalium Phosphoricum", "Kali Phos." => "Kalium Phosphoricum",
     "Kali-s." => "Kalium Sulphuricum",
     "Kreos." => "Kreosotum",
-    "Lach." => "Lachesis Mutus", "Lachesis" => "Lachesis Mutus",
+    "Lach." => "Lachesis Mutus", "Lachesis" => "Lachesis Mutus", "Lachesis Muta" => "Lachesis Mutus", "Lachesis Mutans" => "Lachesis Mutus",
+    "Lachnantes" => "Lachnanthes Tinctoria",
     "Led." => "Ledum Palustre", "Ledum" => "Ledum Palustre",
     "Lil-t." => "Lilium Tigrinum",
     "Lyc." => "Lycopodium Clavatum", "Lyc" => "Lycopodium Clavatum", "Lycopodium" => "Lycopodium Clavatum",
-    "Mag-c." => "Magnesia Carbonica",
-    "Mag-m." => "Magnesia Muriatica",
-    "Mag-p." => "Magnesia Phosphorica",
-    "Merc." => "Mercurius Solubilis", "Merc. Sol." => "Mercurius Solubilis", "Merc Sol" => "Mercurius Solubilis", "Mercurius" => "Mercurius Solubilis",
+    "Mag-c." => "Magnesia Carbonica", "Magnesium Carbonicum" => "Magnesia Carbonica",
+    "Mag-m." => "Magnesia Muriatica", "Magnesium Muriaticum" => "Magnesia Muriatica", "Magnesium Chloratum" => "Magnesia Muriatica",
+    "Mag-p." => "Magnesia Phosphorica", "Magnesium Phosphoricum" => "Magnesia Phosphorica",
+    "Mag-s." => "Magnesia Sulphurica", "Magnesium Sulphuricum" => "Magnesia Sulphurica",
+    "Merc." => "Mercurius Solubilis", "Merc. Sol." => "Mercurius Solubilis", "Merc Sol" => "Mercurius Solubilis", "Mercurius" => "Mercurius Solubilis", "Mercurius Solubilis Hahnemanni" => "Mercurius Solubilis",
     "Merc-c." => "Mercurius Corrosivus",
     "Merc-i-f." => "Mercurius Iodatus Flavus",
     "Merc-i-r." => "Mercurius Iodatus Ruber",
     "Mez." => "Mezereum",
     "Nat-c." => "Natrum Carbonicum",
-    "Nat-m." => "Natrum Muriaticum", "Nat. Mur." => "Natrum Muriaticum", "Nat Mur" => "Natrum Muriaticum", "Natrium Muriaticum" => "Natrum Muriaticum",
+    "Nat-m." => "Natrum Muriaticum", "Nat. Mur." => "Natrum Muriaticum", "Nat Mur" => "Natrum Muriaticum", "Natrum Chloratum" => "Natrum Muriaticum", "Natrium Chloratum" => "Natrum Muriaticum",
     "Nat-p." => "Natrum Phosphoricum",
     "Nat-s." => "Natrum Sulphuricum",
     "Nit-ac." => "Nitricum Acidum", "Nitric Acid" => "Nitricum Acidum",
@@ -102,7 +114,7 @@ class RemedyNormalizer
     "Op." => "Opium",
     "Petr." => "Petroleum",
     "Ph-ac." => "Phosphoricum Acidum", "Phos. Ac." => "Phosphoricum Acidum",
-    "Phos." => "Phosphorus", "Phos" => "Phosphorus",
+    "Phos." => "Phosphorus", "Phos" => "Phosphorus", "Phosphor" => "Phosphorus",
     "Phyt." => "Phytolacca Decandra", "Phytolacca" => "Phytolacca Decandra",
     "Plat." => "Platina",
     "Plb." => "Plumbum Metallicum",
@@ -114,6 +126,7 @@ class RemedyNormalizer
     "Rhod." => "Rhododendron Chrysanthum",
     "Rhus-t." => "Rhus Toxicodendron", "Rhus Tox." => "Rhus Toxicodendron", "Rhus Tox" => "Rhus Toxicodendron",
     "Rumx." => "Rumex Crispus",
+    "Robinia Pseudacacia" => "Robinia Pseudo-acacia", "Robinia Pseudoacacia" => "Robinia Pseudo-acacia",
     "Ruta" => "Ruta Graveolens",
     "Sabad." => "Sabadilla",
     "Sabin." => "Sabina",
@@ -128,7 +141,7 @@ class RemedyNormalizer
     "Staph." => "Staphysagria",
     "Stict." => "Sticta Pulmonaria",
     "Stram." => "Stramonium",
-    "Sulph." => "Sulphur", "Sulph" => "Sulphur", "Sulfur" => "Sulphur",
+    "Sulph." => "Sulphur", "Sulph" => "Sulphur",
     "Symph." => "Symphytum Officinale", "Symphytum" => "Symphytum Officinale",
     "Tab." => "Tabacum",
     "Thuj." => "Thuja Occidentalis", "Thuya" => "Thuja Occidentalis", "Thuya Occidentalis" => "Thuja Occidentalis",
@@ -139,28 +152,13 @@ class RemedyNormalizer
     "Zinc." => "Zincum Metallicum", "Zincum" => "Zincum Metallicum"
   }.freeze
 
-  # Pre-built case-insensitive lookup table — O(1) lookup instead of O(n)
-  # iteration on every call.
-  DOWNCASE_LOOKUP = ABBREVIATIONS.each_with_object({}) { |(k, v), h| h[k.downcase] = v }.freeze
-
+  # The name to store for any written one; a name we can't place stays as written.
   def self.normalize(name)
     return nil if name.blank?
-    normalized = name.strip
 
-    mapped = DOWNCASE_LOOKUP[normalized.downcase]
-    if mapped
-      Rails.logger.info("RemedyNormalizer: #{normalized.inspect} → #{mapped.inspect}") if mapped != normalized
-      return mapped
-    end
-
-    # Titlecase
-    normalized = normalized.split(/\s+/).map(&:capitalize).join(" ")
-
-    # Try fuzzy match against dictionary
-    matched = RemedyDictionary.find_match(normalized)
-    if matched && matched != normalized
-      Rails.logger.info("RemedyNormalizer: fuzzy #{normalized.inspect} → #{matched.inspect}")
-    end
-    matched || normalized
+    written = name.squish
+    matched = RemedyDictionary.find_match(written)
+    Rails.logger.info("RemedyNormalizer: #{written.inspect} → #{matched.inspect}") if matched && matched != written
+    matched || written.split.map(&:capitalize).join(" ")
   end
 end

@@ -1,0 +1,6 @@
+<%# Flips a recorded dose after a wrong tap. +label+ tells screen readers which dose. %>
+<% status = dose.taken? ? "skipped" : "taken" %>
+<% target = dose.reminder_id ? { reminder_id: dose.reminder_id } : { dose_event_id: dose.id } %>
+<%= button_to t("prescriptions.correct_dose.#{status}"), dose_events_path, params: { prescription_id: dose.prescription_id, status: status, **target },
+    "aria-label": "#{t("prescriptions.correct_dose.#{status}")}: #{label}", form_class: "print:hidden",
+    class: "text-xs text-stone-500 hover:text-stone-700 underline cursor-pointer" %>

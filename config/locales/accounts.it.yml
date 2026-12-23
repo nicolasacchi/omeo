@@ -1,0 +1,20 @@
+# Italian counterpart of accounts.en.yml.
+it:
+  devise_views:
+    links:
+      ask_for_reset_link: "Password dimenticata? Chiedi a chi gestisce Remedium in famiglia: può crearti un link per reimpostarla."
+  flash:
+    family_invites:
+      link_only: "Invito creato per %{email}. Condividi questo link: %{link}"
+    settings:
+      telegram_unlinked: "Telegram scollegato."
+  settings:
+    api_access:
+      locked: "Troppe password sbagliate. Riprova tra 15 minuti."
+    show:
+      account_section: "Il tuo account"
+      signed_in_as: "Hai effettuato l'accesso come %{email}"
+      edit_account: "Cambia email o password, elimina l'account"
+      telegram_bot_html: "Il bot è %{bot}."
+      telegram_unlink: "Scollega Telegram"
+      telegram_unlink_confirm: "Vuoi scollegare Telegram? Non riceverai più lì i promemoria e gli avvisi sulle scorte."

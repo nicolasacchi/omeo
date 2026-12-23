@@ -25,7 +25,7 @@ class Api::V1::RemindersTest < ActionDispatch::IntegrationTest
     assert_equal [ night.id, @reminder.id ], data.pluck("id")
     assert_equal({
       "id" => @reminder.id, "prescription_id" => @prescription.id,
-      "remedy" => { "id" => remedies(:belladonna).id, "display_name" => "Belladonna 30CH" },
+      "remedy" => { "id" => remedies(:belladonna).id, "display_name" => "Belladonna 30CH", "remaining_granules" => 65, "total_granules" => 80 },
       "member" => { "id" => family_members(:marco_member).id, "name" => "Marco" },
       "granules" => 3, "scheduled_at" => "2026-12-22T14:00:00+01:00", "delivered" => true, "outcome" => nil
     }, data.last)
@@ -96,7 +96,13 @@ class Api::V1::RemindersTest < ActionDispatch::IntegrationTest
     assert_equal [ "2026-12-22T15:00:00+01:00", false ], data.values_at("scheduled_at", "delivered")
 
     api :post, "/reminders/#{@reminder.id}/snooze", params: { minutes: 720 }
-    assert_equal "2026-12-23T02:30:00+01:00", data["scheduled_at"]
+    assert_equal "2026-12-23T03:00:00+01:00", data["scheduled_at"]
+  end
+
+  test "snooze postpones a reminder still to come from its own time" do
+    evening = @prescription.reminders.create!(scheduled_at: Time.zone.local(2026, 12, 22, 20))
+    api :post, "/reminders/#{evening.id}/snooze", params: { minutes: 60 }
+    assert_equal "2026-12-22T21:00:00+01:00", data["scheduled_at"]
   end
 
   test "snooze refuses other periods" do

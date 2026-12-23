@@ -39,9 +39,9 @@ class TelegramNotifier
     false
   end
 
-  # Takes the inline buttons off an already sent message.
-  def self.remove_keyboard(chat_id:, message_id:)
-    api.edit_message_reply_markup(chat_id: chat_id, message_id: message_id, reply_markup: { inline_keyboard: [] })
+  # Replaces the inline buttons of an already sent message; nil takes them off.
+  def self.replace_keyboard(chat_id:, message_id:, reply_markup: nil)
+    api.edit_message_reply_markup(chat_id: chat_id, message_id: message_id, reply_markup: reply_markup || { inline_keyboard: [] })
   rescue => e
     Rails.logger.warn("Telegram edit_message_reply_markup failed: #{e.message}")
   end
@@ -77,7 +77,7 @@ class TelegramNotifier
 
   # Builds a single-row two-button inline keyboard for Confirm/Cancel-style
   # prompts (pending prescription / adjustment summaries). callback_data values
-  # must be in Telegram::AiRouter::CALLBACK_ACTIONS -- presses are handled by
+  # must match Telegram::AiRouter::PROPOSAL_BUTTON -- presses are handled by
   # Telegram::Callbacks without ever going through the LLM.
   def self.confirm_cancel_keyboard(confirm_text:, cancel_text:, confirm_data:, cancel_data:)
     {

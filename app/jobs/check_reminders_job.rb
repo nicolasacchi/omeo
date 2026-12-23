@@ -1,14 +1,12 @@
 class CheckRemindersJob < ApplicationJob
   queue_as :default
 
-  MAX_DELIVERY_ATTEMPTS = 5
-
   def perform
     # A dose can be answered on the web before its reminder goes out (or while it
     # is snoozed); reminding anyway would invite a double dose.
     Reminder.due.where.missing(:dose_event)
       .includes(prescription: [ :remedy, :family_member, { user: [ :family, :push_subscriptions ] } ]).find_each do |reminder|
-      deliver_reminder(reminder)
+      deliver_reminder(reminder) unless reminder.retry_later?
     end
   end
 
@@ -16,44 +14,38 @@ class CheckRemindersJob < ApplicationJob
 
   # Claim the reminder up front (set delivered_at) so concurrent runs can't
   # double-send, then fan out across every channel the user currently has
-  # available (Telegram, web push) -- see Reminder#deliverable?. A reminder
-  # with NO available channel is left unclaimed (not even attempted): claiming
-  # or bumping delivery_attempts on it would either silently drop it forever
-  # (nothing to retry into) or burn through MAX_DELIVERY_ATTEMPTS before the
-  # user ever links Telegram / subscribes to push. Leave it due so a later run
-  # (after the user links/subscribes) can deliver it.
+  # available (Telegram, web push) -- see Reminder.channels_for. A reminder with
+  # NO available channel is left unclaimed (not even attempted), so a later run
+  # can deliver it once the user links Telegram or subscribes to push.
   #
-  # If every channel that was actually attempted fails, RELEASE the claim and
-  # bump delivery_attempts so the next 1-min run retries -- capped at
-  # MAX_DELIVERY_ATTEMPTS. A reminder that succeeds on at least one channel
-  # keeps its claim even if another channel failed: retrying would risk a
-  # duplicate notification on the channel that already got through.
+  # If every channel fails, RELEASE the claim: a reminder must never look
+  # delivered when it was not, and a later run retries it (Reminder#retry_later?).
+  # A reminder that succeeds on at least one channel keeps its claim even if
+  # another channel failed: retrying would risk a duplicate notification on the
+  # channel that already got through.
   def deliver_reminder(reminder)
-    return unless reminder.deliverable?
+    prescription = reminder.prescription
+    user = prescription.user
+    channels = Reminder.channels_for(user)
+    return if channels.empty?
 
     claimed = Reminder.where(id: reminder.id, delivered_at: nil).update_all(delivered_at: Time.current)
     return if claimed.zero?
 
-    prescription = reminder.prescription
-    user = prescription.user
+    sent = channels.map { |channel| deliver_on(channel, reminder, prescription, user) }
+    return if sent.any?
 
-    telegram_attempted = user.telegram_chat_id.present?
-    telegram_ok = telegram_attempted ? deliver_telegram(reminder, prescription, user) : false
+    Reminder.where(id: reminder.id).update_all(delivered_at: nil, delivery_attempts: reminder.delivery_attempts + 1)
+  end
 
-    push_attempted = reminder.push_deliverable?
-    push_ok = push_attempted ? deliver_web_push(reminder, prescription, user) : false
-
-    return if (telegram_attempted && telegram_ok) || (push_attempted && push_ok)
-
-    attempts = reminder.delivery_attempts + 1
-    if attempts < MAX_DELIVERY_ATTEMPTS
-      Reminder.where(id: reminder.id).update_all(delivered_at: nil, delivery_attempts: attempts)
-    else
-      Reminder.where(id: reminder.id).update_all(delivery_attempts: attempts)
-      Rails.logger.error("Reminder #{reminder.id} giving up after #{attempts} send attempts")
+  def deliver_on(channel, reminder, prescription, user)
+    case channel
+    when "telegram" then deliver_telegram(reminder, prescription, user)
+    when "web_push" then deliver_web_push(reminder, prescription, user)
     end
   rescue => e
-    Rails.logger.error("Reminder delivery failed for #{reminder.id}: #{e.class} #{e.message}")
+    Rails.logger.error("Reminder delivery on #{channel} failed for #{reminder.id}: #{e.class} #{e.message}")
+    false
   end
 
   def deliver_telegram(reminder, prescription, user)

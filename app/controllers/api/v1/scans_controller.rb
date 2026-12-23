@@ -14,7 +14,7 @@ module Api
       before_action :set_scan, except: [ :index, :create ]
 
       def index
-        scope = current_family.scan_sessions.preload(:scan_items, :image_attachment).order(created_at: :desc, id: :desc)
+        scope = current_family.scan_sessions.preload(:scan_items, image_attachment: :blob).order(created_at: :desc, id: :desc)
         if params[:status].present?
           unless ScanSession.statuses.key?(params[:status])
             return render_invalid("status", "must be one of #{ScanSession.statuses.keys.join(", ")}")
@@ -76,7 +76,7 @@ module Api
 
         render_data({
           scan: Api::ScanJson.call(@scan, items: true),
-          added: merged.uniq.map { |remedy| Api::RemedyJson.brief(remedy) }
+          added: merged.tally.map { |remedy, tubes| Api::RemedyJson.brief(remedy).merge(tubes: tubes) }
         })
       end
 

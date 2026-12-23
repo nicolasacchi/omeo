@@ -1,0 +1,5 @@
+# Stock adjustment types written by the stock rules in Remedy.
+en:
+  inventory_adjustments:
+    types:
+      finished: "Finished"

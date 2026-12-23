@@ -91,9 +91,9 @@ class TelegramNotifierTest < ActiveSupport::TestCase
     assert sent.none? { |m| m.key?(:reply_markup) }
   end
 
-  test "remove_keyboard swallows API errors instead of raising" do
+  test "replace_keyboard swallows API errors instead of raising" do
     with_failing_api(:edit_message_reply_markup) do
-      assert_nothing_raised { TelegramNotifier.remove_keyboard(chat_id: "1", message_id: 2) }
+      assert_nothing_raised { TelegramNotifier.replace_keyboard(chat_id: "1", message_id: 2) }
     end
   end
 

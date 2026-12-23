@@ -3,12 +3,12 @@ class User < ApplicationRecord
          :recoverable, :rememberable, :validatable, :lockable
 
   belongs_to :family, optional: true
-  has_many :scan_sessions, dependent: :destroy
-  # Nullify, not destroy: a self-delete must never cascade into OTHER family
-  # members' prescriptions/reminders or the inventory-adjustment audit trail.
-  # user_id is nullable on both tables specifically so the record (and its
-  # dependents, e.g. Prescription's reminders) survive with a nil creator.
+  # Nullify, not destroy: deleting an account removes the login, never what the
+  # family shares. These records survive with everything below them (reminders,
+  # photos, tubes still to identify) and a nil creator.
+  has_many :scan_sessions, dependent: :nullify
   has_many :prescriptions, dependent: :nullify
+  has_many :dose_events, dependent: :nullify
   has_many :inventory_adjustments, dependent: :nullify
   has_many :telegram_conversations, dependent: :destroy
   # Browser push subscriptions are device-specific credentials with no shared
@@ -36,6 +36,19 @@ class User < ApplicationRecord
   # persisted.
   validates :locale, inclusion: { in: %w[en it] }
 
+  # Devise's lock also ends open sessions: whoever knows the e-mail could keep
+  # its owner signed out with wrong passwords. Here it stops only password
+  # checks, the ones that pass a block; a session or a "remember me" cookie
+  # proves an earlier sign-in and goes on.
+  def active_for_authentication? = true
+
+  def valid_for_authentication?
+    block_given? ? super : true
+  end
+
+  # For account:reset_link; Devise itself only sends the token by e-mail.
+  def issue_password_reset_token! = set_reset_password_token
+
   def telegram_linked?
     telegram_chat_id.present?
   end
@@ -45,7 +58,11 @@ class User < ApplicationRecord
     telegram_link_token
   end
 
-  def clear_telegram_link_token!
-    update!(telegram_link_token: nil) if telegram_link_token.present?
+  def unlink_telegram!
+    transaction do
+      update!(telegram_chat_id: nil, telegram_link_token: nil)
+      # The conversations of POST /api/v1/ask have no chat and stay.
+      telegram_conversations.where.not(chat_id: nil).destroy_all
+    end
   end
 end

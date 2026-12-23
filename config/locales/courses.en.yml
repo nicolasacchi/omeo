@@ -1,0 +1,47 @@
+# Prescribed courses: plan summary, reminder delivery warnings, dose corrections.
+en:
+  activerecord:
+    attributes:
+      prescription:
+        days: "Days"
+    errors:
+      models:
+        prescription:
+          attributes:
+            days:
+              already_used:
+                one: "must be at least %{minimum}: %{count} granule of this course is already used"
+                other: "must be at least %{minimum}: %{count} granules of this course are already used"
+  time:
+    formats:
+      dose: "%b %-d, %H:%M"
+  prescriptions:
+    protocol:
+      summary: "%{granules}, %{times} for %{days} (%{total} in all)"
+      granules:
+        one: "%{count} granule"
+        other: "%{count} granules"
+      times:
+        one: "once a day"
+        other: "%{count} times a day"
+      days:
+        one: "%{count} day"
+        other: "%{count} days"
+    reminder_recipient:
+      you: "Reminders cannot reach you yet: connect Telegram or turn on notifications in this browser."
+      other: "Reminders go to %{user}, who has neither Telegram nor browser notifications set up."
+      nobody: "Nobody gets these reminders: whoever created this prescription deleted their account."
+      settings: "Open settings"
+    correct_dose:
+      taken: "Change to taken"
+      skipped: "Change to skipped"
+    show:
+      recorded_doses: "Recorded doses"
+  dashboard:
+    index:
+      undelivered_title:
+        one: "%{count} reminder from the last 24 hours was not delivered."
+        other: "%{count} reminders from the last 24 hours were not delivered."
+      undelivered_check: "Check whether the doses were taken and record them."
+      undelivered_no_channel: "You have neither Telegram nor browser notifications set up."
+      undelivered_cta: "Open settings"

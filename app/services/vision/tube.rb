@@ -72,7 +72,7 @@ module Vision
     # an unclear name stays as written, because fragments match wrong remedies.
     def to_h
       {
-        remedy_name: (RemedyDictionary.find_match(raw_name) unless unclear?) || raw_name,
+        remedy_name: (RemedyNormalizer.normalize(raw_name) unless unclear?) || raw_name,
         potency: (potency if valid_potency?),
         scale: (scale if valid_scale?),
         brand: brand,

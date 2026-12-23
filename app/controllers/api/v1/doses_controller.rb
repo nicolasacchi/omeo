@@ -21,6 +21,15 @@ module Api
         render_data({ dose: DoseJson.call(dose), progress: PrescriptionJson.progress(@prescription) }, status: :created)
       end
 
+      # For a dose recorded by mistake. A reminder it answered is open again.
+      # What a cancelled course used is settled, so its doses stay.
+      def destroy
+        raise Prescription::NotActive if @prescription.cancelled?
+
+        @prescription.dose_events.find(params[:id]).destroy!
+        render_data({ deleted: true, progress: PrescriptionJson.progress(@prescription) })
+      end
+
       private
 
       def set_prescription

@@ -9,10 +9,11 @@ module Api
       GRANULES = 0..1_000_000
 
       before_action :validate_filters, only: :index
-      before_action :set_remedy, only: [ :show, :update, :destroy ]
+      before_action :set_remedy, only: [ :show, :update, :destroy, :finish ]
 
       def index
-        render_page(sorted(filtered(current_family.remedies.preload(:family)))) { |remedy| RemedyJson.call(remedy) }
+        remedies = current_family.remedies.preload(:family, active_prescriptions: { dose_events: :reminder })
+        render_page(sorted(filtered(remedies))) { |remedy| RemedyJson.call(remedy) }
       end
 
       def show
@@ -44,8 +45,16 @@ module Api
         if @remedy.destroy
           render_data({ deleted: true })
         else
-          render_error :conflict, "in_use", "#{@remedy.display_name} has prescriptions or adjustments and cannot be deleted."
+          render_error :conflict, "in_use", "#{@remedy.display_name} has prescriptions or adjustments and cannot be deleted. " \
+            "If its last tube is empty, finish it instead: POST /remedies/#{@remedy.id}/finish keeps the history."
         end
+      end
+
+      def finish
+        @remedy.finish!(user: current_user)
+        render_data RemedyJson.call(@remedy)
+      rescue Remedy::RunningCourse => error
+        render_error :conflict, "in_use", "#{error.message}.", details: { prescription_ids: @remedy.active_prescriptions.ids }
       end
 
       private

@@ -77,6 +77,25 @@ class ScanSessionsControllerTest < ActionDispatch::IntegrationTest
     assert_select "a[href=?] img", scan_session_path(newer)
   end
 
+  test "index points out the scans with unclear tubes, also those already confirmed, and their total" do
+    get scan_sessions_url
+    assert_select "main p", text: /still unclear/, count: 0
+
+    2.times { unclear_tube(scan_sessions(:pending_scan)) }
+    confirmed = families(:rossi).scan_sessions.create!(user: users(:marco), status: :confirmed)
+    unclear_tube(confirmed)
+    unclear_tube(families(:rossi).scan_sessions.create!(user: users(:marco), status: :cancelled))
+    unclear_tube(scan_sessions(:bianchi_scan))
+
+    get scan_sessions_url
+    assert_select "main p", text: /3 tubes are still unclear/ do
+      assert_select "a[href=?]", scan_session_path(confirmed)
+    end
+    assert_select "a[href=?] span", scan_session_path(scan_sessions(:pending_scan)), text: "2 unclear tubes"
+    assert_select "a[href=?] span", scan_session_path(confirmed), text: "1 unclear tube"
+    assert_select "span", text: /unclear tube/, count: 2
+  end
+
   test "index is paginated" do
     now = Time.current
     ScanSession.insert_all!(Array.new(Pagy::OPTIONS[:limit] + 1) {
@@ -175,6 +194,17 @@ class ScanSessionsControllerTest < ActionDispatch::IntegrationTest
     assert_equal I18n.t("flash.scan_sessions.confirmed", added: 1), flash[:notice]
   end
 
+  test "confirm only_new adds a tube of a finished remedy" do
+    remedies(:nux_vomica).finish!(user: users(:marco))
+    session = scan_with_known_and_new_items
+    session.scan_items.create!(remedy_name: "Nux Vomica", potency: "200", scale: "K", estimated_granules: 80)
+
+    patch confirm_scan_session_url(session), params: { only_new: 1 }
+
+    assert_equal [ 80, 80 ], remedies(:nux_vomica).reload.values_at(:remaining_granules, :total_granules)
+    assert_equal 65, remedies(:belladonna).reload.remaining_granules
+  end
+
   test "plain confirm also adds granules to remedies already in inventory" do
     session = scan_with_known_and_new_items
 
@@ -271,11 +301,95 @@ class ScanSessionsControllerTest < ActionDispatch::IntegrationTest
     assert_select "p", text: I18n.t("scan_sessions.show.confirmed_unclear", count: 1)
   end
 
+  test "show puts the tubes to check first and keeps the numbers used on Telegram" do
+    clear, low_confidence = scan_items(:item_one), scan_items(:item_low_conf)
+    items = [ clear, low_confidence, unclear_tube(scan_sessions(:pending_scan)) ].sort_by(&:id)
+
+    get scan_session_url(scan_sessions(:pending_scan))
+
+    expected = (items - [ clear ]) + [ clear ]
+    assert_equal expected.map { |item| "scan_item_#{item.id}" }, css_select("tr[id^=scan_item_]").map { |row| row["id"] }
+    items.each.with_index(1) do |item, number|
+      assert_select "#number_scan_item_#{item.id}", text: number.to_s
+      assert_select "#scan_item_#{item.id} [data-inline-edit-target=field]", count: 6
+    end
+  end
+
+  test "show mentions corrections by number only for a scan sent through Telegram" do
+    session = scan_sessions(:pending_scan)
+    { web: 0, api: 0, telegram: 1 }.each do |source, count|
+      session.update!(source: source)
+      get scan_session_url(session)
+      assert_select "p", { text: I18n.t("scan_sessions.show.telegram_numbers"), count: count }, source.to_s
+    end
+  end
+
+  test "the photo on the review page opens larger" do
+    session = scan_sessions(:pending_scan)
+    attach_photo(session)
+
+    get scan_session_url(session)
+    assert_select "a[target=_blank][href*='/rails/active_storage/'] img"
+  end
+
+  test "a photo too large to decode is never shown and can't be analyzed again" do
+    session = failed_scan_with_photo
+    session.image.blob.update!(metadata: { too_large: true })
+
+    get scan_session_url(session)
+    assert_match I18n.t("scan_sessions.show.failed_too_large"), response.body
+    assert_select "form[action=?]", retry_scan_session_path(session), count: 0
+    assert_no_enqueued_jobs(only: ProcessScanJob) { patch retry_scan_session_url(session) }
+
+    session.update!(status: :pending_review)
+    [ scan_session_url(session), scan_sessions_url ].each do |url|
+      get url
+      assert_response :success
+      assert_select "main img", count: 0
+    end
+  end
+
+  test "the new scan page lets the person choose between camera and gallery" do
+    get new_scan_session_url
+    assert_select "input[type=file][accept='image/*']:not([capture])"
+  end
+
+  test "a confirmed scan lists only its unclear tubes, each with a form" do
+    session = scan_sessions(:pending_scan)
+    unclear = unclear_tube(session, note: "green <cap>", potency: "30")
+    session.confirm_and_merge!
+
+    get scan_session_url(session)
+    assert_select "form[action=?]", identify_scan_item_path(unclear), count: 1 do
+      assert_select "input[name='scan_item[remedy_name]'][value=?]", "Vomica"
+      assert_select "input[name='scan_item[potency]'][value=?]", "30"
+      assert_select "select[name='scan_item[scale]'] option[selected]", count: 0
+      assert_select "input[name='scan_item[brand]']"
+    end
+    assert_select "#scan_item_#{unclear.id} p", text: "green <cap>"
+    assert_select "form[action=?] input[name=_method][value=delete]", scan_item_path(unclear)
+    assert_select "#scan_item_#{scan_items(:item_one).id}", count: 0
+  end
+
+  test "a scan whose author deleted their account can be reviewed and confirmed by the family" do
+    session = scan_with_known_and_new_items
+    session.update_column(:user_id, nil)
+
+    [ scan_sessions_url, scan_session_url(session) ].each do |url|
+      get url
+      assert_response :success
+    end
+    patch confirm_scan_session_url(session)
+
+    assert session.reload.confirmed?
+    assert_equal 65 + 80, remedies(:belladonna).reload.remaining_granules
+  end
+
   test "show renders an item without a confidence" do
     scan_items(:item_one).update_column(:confidence, nil)
     get scan_session_url(scan_sessions(:pending_scan))
     assert_response :success
-    assert_select "#scan_item_#{scan_items(:item_one).id} td", text: "—"
+    assert_select "#scan_item_#{scan_items(:item_one).id} span", text: "—"
   end
 
   test "show offers a retry for failed and empty scans that still have their photo" do
@@ -337,6 +451,10 @@ class ScanSessionsControllerTest < ActionDispatch::IntegrationTest
   end
 
   private
+
+  def unclear_tube(session, **attributes)
+    session.scan_items.create!(remedy_name: "Vomica", unclear: true, **attributes)
+  end
 
   def attach_photo(session)
     session.image.attach(io: StringIO.new("fake-jpeg"), filename: "t.jpg", content_type: "image/jpeg")

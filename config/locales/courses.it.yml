@@ -1,0 +1,47 @@
+# Italian counterpart of courses.en.yml.
+it:
+  activerecord:
+    attributes:
+      prescription:
+        days: "Giorni"
+    errors:
+      models:
+        prescription:
+          attributes:
+            days:
+              already_used:
+                one: "devono essere almeno %{minimum}: %{count} granulo di questa cura è già stato usato"
+                other: "devono essere almeno %{minimum}: %{count} granuli di questa cura sono già stati usati"
+  time:
+    formats:
+      dose: "%d/%m, %H:%M"
+  prescriptions:
+    protocol:
+      summary: "%{granules}, %{times} per %{days} (%{total} in tutto)"
+      granules:
+        one: "%{count} granulo"
+        other: "%{count} granuli"
+      times:
+        one: "una volta al giorno"
+        other: "%{count} volte al giorno"
+      days:
+        one: "%{count} giorno"
+        other: "%{count} giorni"
+    reminder_recipient:
+      you: "Per ora i promemoria non possono raggiungerti: collega Telegram o attiva le notifiche in questo browser."
+      other: "I promemoria vanno a %{user}, che non ha collegato Telegram né attivato le notifiche del browser."
+      nobody: "Nessuno riceve questi promemoria: chi ha creato la prescrizione ha eliminato il suo account."
+      settings: "Apri le impostazioni"
+    correct_dose:
+      taken: "Segna come presa"
+      skipped: "Segna come saltata"
+    show:
+      recorded_doses: "Dosi registrate"
+  dashboard:
+    index:
+      undelivered_title:
+        one: "%{count} promemoria delle ultime 24 ore non è stato consegnato."
+        other: "%{count} promemoria delle ultime 24 ore non sono stati consegnati."
+      undelivered_check: "Controlla se le dosi sono state prese e registrale."
+      undelivered_no_channel: "Non hai collegato Telegram né attivato le notifiche del browser."
+      undelivered_cta: "Apri le impostazioni"

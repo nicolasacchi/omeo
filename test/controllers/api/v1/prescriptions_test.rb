@@ -52,6 +52,14 @@ class Api::V1::PrescriptionsTest < ActionDispatch::IntegrationTest
     progress = data.to_h { |row| [ row["id"], row["progress"] ] }
     assert_equal({ "taken" => 2, "skipped" => 1, "scheduled" => 9, "adherence_percent" => 22 }, progress[@prescription.id])
     assert_equal({ "taken" => 1, "skipped" => 0, "scheduled" => 4, "adherence_percent" => 25 }, progress[prescriptions(:completed_nux).id])
+    assert_equal({ @prescription.id => 6, prescriptions(:completed_nux).id => 8 }, data.to_h { |row| row.values_at("id", "used_granules") })
+  end
+
+  test "index counts the reminders of every row in one query" do
+    2.times { |hours| @prescription.reminders.create!(scheduled_at: hours.hours.from_now) }
+
+    assert_queries_match(/FROM "reminders"/, count: 1) { api :get, "/prescriptions" }
+    assert_equal({ @prescription.id => 2, prescriptions(:completed_nux).id => 0 }, data.to_h { |row| row.values_at("id", "reminders_scheduled") })
   end
 
   test "show returns the whole prescription with its reminders" do
@@ -61,11 +69,11 @@ class Api::V1::PrescriptionsTest < ActionDispatch::IntegrationTest
     assert_response :ok
     assert_equal({
       "id" => @prescription.id, "status" => "active",
-      "remedy" => { "id" => @remedy.id, "display_name" => "Belladonna 30CH" },
+      "remedy" => { "id" => @remedy.id, "display_name" => "Belladonna 30CH", "remaining_granules" => 65, "total_granules" => 80 },
       "member" => { "id" => family_members(:marco_member).id, "name" => "Marco" },
-      "granules_per_dose" => 3, "doses_per_day" => 3, "days" => 3, "total_granules" => 27,
+      "granules_per_dose" => 3, "doses_per_day" => 3, "days" => 3, "total_granules" => 27, "used_granules" => 0,
       "started_at" => "2026-12-22T12:00:00+01:00", "ends_at" => "2026-12-25T12:00:00+01:00",
-      "reminders_enabled" => false, "reminder_times" => [],
+      "reminders_enabled" => false, "reminder_times" => [], "reminders_scheduled" => 1,
       "progress" => { "taken" => 0, "skipped" => 0, "scheduled" => 9, "adherence_percent" => 0 },
       "created_by" => "marco@test.com"
     }, data.except("created_at", "reminders"))
@@ -128,14 +136,15 @@ class Api::V1::PrescriptionsTest < ActionDispatch::IntegrationTest
     assert_equal 65, @remedy.reload.remaining_granules
   end
 
-  test "create normalizes reminder times and schedules the ones still to come" do
+  test "create normalizes reminder times and schedules one reminder per dose" do
     create_prescription(days: 2, reminder_times: [ "20:00", "8:00", "08:00" ])
 
     assert_response :created
     assert_equal true, data.sole["reminders_enabled"]
     assert_equal [ "08:00", "20:00" ], data.sole["reminder_times"]
     scheduled = Prescription.find(data.sole["id"]).reminders.order(:scheduled_at).map { |r| r.scheduled_at.strftime("%d %H:%M") }
-    assert_equal [ "22 20:00", "23 08:00", "23 20:00" ], scheduled
+    assert_equal [ "22 20:00", "23 08:00", "23 20:00", "24 08:00" ], scheduled
+    assert_equal 4, data.sole["reminders_scheduled"]
   end
 
   test "create picks sensible times for reminders without any" do
@@ -244,6 +253,22 @@ class Api::V1::PrescriptionsTest < ActionDispatch::IntegrationTest
     assert_equal 12, remedies(:nux_vomica).reload.remaining_granules
   end
 
+  test "update of a running course books only what is still to be taken" do
+    travel 1.day # 9 used, 18 booked
+    patch_prescription(granules_per_dose: 5)
+    assert_equal [ 39, 9, 5 ], data.values_at("total_granules", "used_granules", "granules_per_dose")
+    assert_equal 53, data["remedy"]["remaining_granules"]
+
+    patch_prescription(remedy_id: remedies(:nux_vomica).id)
+    assert_response :conflict
+    assert_equal({ "available" => [ 12 ], "needed" => [ 30 ] }, error["details"])
+
+    travel 1.day
+    patch_prescription(days: 1)
+    assert_response :unprocessable_entity
+    assert_equal [ "must be at least 2: 24 granules of this course are already used" ], error["details"]["days"]
+  end
+
   test "update validates like create and stays inside the family" do
     patch_prescription(days: nil)
     assert_response :unprocessable_entity
@@ -260,6 +285,7 @@ class Api::V1::PrescriptionsTest < ActionDispatch::IntegrationTest
     api :post, "/prescriptions/#{@prescription.id}/cancel"
     assert_response :ok
     assert_equal "cancelled", data["status"]
+    assert_equal 12, data["used_granules"], "only 15 of the 27 granules fit back"
     assert_equal 80, @remedy.reload.remaining_granules
     assert_equal users(:marco), @remedy.inventory_adjustments.prescription_cancelled.last.user
 

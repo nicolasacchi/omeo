@@ -91,7 +91,6 @@ it:
       adjustment_history: "Cronologia modifiche"
     edit:
       title: "Modifica %{name}"
-      remaining_label: "Granuli rimanenti"
       brands_label: "Marche"
       brands_placeholder: "Boiron, Cemon Dynamis"
       save: "Salva"
@@ -117,7 +116,9 @@ it:
       new: "Nuova prescrizione"
       for: "Per %{name}"
       started: "Iniziata il %{date}"
-      deducted: "%{granules}g scalati"
+      deducted:
+        one: "%{count} granulo scalato"
+        other: "%{count} granuli scalati"
       represcribe: "Riprescrivi"
       represcribe_aria: "Riprescrivi %{name}"
       empty_title: "Nessuna prescrizione ancora"

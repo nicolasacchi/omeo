@@ -36,7 +36,7 @@ class PrescriptionsController < ApplicationController
   def create
     remedy = current_family.remedies.find(prescription_params[:remedy_id])
     members = resolve_family_members(prescription_params[:family_member_ids])
-    attrs = prescription_params.except(:remedy_id, :family_member_ids).to_h.symbolize_keys
+    attrs = plan_attributes
 
     @prescription = Prescription.new(remedy: remedy, family_member: members.first, **attrs)
 
@@ -63,6 +63,7 @@ class PrescriptionsController < ApplicationController
   # is needed, and no CSP-restricted inline script is invoked.
   def show
     @print_mode = params[:print].present?
+    @doses = @prescription.dose_events.recent
   end
 
   def edit
@@ -73,7 +74,7 @@ class PrescriptionsController < ApplicationController
     # A Prescription has exactly one family_member; if the (shared) multi-select
     # form yields more than one id during an edit, only the first is honored.
     @prescription.revise!(
-      **prescription_params.except(:remedy_id, :family_member_ids).to_h.symbolize_keys,
+      **plan_attributes,
       remedy: current_family.remedies.find(prescription_params[:remedy_id]),
       family_member: resolve_family_members(prescription_params[:family_member_ids]).first
     )
@@ -146,6 +147,14 @@ class PrescriptionsController < ApplicationController
       :remedy_id, :granules_per_dose,
       :doses_per_day, :days, :reminders_enabled, reminder_times: [], family_member_ids: []
     )
+  end
+
+  # Everything but the remedy and the members. An empty or repeated time would
+  # schedule a reminder no dose was deducted for.
+  def plan_attributes
+    attributes = prescription_params.except(:remedy_id, :family_member_ids).to_h.symbolize_keys
+    attributes[:reminder_times] = attributes[:reminder_times].compact_blank.uniq.sort if attributes.key?(:reminder_times)
+    attributes
   end
 
   # --- CSV export (full history; no pagination) ---

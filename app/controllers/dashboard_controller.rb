@@ -17,6 +17,8 @@ class DashboardController < ApplicationController
     @scans_to_review = current_family.scan_sessions.pending_review.order(created_at: :desc).to_a
     @todays_reminders = todays_reminders
     @unrecorded_doses_count = @todays_reminders.count { |reminder| reminder.dose_event.nil? }
+    @undelivered_reminders_count = Reminder.undelivered.where(prescriptions: { family_id: current_family.id }).count
+    @reminder_channels = Reminder.channels_for(current_user)
     @recent_activity = ActivityFeed.recent(current_family, limit: RECENT_ACTIVITY_PREVIEW_LIMIT)
     @has_remedies = current_family.remedies.exists?
   end

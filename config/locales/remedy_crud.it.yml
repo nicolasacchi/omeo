@@ -5,10 +5,7 @@ it:
       created: "%{name} aggiunto all'inventario."
   remedies:
     errors:
-      # Defense-in-depth message for the rare RecordNotUnique race (the
-      # uniqueness validation already catches the common case with a
-      # field-level error on :name via the standard error_messages partial).
-      duplicate: "Esiste già un rimedio con questo nome, potenza e scala per la tua famiglia. Modifica invece le sue scorte, oppure cambia potenza/scala."
+      duplicate: "%{name} è già nell'inventario. Aggiorna le sue scorte, oppure cambia potenza o scala."
     index:
       new_button: "Nuovo rimedio"
     new:

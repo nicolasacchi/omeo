@@ -6,7 +6,7 @@ module Api
       # The shopping list: remedies running low plus those someone asked for.
       def index
         remedies = current_family.remedies.to_restock(current_family.low_stock_threshold_percent)
-          .preload(:family).order(:name, :potency, :scale)
+          .preload(:family, active_prescriptions: { dose_events: :reminder }).order(:name, :potency, :scale)
         estimates = Hash.new { |cache, brand| cache[brand] = BrandDefault.estimate_granules(brand) }
 
         render_page(remedies) do |remedy|

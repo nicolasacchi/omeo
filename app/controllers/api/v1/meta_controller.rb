@@ -24,6 +24,7 @@ module Api
         "remedies#create" => "Add a remedy to the inventory",
         "remedies#update" => "Edit a remedy; to change its stock prefer an adjustment",
         "remedies#destroy" => "Delete a remedy without prescriptions or adjustments",
+        "remedies#finish" => "The last tube is empty and will not be bought again; the history stays",
         "adjustments#index" => "Stock changes of a remedy, newest first",
         "adjustments#create" => "Correct a remedy's stock, leaving an audit trail",
         "tubes#create" => "Add newly bought tubes to a remedy",
@@ -38,6 +39,7 @@ module Api
         "prescriptions#cancel" => "Cancel a prescription and return its unused granules",
         "doses#index" => "Doses recorded for a prescription",
         "doses#create" => "Record a dose as taken or skipped",
+        "doses#destroy" => "Remove a dose recorded by mistake; the reminder it answered is open again",
         "reminders#index" => "Reminders of a day (?date=, ?open=true)",
         "reminders#outcome" => "Answer a reminder: taken or skipped",
         "reminders#snooze" => "Deliver a reminder again later",
@@ -73,6 +75,7 @@ module Api
           user: { id: current_user.id, email: current_user.email, locale: current_user.locale },
           family: family_json,
           token: { name: current_token.name, access: current_token.access },
+          reminder_channels: Reminder.channels_for(current_user),
           counts: counts
         })
       end
@@ -118,7 +121,8 @@ module Api
           active_prescriptions: current_family.prescriptions.active.count,
           scans_to_review: current_family.scan_sessions.pending_review.count,
           unclear_tubes: ScanItem.to_identify(current_family).count,
-          doses_open_today: doses_open_today
+          doses_open_today: doses_open_today,
+          reminders_undelivered: Reminder.undelivered.where(prescriptions: { family_id: current_family.id }).count
         }
       end
 

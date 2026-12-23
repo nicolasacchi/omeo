@@ -1,0 +1,7 @@
+<%= render "devise/shared/error_messages", resource: remedy %>
+<% if (existing = duplicate_of(remedy)) %>
+  <p class="p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
+    <%= t("remedies.errors.duplicate", name: existing.display_name) %>
+    <%= link_to t("remedies.errors.open_existing", name: existing.display_name), remedy_path(existing), class: "font-medium underline" %>
+  </p>
+<% end %>

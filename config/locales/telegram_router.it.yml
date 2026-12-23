@@ -9,15 +9,14 @@ it:
       prescription:
         summary_reminders: "⏰ Promemoria alle: %{times}"
         reminders_scheduled: "⏰ Te lo ricorderò alle: %{times}"
-        reminders_all_past: "⏰ Nessun promemoria: gli orari scelti (%{times}) sono già passati per questa cura."
       shopping_list:
         header: "Lista della spesa (%{total})"
         empty: "Niente da comprare: la lista della spesa è vuota."
         more: "…e altri %{count}. Trovi la lista completa nell'app web."
         added: "🛒 %{remedy} aggiunto alla lista della spesa."
       add_tube:
-        summary: "Nuovo tubo\n\n%{remedy}\nTubi: %{tubes}, granuli aggiunti: %{granules}\n%{before}g → %{after}g"
-        added: "Tubo aggiunto!\n%{remedy}: %{remaining}/%{total}g (%{delta}g)"
+        summary: "Nuovo tubo\n\n%{remedy}\nTubi: %{tubes}, granuli aggiunti: %{granules}\n%{before} → %{after} granuli"
+        added: "Tubo aggiunto!\n%{remedy}: %{remaining}/%{total} granuli (%{delta})"
         unknown_hint: "Per aggiungerlo mandami una foto del tubo oppure crealo dall'app web."
       location:
         which: "Dove tieni %{remedy}?"

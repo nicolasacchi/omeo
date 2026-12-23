@@ -86,6 +86,25 @@ class UsersRegistrationsControllerTest < ActionDispatch::IntegrationTest
     assert Reminder.exists?(reminder.id)
   end
 
+  test "deleting your account leaves the family its doses, scans, photos and tubes to identify" do
+    marco = users(:marco)
+    dose = prescriptions(:active_belladonna).dose_events.create!(family: families(:rossi), user: marco, status: :taken, source: :web)
+    scan = families(:rossi).scan_sessions.create!(user: marco, status: :pending_review)
+    scan.image.attach(io: StringIO.new("photo"), filename: "tray.jpg", content_type: "image/jpeg")
+    unclear = scan.scan_items.create!(remedy_name: "Natr", unclear: true)
+    marco.telegram_conversations.create!(chat_id: "1", flow: "scan_correction", scan_session: scan, expires_at: 1.hour.from_now)
+
+    sign_in marco
+    delete user_registration_path
+
+    assert_redirected_to root_path
+    assert_not User.exists?(marco.id)
+    assert_nil dose.reload.user_id
+    assert_nil scan.reload.user_id
+    assert scan.image.attached?
+    assert_includes ScanItem.to_identify(families(:rossi)), unclear
+  end
+
   test "deleting your account does not touch other family members' own data" do
     marco_id = users(:marco).id
     sofia_id = users(:sofia).id
@@ -114,6 +133,28 @@ class UsersRegistrationsControllerTest < ActionDispatch::IntegrationTest
     post user_session_path, params: { user: { email: marco.email, password: "password123" } }
     get remedies_path
     assert_redirected_to new_user_session_path
+  end
+
+  test "a stranger's wrong passwords do not sign the owner out" do
+    marco = users(:marco)
+    post user_session_path, params: { user: { email: marco.email, password: "password123", remember_me: "1" } }
+
+    stranger = open_session
+    10.times { stranger.post user_session_path, params: { user: { email: marco.email, password: "wrong-password" } } }
+    assert marco.reload.access_locked?
+
+    get remedies_path
+    assert_response :success
+
+    # A phone that restarted the browser has only the "remember me" cookie left.
+    cookies.delete("_remedium_session")
+    get remedies_path
+    assert_response :success
+
+    assert marco.reload.access_locked?
+    stranger.post user_session_path, params: { user: { email: marco.email, password: "password123" } }
+    stranger.get remedies_path
+    stranger.assert_redirected_to new_user_session_path
   end
 
   test "does not lock the account before the maximum attempts is reached" do

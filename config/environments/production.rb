@@ -60,10 +60,9 @@ Rails.application.configure do
   # reset). Must be https since the app is force_ssl behind the proxy.
   config.action_mailer.default_url_options = { host: ENV.fetch("APP_DOMAIN", "homeo.scc.im"), protocol: "https" }
 
-  # Devise :recoverable is enabled, so password-reset mail must actually go out.
-  # Configure SMTP only when an outbound server is provided via env; otherwise
-  # disable delivery so a missing server can't crash boot (ENV.fetch at load) or
-  # raise on every reset attempt by silently dialing localhost:25.
+  # Mail goes out only when an SMTP server is configured. Without one the app
+  # offers no e-mail (ApplicationController#mail_deliverable?) and password
+  # reset links come from `bin/rails "account:reset_link[email]"`.
   if ENV["SMTP_ADDRESS"].present?
     config.action_mailer.delivery_method = :smtp
     config.action_mailer.perform_deliveries = true

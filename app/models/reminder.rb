@@ -14,51 +14,63 @@ class Reminder < ApplicationRecord
     joins(:prescription).where.not(prescriptions: { status: :cancelled })
       .where(delivered_at: nil, scheduled_at: STALE_AFTER.ago..Time.current)
   }
-  scope :pending, -> { where(delivered_at: nil) }
+  # Lately nobody was told about these doses, and nobody has recorded them. The
+  # first minutes don't count: the job runs once a minute.
+  scope :undelivered, -> {
+    joins(:prescription).where.missing(:dose_event)
+      .where.not(prescriptions: { status: :cancelled })
+      .where(delivered_at: nil, scheduled_at: 24.hours.ago..5.minutes.ago)
+  }
+
+  # The ways a reminder can reach +user+ right now. Nil is the creator who
+  # deleted their account. The `channel` column plays no part in this.
+  def self.channels_for(user)
+    channels = []
+    return channels unless user
+
+    channels << "telegram" if user.telegram_linked?
+    # `any?` (not `exists?`) uses the push_subscriptions CheckRemindersJob preloads.
+    channels << "web_push" if WebPushConfig.configured? && user.push_subscriptions.any?
+    channels
+  end
 
   def delivered?
     delivered_at.present?
   end
 
-  def deliver!
-    update!(delivered_at: Time.current)
+  # The time in the plan this reminder stands for, wherever snoozing moved it.
+  def planned_at
+    snoozed_from || scheduled_at
+  end
+
+  def snoozed?
+    snoozed_from.present? && !delivered?
+  end
+
+  # After failed sends the next one waits 1, 3, 7, 15... minutes from the
+  # scheduled time, until STALE_AFTER ends it.
+  def retry_later?
+    (scheduled_at + (2**delivery_attempts - 1).minutes).future?
   end
 
   # Logs this dose as taken/skipped. One outcome per reminder: answering again
-  # corrects it instead of logging a second dose.
+  # corrects it, at its original time, instead of logging a second dose.
   def record_outcome!(status:, user:, source:)
     event = dose_event || build_dose_event(prescription: prescription, family: prescription.family)
-    event.update!(status: status, user: user, source: source, recorded_at: Time.current)
+    event.update!(status: status, user: user, source: source)
     event
   rescue ActiveRecord::RecordNotUnique
     reload_dose_event
     retry
   end
 
-  # Delivers the same reminder again after +period+.
+  # Delivers the reminder +period+ later: than now, or than its own time when
+  # that is still to come.
   def snooze!(period)
-    update!(scheduled_at: period.from_now, delivered_at: nil, delivery_attempts: 0)
-  end
-
-  # Deliverability is per-user-channel, not per-reminder: CheckRemindersJob
-  # fans a due reminder out across every channel its owning user currently
-  # has available (Telegram link, web push subscriptions) rather than the
-  # `channel` enum picking one exclusively. `channel` is kept on the model
-  # (and still set on create) but no longer gates delivery.
-  def telegram_deliverable?
-    prescription.user.telegram_chat_id.present?
-  end
-
-  def push_deliverable?
-    # `any?` (not `exists?`) so this uses CheckRemindersJob's eager-loaded
-    # push_subscriptions association when present instead of issuing a fresh
-    # query per reminder -- `exists?` always hits the DB even when the
-    # association is already loaded.
-    WebPushConfig.configured? && prescription.user.push_subscriptions.any?
-  end
-
-  # A creator who deleted their account leaves the prescription without a user.
-  def deliverable?
-    prescription.user.present? && (telegram_deliverable? || push_deliverable?)
+    update!(
+      scheduled_at: [ scheduled_at, Time.current ].max + period,
+      snoozed_from: planned_at,
+      delivered_at: nil, delivery_attempts: 0
+    )
   end
 end

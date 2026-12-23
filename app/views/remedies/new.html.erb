@@ -2,7 +2,7 @@
   <h1 class="text-xl font-bold text-stone-800 mb-6"><%= t(".title") %></h1>
 
   <%= form_with model: @remedy, url: remedies_path, method: :post, class: "space-y-4" do |f| %>
-    <%= render "devise/shared/error_messages", resource: @remedy %>
+    <%= render "errors", remedy: @remedy %>
     <div>
       <%= f.label :name, t(".name_label"), class: "block text-sm font-medium text-stone-700 mb-1" %>
       <%= f.text_field :name, class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" %>
@@ -22,7 +22,7 @@
 
     <div>
       <%= f.label :total_granules, t(".total_granules_label"), class: "block text-sm font-medium text-stone-700 mb-1" %>
-      <%= f.number_field :total_granules, min: 1, class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" %>
+      <%= f.number_field :total_granules, min: 1, required: true, class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" %>
       <p class="text-xs text-stone-400 mt-1"><%= t(".total_granules_hint") %></p>
     </div>
 

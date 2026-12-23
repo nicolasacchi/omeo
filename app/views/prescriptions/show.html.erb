@@ -48,6 +48,10 @@
       </div>
     </dl>
 
+    <% if @prescription.active? && @prescription.reminders_enabled? %>
+      <%= render "reminder_recipient", recipient: @prescription.user %>
+    <% end %>
+
     <div class="flex items-center gap-3 mt-2 print:hidden">
       <% if @prescription.active? %>
         <%= link_to edit_prescription_path(@prescription), class: "px-3 py-1.5 text-sm border border-stone-300 rounded-lg hover:bg-stone-50 inline-flex items-center gap-1" do %><%= icon(:pencil) %><%= t(".edit") %><% end %>
@@ -92,6 +96,24 @@
         <%= button_to dose_events_path, params: { prescription_id: @prescription.id, status: "taken" }, method: :post, class: "px-3 py-1.5 text-sm bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 inline-flex items-center gap-1" do %><%= icon(:check_circle) %><%= t(".log_taken") %><% end %>
         <%= button_to dose_events_path, params: { prescription_id: @prescription.id, status: "skipped" }, method: :post, class: "px-3 py-1.5 text-sm border border-stone-300 rounded-lg hover:bg-stone-50 inline-flex items-center gap-1" do %><%= icon(:x_mark) %><%= t(".log_skipped") %><% end %>
       </div>
+    <% end %>
+
+    <% if @doses.any? %>
+      <h3 class="text-sm font-semibold text-stone-700 mt-6 mb-2"><%= t(".recorded_doses") %></h3>
+      <ul class="max-h-96 overflow-y-auto print:max-h-none">
+        <% @doses.each do |dose| %>
+          <% time = l(dose.recorded_at, format: :dose) %>
+          <li id="<%= dom_id(dose) %>" class="flex items-center justify-between gap-2 text-sm py-1.5 border-b border-stone-100 last:border-0">
+            <span class="text-stone-500"><%= time %></span>
+            <div class="flex items-center gap-2 flex-shrink-0">
+              <span class="px-2 py-0.5 text-xs font-medium rounded-full <%= dose.taken? ? "bg-emerald-100 text-emerald-700" : "bg-stone-100 text-stone-600" %>"><%= t(dose.taken? ? ".log_taken" : ".log_skipped") %></span>
+              <% unless @prescription.cancelled? %>
+                <%= render "correct_dose", dose: dose, label: time %>
+              <% end %>
+            </div>
+          </li>
+        <% end %>
+      </ul>
     <% end %>
   </div>
 </div>

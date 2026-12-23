@@ -10,7 +10,7 @@ class ApiTokensController < SettingsController
       no_store
       render_settings :created
     else
-      @api_token.errors.add(:base, t("settings.api_access.wrong_password"))
+      @api_token.errors.add(:base, t("settings.api_access.#{current_user.access_locked? ? "locked" : "wrong_password"}"))
       render_settings :unprocessable_entity
     end
   rescue ActiveRecord::RecordInvalid

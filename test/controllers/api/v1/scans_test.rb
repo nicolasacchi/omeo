@@ -46,7 +46,10 @@ class Api::V1::ScansTest < ActionDispatch::IntegrationTest
     end
 
     added = families(:rossi).remedies.find_by!(name: "Pulsatilla Nigricans", potency: "30", scale: "CH")
-    assert_equal [ { "id" => added.id, "display_name" => "Pulsatilla Nigricans 30CH" } ], data["added"]
+    assert_equal(
+      [ { "id" => added.id, "display_name" => "Pulsatilla Nigricans 30CH", "remaining_granules" => 80, "total_granules" => 80, "tubes" => 1 } ],
+      data["added"]
+    )
     assert_equal "confirmed", data["scan"]["status"]
     assert_equal 80, added.remaining_granules
     assert_equal [ 65, 80 ], remedies(:belladonna).reload.values_at(:remaining_granules, :total_granules)
@@ -215,15 +218,18 @@ class Api::V1::ScansTest < ActionDispatch::IntegrationTest
   end
 
   test "index needs no extra queries per scan or item" do
+    attach_photo(@scan)
     api :get, "/scans"
     before = count_queries { api :get, "/scans" }
 
     3.times do
       api :post, "/scans", params: { items: [ BELLADONNA, PULSATILLA, { remedy_name: "?", unclear: true } ] }
       attach_photo(ScanSession.find(data["id"]))
+      scan_with_photo(:failed)
     end
+    api :get, "/scans" # looks into the new photos once
     assert_equal before, count_queries { api :get, "/scans" }
-    assert_equal [ 1, 1, 1, 0 ], data.map { |scan| scan["known_count"] }
+    assert_equal [ 0, 1, 0, 1, 0, 1, 0 ], data.map { |scan| scan["known_count"] }
   end
 
   test "show includes the items" do
@@ -238,13 +244,28 @@ class Api::V1::ScansTest < ActionDispatch::IntegrationTest
 
     api :post, "/scans/#{id}/confirm", params: { mode: "all" }
     assert_response :success
-    assert_equal [ remedies(:belladonna).id ], data["added"].map { |remedy| remedy["id"] }
+    assert_equal [ [ remedies(:belladonna).id, 65 + 160, 2 ] ],
+      data["added"].map { |remedy| remedy.values_at("id", "remaining_granules", "tubes") }
     assert_equal 65 + 160, remedies(:belladonna).reload.remaining_granules
 
     api :post, "/scans/#{id}/confirm", params: { mode: "all" }
     assert_response :conflict
     assert_equal "scan_not_reviewable", error["code"]
     assert_equal 65 + 160, remedies(:belladonna).reload.remaining_granules
+  end
+
+  test "confirm new adds a tube of a finished remedy, which is not known" do
+    remedies(:nux_vomica).finish!(user: users(:marco))
+
+    api :post, "/scans", params: { items: [ { remedy_name: "Nux Vomica", potency: "200", scale: "K" } ] }
+    assert_equal [ 0, false ], [ data["known_count"], data["items"].sole["known"] ]
+    api :get, "/scans"
+    assert_equal 0, data.first["known_count"]
+
+    api :post, "/scans/#{data.first["id"]}/confirm", params: { mode: "new" }
+    assert_response :success
+    assert_equal [ [ remedies(:nux_vomica).id, 80, 80, 1 ] ],
+      data["added"].map { |remedy| remedy.values_at("id", "remaining_granules", "total_granules", "tubes") }
   end
 
   test "a scan can hold tubes nobody could read" do

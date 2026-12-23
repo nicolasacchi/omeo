@@ -268,17 +268,38 @@ class CheckRemindersJobTest < ActiveJob::TestCase
     assert_equal 1, reminder.delivery_attempts
   end
 
-  test "gives up (keeps the claim) after the final delivery attempt" do
+  test "during an outage the retries grow apart until the reminder is stale, and it never looks delivered" do
+    freeze_time
     TelegramNotifier.singleton_class.define_method(:send_message) { |**_a| false }
-    reminder = @rx.reminders.create!(
-      scheduled_at: 1.hour.ago, channel: :telegram,
-      delivery_attempts: CheckRemindersJob::MAX_DELIVERY_ATTEMPTS - 1
-    )
+    start = Time.current
+    reminder = @rx.reminders.create!(scheduled_at: start, channel: :telegram)
+
+    attempted_at = (0..200).select do |minute|
+      travel_to start + minute.minutes
+      attempts = reminder.reload.delivery_attempts
+      CheckRemindersJob.new.perform
+      refute reminder.reload.delivered?
+      reminder.delivery_attempts > attempts
+    end
+
+    assert_equal [ 0, 1, 3, 7, 15, 31, 63, 127 ], attempted_at
+  end
+
+  test "a reminder goes out once Telegram is back after a long outage" do
+    reminder = @rx.reminders.create!(scheduled_at: 40.minutes.ago, channel: :telegram, delivery_attempts: 5)
 
     CheckRemindersJob.new.perform
 
-    reminder.reload
-    assert reminder.delivered_at.present?, "must stop retrying after the cap (no infinite loop)"
-    assert_equal CheckRemindersJob::MAX_DELIVERY_ATTEMPTS, reminder.delivery_attempts
+    assert_equal 1, @sent.length
+    assert reminder.reload.delivered?
+  end
+
+  test "a send that raises releases the claim too" do
+    TelegramNotifier.singleton_class.define_method(:send_message) { |**_a| raise "boom" }
+    reminder = @rx.reminders.create!(scheduled_at: 1.hour.ago, channel: :telegram)
+
+    CheckRemindersJob.new.perform
+
+    assert_equal [ nil, 1 ], reminder.reload.values_at(:delivered_at, :delivery_attempts)
   end
 end

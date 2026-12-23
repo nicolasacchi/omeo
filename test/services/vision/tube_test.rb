@@ -72,9 +72,20 @@ class Vision::TubeTest < ActiveSupport::TestCase
   end
 
   test "an unclear name is kept as written instead of matching another remedy" do
-    fragment = { "remedy_name" => " Natrum " }
-    assert_equal "Natrum", tube(fragment.merge("unclear" => true)).to_h[:remedy_name]
-    assert_equal "Natrum", tube(fragment.merge("potency" => nil)).to_h[:remedy_name]
-    refute_equal "Natrum", tube(fragment).to_h[:remedy_name]
+    fragment = { "remedy_name" => " Ferrum " }
+    assert_equal "Ferrum", tube(fragment.merge("unclear" => true)).to_h[:remedy_name]
+    assert_equal "Ferrum", tube(fragment.merge("potency" => nil)).to_h[:remedy_name]
+    assert_equal "Ferrum Metallicum", tube(fragment).to_h[:remedy_name]
+  end
+
+  test "a label gives the same name as typing it by hand" do
+    {
+      "Mercurius" => "Mercurius Solubilis", "Calcarea" => "Calcarea Carbonica", "Iris" => "Iris Versicolor",
+      "Cuprum" => "Cuprum Metallicum", "Chin." => "China Rubra", "Cocc." => "Cocculus Indicus",
+      "Kali Bich" => "Kalium Bichromicum", "Alumen" => "Alumen", "Solidago" => "Solidago Virgaurea", "Natrum" => "Natrum"
+    }.each do |written, name|
+      assert_equal name, tube("remedy_name" => written).to_h[:remedy_name], written
+      assert_equal name, RemedyNormalizer.normalize(written), written
+    end
   end
 end

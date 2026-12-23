@@ -97,7 +97,12 @@ class Api::V1::RemediesTest < ActionDispatch::IntegrationTest
   test "listing more remedies takes no more queries" do
     api :get, "/remedies"
     before = count_queries { api :get, "/remedies" }
-    5.times { |i| families(:rossi).remedies.create!(name: "Sulphur", potency: i.to_s, scale: "CH", total_granules: 80, remaining_granules: 80) }
+    5.times do |i|
+      remedy = families(:rossi).remedies.create!(name: "Sulphur", potency: i.to_s, scale: "CH", total_granules: 80, remaining_granules: 80)
+      Prescription.prescribe!(
+        family: remedy.family, user: users(:marco), remedy: remedy, granules_per_dose: 3, doses_per_day: 3, days: 3
+      ).sole.log_dose!(status: :taken, user: users(:marco), source: :web)
+    end
 
     assert_equal before, count_queries { api :get, "/remedies" }
     assert_equal 7, data.size
@@ -112,19 +117,19 @@ class Api::V1::RemediesTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_equal({
       "id" => @belladonna.id, "name" => "Belladonna", "potency" => "30", "scale" => "CH", "display_name" => "Belladonna 30CH",
-      "remaining_granules" => 65, "total_granules" => 80, "fill_percent" => 81.3, "low_stock" => false,
+      "remaining_granules" => 65, "total_granules" => 80, "booked_granules" => 0, "fill_percent" => 81.3, "low_stock" => false,
       "brands" => [ "Boiron", "Cemon" ], "location" => "Drawer", "expires_on" => "2020-01-31", "expired" => true,
       "restock_requested" => false, "created_at" => @belladonna.created_at.iso8601, "updated_at" => @belladonna.updated_at.iso8601
     }, data)
   end
 
   test "another family's remedy is not found" do
-    [ [ :get, nil ], [ :patch, { name: "Sulphur" } ], [ :delete, nil ] ].each do |method, params|
-      api method, "/remedies/#{@foreign.id}", params: params
+    [ [ :get, nil ], [ :patch, { name: "Sulphur" } ], [ :delete, nil ], [ :post, nil, "/finish" ] ].each do |method, params, action|
+      api method, "/remedies/#{@foreign.id}#{action}", params: params
       assert_response :not_found
       assert_equal "not_found", error["code"]
     end
-    assert_equal "Arnica Montana", @foreign.reload.name
+    assert_equal [ "Arnica Montana", 80 ], @foreign.reload.values_at(:name, :total_granules)
   end
 
   # --- create ---
@@ -255,6 +260,37 @@ class Api::V1::RemediesTest < ActionDispatch::IntegrationTest
     assert_equal "Nux Vomica", @nux.reload.name
   end
 
+  # --- finish ---
+
+  test "finishes a remedy whose last tube is empty" do
+    @nux.update!(restock_requested_at: Time.current)
+    api :post, "/remedies/#{@nux.id}/finish"
+
+    assert_response :success
+    assert_equal [ @nux.id, 0, 0, false, false ],
+      data.values_at("id", "remaining_granules", "total_granules", "low_stock", "restock_requested")
+    assert_equal users(:marco), @nux.inventory_adjustments.finished.sole.user
+
+    assert_filter({ to_restock: true })
+    assert_filter({}, @belladonna, @nux)
+  end
+
+  test "a remedy with a running course cannot be finished" do
+    api :post, "/remedies/#{@belladonna.id}/finish"
+
+    assert_response :conflict
+    assert_equal "in_use", error["code"]
+    assert_match(/Belladonna 30CH has a running course: cancel it first/, error["message"])
+    assert_equal({ "prescription_ids" => [ prescriptions(:active_belladonna).id ] }, error["details"])
+    assert_equal [ 65, 80 ], @belladonna.reload.values_at(:remaining_granules, :total_granules)
+  end
+
+  test "a read-only token cannot finish a remedy" do
+    api :post, "/remedies/#{@nux.id}/finish", token: api_token(access: :read)
+    assert_response :forbidden
+    assert_equal 12, @nux.reload.remaining_granules
+  end
+
   # --- delete ---
 
   test "deletes a remedy without history" do
@@ -275,6 +311,7 @@ class Api::V1::RemediesTest < ActionDispatch::IntegrationTest
       api :delete, "/remedies/#{remedy.id}"
       assert_response :conflict
       assert_equal "in_use", error["code"]
+      assert_includes error["message"], "POST /remedies/#{remedy.id}/finish"
       assert Remedy.exists?(remedy.id)
     end
   end

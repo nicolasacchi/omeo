@@ -156,20 +156,20 @@ class TelegramWebhookControllerTest < ActionDispatch::IntegrationTest
   test "cancel_prescription callback clears pending only for the acting user" do
     sofia_conv = users(:sofia).telegram_conversations.create!(
       chat_id: users(:sofia).telegram_chat_id, flow: "ai_chat",
-      state: { "pending_prescription" => { "remedy_id" => 1 } }, expires_at: 30.minutes.from_now
+      state: { "pending_prescription" => { "id" => "1f2e3d4c", "remedy_id" => 1 } }, expires_at: 30.minutes.from_now
     )
     luigi = users(:luigi)
     luigi.update!(telegram_chat_id: "67890")
     luigi_conv = luigi.telegram_conversations.create!(
       chat_id: luigi.telegram_chat_id, flow: "ai_chat",
-      state: { "pending_prescription" => { "remedy_id" => 9 } }, expires_at: 30.minutes.from_now
+      state: { "pending_prescription" => { "id" => "1f2e3d4c", "remedy_id" => 9 } }, expires_at: 30.minutes.from_now
     )
 
-    post_callback(chat_id: users(:sofia).telegram_chat_id, data: "cancel_prescription")
+    post_callback(chat_id: users(:sofia).telegram_chat_id, data: "cancel_prescription:1f2e3d4c")
 
     assert_response :ok
     assert_nil sofia_conv.reload.state_data["pending_prescription"]
-    assert_equal({ "remedy_id" => 9 }, luigi_conv.reload.state_data["pending_prescription"]) # untouched
+    assert_equal 9, luigi_conv.reload.state_data["pending_prescription"]["remedy_id"] # untouched
   end
 
   # --- cancel_adjustment / confirm_adjustment: extended whitelist entries ---
@@ -177,28 +177,41 @@ class TelegramWebhookControllerTest < ActionDispatch::IntegrationTest
   test "cancel_adjustment callback clears pending adjustment only for the acting user" do
     sofia_conv = users(:sofia).telegram_conversations.create!(
       chat_id: users(:sofia).telegram_chat_id, flow: "ai_chat",
-      state: { "pending_adjustment" => { "remedy_id" => 1 } }, expires_at: 30.minutes.from_now
+      state: { "pending_adjustment" => { "id" => "1f2e3d4c", "remedy_id" => 1 } }, expires_at: 30.minutes.from_now
     )
     luigi = users(:luigi)
     luigi.update!(telegram_chat_id: "67899")
     luigi_conv = luigi.telegram_conversations.create!(
       chat_id: luigi.telegram_chat_id, flow: "ai_chat",
-      state: { "pending_adjustment" => { "remedy_id" => 9 } }, expires_at: 30.minutes.from_now
+      state: { "pending_adjustment" => { "id" => "1f2e3d4c", "remedy_id" => 9 } }, expires_at: 30.minutes.from_now
     )
 
-    post_callback(chat_id: users(:sofia).telegram_chat_id, data: "cancel_adjustment")
+    post_callback(chat_id: users(:sofia).telegram_chat_id, data: "cancel_adjustment:1f2e3d4c")
 
     assert_response :ok
     assert_nil sofia_conv.reload.state_data["pending_adjustment"]
-    assert_equal({ "remedy_id" => 9 }, luigi_conv.reload.state_data["pending_adjustment"]) # untouched
+    assert_equal 9, luigi_conv.reload.state_data["pending_adjustment"]["remedy_id"] # untouched
     assert_match(/cancelled/i, last_sent_text)
   end
 
-  test "confirm_adjustment callback with nothing pending replies gracefully instead of erroring" do
-    post_callback(chat_id: users(:sofia).telegram_chat_id, data: "confirm_adjustment")
+  test "a button from before proposals had an id answers expired and is removed" do
+    post_callback(chat_id: "12345", data: "confirm_adjustment", message_id: 42)
 
     assert_response :ok
-    assert_match(/no pending adjustment/i, last_sent_text)
+    assert_match(/expired/, last_sent_text)
+    assert_equal [ { chat_id: "12345", message_id: 42, reply_markup: { inline_keyboard: [] } } ], @edits
+  end
+
+  test "a dose answer leaves the buttons, so that a wrong tap can be corrected" do
+    rx = prescriptions(:active_belladonna)
+    reminder = rx.reminders.create!(scheduled_at: 5.minutes.ago, delivered_at: 5.minutes.ago)
+
+    post_callback(chat_id: "12345", data: "dose:taken:#{reminder.id}")
+    assert_equal [ "dose:taken:#{reminder.id}", "dose:skipped:#{reminder.id}" ],
+      @edits.last[:reply_markup][:inline_keyboard].flatten.pluck(:callback_data)
+
+    post_callback(chat_id: "12345", data: "dose:skipped:#{reminder.id}")
+    assert rx.dose_events.sole.skipped?
   end
 
   test "a handled press removes the buttons from the pressed message" do
@@ -280,6 +293,29 @@ class TelegramWebhookControllerTest < ActionDispatch::IntegrationTest
 
     scan = families(:rossi).scan_sessions.order(:id).last
     assert_enqueued_with(job: ProcessScanJob, args: [ scan.id, { telegram_file_id: "large" } ])
+  end
+
+  test "every photo of an album keeps the conversation its result is sent through" do
+    assert_enqueued_jobs 10, only: ProcessScanJob do
+      10.times { |i| post_message(chat_id: "12345", photo: [ { file_id: "photo-#{i}" } ], media_group_id: "album") }
+    end
+
+    scans = families(:rossi).scan_sessions.telegram
+    assert_equal 10, scans.count
+    assert_equal scans.ids.sort, users(:sofia).telegram_conversations.where(flow: "scan_correction").pluck(:scan_session_id).sort
+  end
+
+  test "a new photo closes the correction of one already reviewed, but not its buttons" do
+    post_message(chat_id: "12345", photo: [ { file_id: "first" } ])
+    reviewed = users(:sofia).telegram_conversations.sole
+    reviewed.update_state!("step" => "review")
+    reviewed.scan_session.pending_review!
+
+    post_message(chat_id: "12345", photo: [ { file_id: "second" } ])
+
+    refute TelegramConversation.exists?(reviewed.id)
+    assert reviewed.scan_session.reload.pending_review?
+    assert_equal 1, users(:sofia).telegram_conversations.count
   end
 
   test "messages we cannot read get a localized hint and never reach the router" do

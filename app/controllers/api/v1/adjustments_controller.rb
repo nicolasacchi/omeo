@@ -32,7 +32,8 @@ module Api
 
         adjustment = adjust(change, amount, reason)
         unless adjustment
-          return render_invalid(change, "must leave the stock between 0 and #{@remedy.total_granules} granules (now #{@remedy.remaining_granules})")
+          return render_invalid(change, "must leave the stock between 0 and #{@remedy.total_granules} granules " \
+            "(now #{@remedy.remaining_granules}, and #{@remedy.booked_granules} booked for running courses)")
         end
 
         LowStockChecker.check_after_change(@remedy)
@@ -63,7 +64,7 @@ module Api
             case change
             when :new_granules then amount
             when :delta then @remedy.remaining_granules + amount
-            when :fraction_remaining then (@remedy.total_granules * amount).round
+            when :fraction_remaining then @remedy.stock_at_fraction(amount)
             end
           next unless (0..@remedy.total_granules).cover?(new_granules)
 

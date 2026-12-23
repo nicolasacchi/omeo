@@ -14,7 +14,7 @@ module Api
           return render_invalid(:tubes, "must be a whole number from 1, for at most #{MAX_GRANULES} granules in total")
         end
 
-        adjustment = remedy.add_tube!(granules: granules * tubes, user: current_user)
+        adjustment = remedy.add_tube!(granules: granules * tubes, tube_size: granules, user: current_user)
         # Resets the alert cooldown on recovery. Skipped while still low: nobody
         # needs a "low stock" message about the tube they have just bought.
         LowStockChecker.check_after_change(remedy) unless remedy.low_stock?

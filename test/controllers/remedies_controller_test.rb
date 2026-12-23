@@ -93,11 +93,11 @@ class RemediesControllerTest < ActionDispatch::IntegrationTest
 
     get remedies_url
     assert_response :success
-    assert_equal 24, response.body.scan("data-search-name=").size
+    assert_equal 24, css_select("#inventory h3").size
 
     get remedies_url(page: 2)
     assert_response :success
-    assert_equal 3, response.body.scan("data-search-name=").size
+    assert_equal 3, css_select("#inventory h3").size
   end
 
   test "pagination does not leak other families' remedies onto later pages" do
@@ -111,6 +111,20 @@ class RemediesControllerTest < ActionDispatch::IntegrationTest
     get remedies_url(page: 2)
     assert_response :success
     assert_no_match "Arnica Montana", response.body  # belongs to bianchi family
+  end
+
+  test "a search finds remedies of every page, and its pager keeps the search" do
+    sign_in users(:marco)
+    30.times do |i|
+      families(:rossi).remedies.create!(name: format("Extra Remedy %02d", i), potency: "6", scale: "CH",
+        total_granules: 80, remaining_granules: 80)
+    end
+
+    get remedies_url(q: "remedy 29"), headers: { "Turbo-Frame" => "inventory" }
+    assert_equal [ "Extra Remedy 29" ], css_select("turbo-frame#inventory h3").map(&:text)
+
+    get remedies_url(q: "extra")
+    assert_select "#inventory .pagy a[data-turbo-frame=inventory][href*='page=2'][href*='q=extra']"
   end
 
   test "new renders the manual-add form" do
@@ -130,7 +144,7 @@ class RemediesControllerTest < ActionDispatch::IntegrationTest
     end
 
     assert_response :redirect
-    remedy = family.remedies.find_by(name: "Pulsatilla")
+    remedy = family.remedies.find_by(name: "Pulsatilla Nigricans")
     assert remedy
     assert_equal "30", remedy.potency
     assert_equal "CH", remedy.scale
@@ -169,41 +183,173 @@ class RemediesControllerTest < ActionDispatch::IntegrationTest
     remedy = remedies(:belladonna)
 
     patch remedy_url(remedy), params: {
-      remedy: { name: "Belladonna Renamed", potency: "200", scale: "K", total_granules: 100, remaining_granules: 90, brands: remedy.brands }
+      remedy: { name: "Ignatia Amara", potency: "200", scale: "K", total_granules: 100, brands: remedy.brands }
     }
 
     assert_response :redirect
     remedy.reload
-    assert_equal "Belladonna Renamed", remedy.name
+    assert_equal "Ignatia Amara", remedy.name
     assert_equal "200", remedy.potency
     assert_equal "K", remedy.scale
     assert_equal 100, remedy.total_granules
-    assert_equal 90, remedy.remaining_granules
   end
 
-  test "update still enforces remaining <= total" do
+  test "a capacity below the current stock is refused with the reason" do
     sign_in users(:marco)
     remedy = remedies(:belladonna) # 65/80
 
-    patch remedy_url(remedy), params: {
-      remedy: { total_granules: 50, remaining_granules: 65 }
-    }
+    patch remedy_url(remedy), params: { remedy: { total_granules: 50 } }
 
     assert_response :unprocessable_entity
-    remedy.reload
-    assert_equal 80, remedy.total_granules
-    assert_equal 65, remedy.remaining_granules
+    assert_match "must be less than or equal to 50", response.body
+    assert_equal [ 80, 65 ], [ remedy.reload.total_granules, remedy.remaining_granules ]
+  end
+
+  test "editing never touches the stock, which has its own audited page" do
+    sign_in users(:marco)
+    remedy = remedies(:belladonna)
+
+    get edit_remedy_url(remedy)
+    assert_select "input[name='remedy[remaining_granules]']", count: 0
+    assert_select "main a[href='#{new_remedy_adjustment_path(remedy)}']"
+
+    patch remedy_url(remedy), params: { remedy: { location: "Kitchen", remaining_granules: 10 } }
+    assert_equal [ "Kitchen", 65 ], [ remedy.reload.location, remedy.remaining_granules ]
+  end
+
+  test "a name typed by hand is stored as a scan would store it" do
+    sign_in users(:marco)
+    post remedies_url, params: { remedy: { name: "ignatia", potency: "30", scale: "CH", total_granules: 80 } }
+    assert_match "Ignatia Amara 30CH", flash[:notice]
+
+    remedy = remedies(:nux_vomica)
+    patch remedy_url(remedy), params: { remedy: { name: "Lycopodium" } }
+    assert_equal "Lycopodium Clavatum", remedy.reload.name
+  end
+
+  test "saving a location keeps a name stored in another way" do
+    sign_in users(:marco)
+    remedies(:nux_vomica).update!(name: "Ignatia Amara")
+    remedy = families(:rossi).remedies.create!(name: "Ignatia", potency: "200", scale: "K", total_granules: 80, remaining_granules: 80)
+
+    patch remedy_url(remedy), params: { remedy: { name: "Ignatia", location: "Kitchen" } }
+
+    assert_redirected_to remedy_path(remedy)
+    assert_equal [ "Ignatia", "Kitchen" ], [ remedy.reload.name, remedy.location ]
+  end
+
+  test "a duplicate links to the remedy that is already there" do
+    sign_in users(:marco)
+    existing = remedies(:nux_vomica)
+    duplicate = { remedy: { name: "nux vom.", potency: "200", scale: "K", total_granules: 80 } }
+
+    post remedies_url, params: duplicate
+    assert_response :unprocessable_entity
+    assert_select "main a[href='#{remedy_path(existing)}']", text: "Open Nux Vomica 200K"
+
+    patch remedy_url(remedies(:belladonna)), params: duplicate
+    assert_response :unprocessable_entity
+    assert_select "main a[href='#{remedy_path(existing)}']", text: "Open Nux Vomica 200K"
+  end
+
+  test "create without a capacity shows the form again" do
+    sign_in users(:marco)
+    post remedies_url, params: { remedy: { name: "Sepia", potency: "30", scale: "CH", total_granules: "" } }
+    assert_response :unprocessable_entity
   end
 
   test "update rejects a remedy belonging to another family" do
     sign_in users(:marco)
     foreign = remedies(:bianchi_arnica)
-    original = foreign.remaining_granules
 
-    patch remedy_url(foreign), params: { remedy: { remaining_granules: 1 } }
+    patch remedy_url(foreign), params: { remedy: { location: "Kitchen" } }
 
     assert_response :not_found
-    assert_equal original, foreign.reload.remaining_granules
+    assert_nil foreign.reload.location
+  end
+
+  test "destroy removes a remedy without history" do
+    sign_in users(:marco)
+    remedy = families(:rossi).remedies.create!(name: "Sepia Officinalis", potency: "30", scale: "CH",
+      total_granules: 80, remaining_granules: 80)
+
+    get remedy_url(remedy)
+    assert_select "form[action='#{remedy_path(remedy)}'] button[data-turbo-confirm]", text: "Delete"
+
+    delete remedy_url(remedy)
+    assert_redirected_to remedies_path
+    assert_not Remedy.exists?(remedy.id)
+  end
+
+  test "a remedy with history is not offered for deletion, and is kept" do
+    sign_in users(:marco)
+    adjusted = families(:rossi).remedies.create!(name: "Sepia Officinalis", potency: "30", scale: "CH",
+      total_granules: 80, remaining_granules: 80)
+    adjusted.adjust_stock!(new_granules: 70, adjustment_type: :recount, user: users(:marco))
+
+    [ remedies(:nux_vomica), adjusted ].each do |remedy| # a past course, an adjustment
+      get remedy_url(remedy)
+      assert_select "form[action='#{remedy_path(remedy)}']", count: 0
+
+      delete remedy_url(remedy)
+      assert_redirected_to remedy_path(remedy)
+      assert_match "cannot be deleted", flash[:alert]
+      assert Remedy.exists?(remedy.id)
+    end
+  end
+
+  test "finish empties the remedy and keeps it off the shopping list" do
+    sign_in users(:marco)
+    remedy = remedies(:nux_vomica)
+    remedy.update!(restock_requested_at: Time.current)
+
+    get remedy_url(remedy)
+    assert_select "form[action='#{finish_remedy_path(remedy)}'] button[data-turbo-confirm]"
+
+    patch finish_remedy_url(remedy)
+    assert_redirected_to remedy_path(remedy)
+    assert_equal [ 0, 0 ], [ remedy.reload.remaining_granules, remedy.total_granules ]
+
+    follow_redirect!
+    assert_select "form[action='#{finish_remedy_path(remedy)}']", count: 0
+    get shopping_list_url
+    assert_select "#restock_remedy_#{remedy.id}", count: 0
+  end
+
+  test "a remedy with a running course points to the course instead of finishing" do
+    sign_in users(:marco)
+    remedy = remedies(:belladonna)
+
+    get remedy_url(remedy)
+    assert_select "form[action='#{finish_remedy_path(remedy)}']", count: 0
+    assert_select "main a[href='#{prescription_path(prescriptions(:active_belladonna))}']"
+
+    patch finish_remedy_url(remedy) # the course began after the page was opened
+    assert_redirected_to remedy_path(remedy)
+    assert_match "running course", flash[:alert]
+    assert_equal 65, remedy.reload.remaining_granules
+  end
+
+  test "show says how many granules are set aside for running courses" do
+    sign_in users(:marco)
+    get remedy_url(remedies(:belladonna)) # its course is used up
+    assert_select "#remedy_booked", count: 0
+
+    prescriptions(:active_belladonna).update!(started_at: Time.current)
+    get remedy_url(remedies(:belladonna))
+    assert_select "#remedy_booked", text: /27 granules/
+  end
+
+  test "finish and destroy 404 on another family's remedy" do
+    sign_in users(:marco)
+    foreign = remedies(:bianchi_arnica) # nothing but the family protects it
+    get remedies_url # a 404 raised on the very first request would drop the test sign-in
+
+    patch finish_remedy_url(foreign)
+    assert_response :not_found
+    delete remedy_url(foreign)
+    assert_response :not_found
+    assert_equal 80, foreign.reload.remaining_granules
   end
 
   test "index renders an Export CSV link" do
@@ -276,7 +422,8 @@ class RemediesControllerTest < ActionDispatch::IntegrationTest
     get remedies_url(location: "Kitchen", q: "bell", sort: "fill")
 
     assert_response :success
-    assert_equal [ "belladonna 30ch" ], css_select("[data-search-name]").map { |card| card["data-search-name"] }
+    assert_equal [ "Belladonna" ], css_select("#inventory h3").map(&:text)
+    assert_select "#inventory a[href='#{remedy_path(remedies(:belladonna))}']"
     assert_select "a[href='#{remedy_path(elsewhere)}']", count: 0
     assert_select "input[name=q][value=bell]"
     assert_select "input[type=hidden][name=sort][value=fill]"
@@ -308,7 +455,7 @@ class RemediesControllerTest < ActionDispatch::IntegrationTest
       remedy.update!(expires_on: time&.to_date)
 
       get remedies_url
-      badges = css_select("[data-search-name] span").map(&:text) & [ "Expired", "Expiring soon" ]
+      badges = css_select("#inventory span").map(&:text) & [ "Expired", "Expiring soon" ]
       assert_equal [ badge ].compact, badges, "badge for #{time.inspect}"
 
       get remedy_url(remedy)
@@ -322,7 +469,7 @@ class RemediesControllerTest < ActionDispatch::IntegrationTest
     post remedies_url, params: {
       remedy: { name: "Pulsatilla", potency: "30", scale: "CH", total_granules: 80, location: " Kitchen  drawer ", expires_on: "2030-05-31" }
     }
-    remedy = families(:rossi).remedies.find_by!(name: "Pulsatilla")
+    remedy = families(:rossi).remedies.find_by!(name: "Pulsatilla Nigricans")
     assert_equal [ "Kitchen drawer", Date.new(2030, 5, 31) ], [ remedy.location, remedy.expires_on ]
 
     patch remedy_url(remedy), params: { remedy: { location: "", expires_on: "" } }
@@ -368,6 +515,11 @@ class RemediesControllerTest < ActionDispatch::IntegrationTest
 
     get remedy_url(remedy)
     assert_select "#remedy_expiry", text: "Scaduto il 05/03/2020"
+
+    assert_match "prima annulla la cura in corso", response.body
+
+    get edit_remedy_url(remedy)
+    assert_select "main a", text: "Modifica le scorte"
 
     get new_remedy_adjustment_url(remedy)
     assert_select "option[value=lost_tube]", text: "Tubo perso"

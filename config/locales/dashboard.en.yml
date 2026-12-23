@@ -39,7 +39,9 @@ en:
       prescription_created_for: "%{remedy} prescribed for %{member} by %{user}"
       prescription_cancelled: "%{remedy} prescription cancelled"
       prescription_cancelled_for: "%{remedy} prescription for %{member} cancelled"
-      inventory_adjustment: "%{remedy} adjusted by %{user}: %{delta}g (%{type})"
+      inventory_adjustment:
+        one: "%{remedy} adjusted by %{user}: %{delta} granule (%{type})"
+        other: "%{remedy} adjusted by %{user}: %{delta} granules (%{type})"
       scan_session: "Scan uploaded by %{user} — %{status}"
     scan_statuses:
       processing: "processing"

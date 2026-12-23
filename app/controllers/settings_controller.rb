@@ -2,6 +2,8 @@ class SettingsController < ApplicationController
   before_action :authenticate_user!
   before_action :require_family!
 
+  helper_method :telegram_bot_username
+
   def show
     @family = current_family
     @family_members = current_family.family_members.order(:name)
@@ -36,7 +38,16 @@ class SettingsController < ApplicationController
     redirect_to settings_path, notice: t("flash.settings.telegram_token_generated")
   end
 
+  def unlink_telegram
+    current_user.unlink_telegram!
+    redirect_to settings_path, notice: t("flash.settings.telegram_unlinked")
+  end
+
   private
+
+  def telegram_bot_username
+    ENV["TELEGRAM_BOT_USERNAME"].to_s.strip.delete_prefix("@").presence
+  end
 
   def family_params
     params.require(:family).permit(:name, :low_stock_threshold_percent)

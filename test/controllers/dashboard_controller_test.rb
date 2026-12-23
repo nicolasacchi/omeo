@@ -57,10 +57,29 @@ class DashboardControllerTest < ActionDispatch::IntegrationTest
 
     get dashboard_url
     assert_select "#reminder_#{reminder.id}" do
-      assert_select "form", count: 0
       assert_select "span", text: "Skipped"
+      # Only the way to correct it is left.
+      assert_select "form", count: 1
+      assert_select "input[name=reminder_id][value='#{reminder.id}']"
+      assert_select "input[name=status][value=taken]"
     end
     assert_equal "0", unrecorded_stat
+  end
+
+  test "tells about reminders nobody received, only to their family" do
+    sign_in users(:marco)
+    get dashboard_url
+    assert_select "#undelivered_reminders", count: 0
+
+    prescriptions(:active_belladonna).reminders.create!(scheduled_at: 1.hour.ago)
+    get dashboard_url
+    assert_select "#undelivered_reminders", text: /1 reminder from the last 24 hours was not delivered/
+    assert_select "#undelivered_reminders", text: /neither Telegram nor browser notifications/
+    assert_select "#undelivered_reminders a[href='#{settings_path}']"
+
+    sign_in users(:luigi)
+    get dashboard_url
+    assert_select "#undelivered_reminders", count: 0
   end
 
   test "today's doses exclude cancelled prescriptions, other days and other families" do

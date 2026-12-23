@@ -36,18 +36,19 @@ class Api::V1::AskTest < ActionDispatch::IntegrationTest
     end
     assert_response :ok
     assert_equal "create_prescription", data["action"]
-    assert_equal [ { "label" => "✅ Confirm", "choice" => "confirm_prescription" },
-                   { "label" => "❌ Cancel", "choice" => "cancel_prescription" } ], data["replies"].sole["choices"]
+    assert_equal [ "✅ Confirm", "❌ Cancel" ], data["replies"].sole["choices"].pluck("label")
+    confirm = choices.first
 
     assert_difference -> { Prescription.count }, 1 do
       assert_difference -> { remedies(:belladonna).reload.remaining_granules }, -27 do
-        choose("confirm_prescription")
+        choose(confirm)
         assert_response :ok
         assert_equal [ "replies" ], data.keys
         assert_match(/Prescription created/, reply_text)
 
-        choose("confirm_prescription")
-        assert_match(/No pending prescription/, reply_text)
+        choose(confirm)
+        assert_response :ok
+        assert_match(/already answered/, reply_text)
       end
     end
     assert_equal users(:marco), Prescription.order(:id).last.user
@@ -55,10 +56,36 @@ class Api::V1::AskTest < ActionDispatch::IntegrationTest
 
   test "a proposal can be cancelled by its choice" do
     propose
-    choose("cancel_prescription")
+    confirm, cancel = choices
+    choose(cancel)
     assert_equal "Cancelled.", reply_text
 
-    assert_no_difference(-> { Prescription.count }) { choose("confirm_prescription") }
+    assert_no_difference(-> { Prescription.count }) { choose(confirm) }
+  end
+
+  test "the choice of a replaced proposal, or one without an id, changes nothing" do
+    propose(days: 1)
+    replaced = choices.first
+    propose(days: 2)
+
+    assert_no_difference -> { Prescription.count } do
+      [ replaced, "confirm_prescription" ].each do |choice|
+        choose(choice)
+        assert_response :ok
+        assert_match(/expired/, reply_text)
+        assert_empty choices
+      end
+    end
+  end
+
+  test "a choice made after the stock changed answers with a new proposal" do
+    propose
+    remedies(:belladonna).update!(remaining_granules: 60)
+
+    assert_no_difference(-> { Prescription.count }) { choose(choices.first) }
+    assert_match(%r{stock has changed.*33/80}m, reply_text)
+
+    assert_difference(-> { Prescription.count }, 1) { choose(choices.first) }
   end
 
   test "a proposal can be confirmed by answering si" do
@@ -76,24 +103,27 @@ class Api::V1::AskTest < ActionDispatch::IntegrationTest
     sofia = users(:sofia)
     token = api_token(sofia)
     telegram = Api::ReplyCollector.new
+    families(:rossi).remedies.create!(name: "Zincum Fictum", potency: "30", scale: "CH", total_granules: 80, remaining_granules: 80)
 
-    stub_llm("adjust_inventory", "remedy_name" => "Belladonna", "amount" => -5)
+    stub_llm("adjust_inventory", "remedy_name" => "Zincum Fictum", "amount" => -5)
     Telegram::AiRouter.new(sofia, sofia.telegram_chat_id, notifier: telegram).process("spilled 5")
+    telegram_confirm = telegram.replies.last[:choices].first[:choice]
     propose(token: token)
+    api_confirm = choices.first
 
     assert_no_difference [ -> { Prescription.count }, -> { InventoryAdjustment.count } ] do
-      choose("confirm_adjustment", token: token)
-      assert_match(/No pending adjustment/, reply_text)
+      choose(telegram_confirm, token: token)
+      assert_match(/expired/, reply_text)
       ask("yes", "confirm_adjustment", token: token)
       assert_match(/No pending adjustment/, reply_text)
 
-      Telegram::Callbacks.new(sofia, sofia.telegram_chat_id, notifier: telegram).handle("confirm_prescription")
-      assert_match(/No pending prescription/, telegram.replies.last[:text])
+      Telegram::Callbacks.new(sofia, sofia.telegram_chat_id, notifier: telegram).handle(api_confirm)
+      assert_match(/expired/, telegram.replies.last[:text])
     end
 
     assert_difference [ -> { Prescription.count }, -> { InventoryAdjustment.count } ], 1 do
-      choose("confirm_prescription", token: token)
-      Telegram::Callbacks.new(sofia, sofia.telegram_chat_id, notifier: telegram).handle("confirm_adjustment")
+      choose(api_confirm, token: token)
+      Telegram::Callbacks.new(sofia, sofia.telegram_chat_id, notifier: telegram).handle(telegram_confirm)
     end
   end
 
@@ -114,12 +144,13 @@ class Api::V1::AskTest < ActionDispatch::IntegrationTest
 
   test "a user cannot confirm the proposal of another one" do
     propose
+    confirm = choices.first
 
     assert_no_difference -> { Prescription.count } do
-      choose("confirm_prescription", token: api_token(users(:sofia)))
-      assert_match(/No pending prescription/, reply_text)
+      choose(confirm, token: api_token(users(:sofia)))
+      assert_match(/expired/, reply_text)
     end
-    assert_difference(-> { Prescription.count }, 1) { choose("confirm_prescription") }
+    assert_difference(-> { Prescription.count }, 1) { choose(confirm) }
   end
 
   test "503 when no provider answered" do
@@ -201,7 +232,7 @@ class Api::V1::AskTest < ActionDispatch::IntegrationTest
     assert_match(/Riepilogo Prescrizione/, reply_text)
     assert_equal [ "✅ Conferma", "❌ Annulla" ], data["replies"].sole["choices"].pluck("label")
 
-    choose("confirm_prescription")
+    choose(choices.first)
     assert_match(/Prescrizione creata/, reply_text)
   end
 
@@ -209,7 +240,7 @@ class Api::V1::AskTest < ActionDispatch::IntegrationTest
     families(:rossi).remedies.create!(name: "Calc & Phos", potency: "30", scale: "CH", total_granules: 80, remaining_granules: 80)
 
     ask("inventory", "show_inventory")
-    assert_includes reply_text, "Calc & Phos 30CH: 80/80g"
+    assert_includes reply_text, "Calc & Phos 30CH: 80/80 granules"
   end
 
   test "tags are stripped while escaped text survives, unescaped only once" do
@@ -236,7 +267,7 @@ class Api::V1::AskTest < ActionDispatch::IntegrationTest
     sent = []
     stub_telegram { |**message| sent << message; true }
 
-    choose("confirm_prescription")
+    choose(choices.first)
 
     assert_match(/Prescription created/, reply_text)
     assert_equal [ users(:sofia).telegram_chat_id ], sent.pluck(:chat_id)
@@ -279,5 +310,9 @@ class Api::V1::AskTest < ActionDispatch::IntegrationTest
 
   def reply_text
     data["replies"].sole["text"]
+  end
+
+  def choices
+    data["replies"].sole["choices"].pluck("choice")
   end
 end

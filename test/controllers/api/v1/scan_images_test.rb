@@ -83,6 +83,20 @@ class Api::V1::ScanImagesTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "a photo that would decode to hundreds of megabytes is not decoded" do
+    huge = Vips::Image.black(15_000, 15_000).jpegsave_buffer(Q: 20)
+    @scan.image.attach(io: StringIO.new(huge), filename: "huge.jpg", content_type: "image/jpeg")
+
+    2.times do
+      api :get, "/scans/#{@scan.id}/image"
+      assert_response :not_found
+      assert_equal "The photo of this scan can't be decoded.", error["message"]
+    end
+    api :get, "/scans/#{@scan.id}/image", params: { rotate: 90 }
+    assert_response :unprocessable_entity
+    assert_equal [ "image" ], error["details"].keys
+  end
+
   test "another family's photo is not found" do
     foreign = scan_sessions(:bianchi_scan)
     attach_photo(foreign)

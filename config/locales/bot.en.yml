@@ -1,0 +1,36 @@
+# Telegram bot: proposals and questions with their buttons, finished remedies and
+# unclear tubes.
+en:
+  telegram:
+    photo_label: "📷 Photo %{number} of today"
+    keyboards:
+      dose_taken_logged: "✅ Taken (logged)"
+      dose_skipped_logged: "⏭ Skipped (logged)"
+    ai_router:
+      stock: "%{remaining}/%{total} granules"
+      granules:
+        one: "%{count} granule"
+        other: "%{count} granules"
+      stale_button: "This request has expired or was already answered. Nothing was changed."
+      stock_changed: "The stock has changed in the meantime, so I didn't do anything yet. Here it is with the new numbers:"
+      adjustment:
+        summary_change: "%{before} → %{after} granules (%{delta})"
+      finish:
+        summary_buy_again: "Remedy finished\n\n%{remedy}\n%{before} → 0 granules\n🛒 It stays on the shopping list."
+        summary_for_good: "Remedy finished\n\n%{remedy}\n%{before} → 0 granules\nIt won't be on the shopping list. Its history stays."
+        done_buy_again: "%{remedy} is finished. 🛒 It's on the shopping list."
+        done_for_good: "%{remedy} is finished and won't be on the shopping list."
+        already: "%{remedy} is already finished: there are 0 granules in stock."
+        running_course: "A course still uses %{remedy}. Cancel it in the web app first, then tell me again."
+      unclear:
+        empty: "There are no unclear tubes."
+        header:
+          one: "❓ %{count} tube to identify:"
+          other: "❓ %{count} tubes to identify:"
+        more: "…and %{count} more. See them all in the web app."
+        hint: "Tell me what a label says, e.g. \"the bryonia was 15 CH\"."
+        which: "Which tube do you mean?"
+        none_named: "None of the unclear tubes is called '%{name}'. Is it one of these?"
+        incomplete: "I can't add \"%{tube}\" yet. Tell me its full name, potency and scale, e.g. \"the bryonia was 15 CH\"."
+        added: "✅ %{remedy}: added %{added}.\nNow in stock: %{stock}"
+        completed: "✅ Noted: %{tube}. It goes into the inventory when you confirm its scan."

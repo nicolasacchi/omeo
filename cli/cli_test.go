@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -132,22 +133,22 @@ func TestEveryCommandSendsItsRequest(t *testing.T) {
 		{"remedies|adjust|12|--type|recount|--new-granules|0", "POST", "/remedies/12/adjustments", `{"type":"recount","new_granules":0}`},
 		{"remedies|adjustments|12", "GET", "/remedies/12/adjustments", ""},
 		{"remedies|add-tube|12|--granules|80|--tubes|2", "POST", "/remedies/12/tubes", `{"granules":80,"tubes":2}`},
+		{"remedies|finish|12", "POST", "/remedies/12/finish", ""},
 		{"remedies|want|12", "PUT", "/remedies/12/restock", ""},
 		{"remedies|unwant|12", "DELETE", "/remedies/12/restock", ""},
 		{"shopping", "GET", "/shopping-list", ""},
 		{"dictionary|nux|vom", "GET", "/dictionary?q=nux+vom", ""},
 		{"rx|list|--status|active|--member|3|--remedy|12", "GET", "/prescriptions?member_id=3&remedy_id=12&status=active", ""},
 		{"rx|show|7", "GET", "/prescriptions/7", ""},
-		{"rx|add|12|--member|3|--member|4|--granules-per-dose|5|--doses-per-day|2|--days|7|--reminder-time|08:00|--reminder-time|20:00", "POST", "/prescriptions",
-			`{"remedy_id":12,"member_ids":[3,4],"granules_per_dose":5,"doses_per_day":2,"days":7,"reminder_times":["08:00","20:00"]}`},
-		{"rx|add|12|--granules-per-dose|5|--doses-per-day|2|--days|7|--reminders", "POST", "/prescriptions",
-			`{"remedy_id":12,"granules_per_dose":5,"doses_per_day":2,"days":7,"reminders":true}`},
+		{"rx|add|12|--member|3|--member|4|--granules-per-dose|5|--doses-per-day|2|--days|7", "POST", "/prescriptions",
+			`{"remedy_id":12,"member_ids":[3,4],"granules_per_dose":5,"doses_per_day":2,"days":7}`},
 		{"rx|edit|7|--days|10|--remedy|13|--member|", "PATCH", "/prescriptions/7", `{"days":10,"remedy_id":13,"member_id":null}`},
 		{"rx|edit|7|--no-reminders", "PATCH", "/prescriptions/7", `{"reminders":false}`},
 		{"rx|cancel|7", "POST", "/prescriptions/7/cancel", ""},
 		{"rx|doses|7", "GET", "/prescriptions/7/doses", ""},
 		{"dose|take|7|--reminder|31", "POST", "/prescriptions/7/doses", `{"status":"taken","reminder_id":31}`},
 		{"dose|skip|7", "POST", "/prescriptions/7/doses", `{"status":"skipped"}`},
+		{"dose|remove|7|52", "DELETE", "/prescriptions/7/doses/52", ""},
 		{"reminders|list|--date|2026-12-22|--open", "GET", "/reminders?date=2026-12-22&open=true", ""},
 		{"reminders|take|31", "POST", "/reminders/31/outcome", `{"status":"taken"}`},
 		{"reminders|skip|31", "POST", "/reminders/31/outcome", `{"status":"skipped"}`},
@@ -288,8 +289,8 @@ func TestUnclearTubesText(t *testing.T) {
 	}
 
 	const scan = `"scan":{"id":9,"status":"confirmed","item_count":1,"known_count":0,"unclear_count":0,"items":[]}`
-	h.answer = reply(200, `{"data":{`+scan+`,"remedy":{"id":12,"display_name":"Nux vomica 30CH"}}}`)
-	if _, stdout, _ := h.run("scans", "identify", "9", "41", "--potency", "30"); !strings.Contains(stdout, "added to the stock: Nux vomica 30CH (id 12)") {
+	h.answer = reply(200, `{"data":{`+scan+`,"remedy":{"id":12,"display_name":"Nux vomica 30CH","remaining_granules":95,"total_granules":160}}}`)
+	if _, stdout, _ := h.run("scans", "identify", "9", "41", "--potency", "30"); !strings.Contains(stdout, "added to the stock: Nux vomica 30CH (id 12), now 95 of 160 granules") {
 		t.Errorf("identified in a confirmed scan: %q", stdout)
 	}
 	h.answer = reply(200, `{"data":{`+scan+`,"remedy":null}}`)
@@ -683,54 +684,227 @@ func remedies(rows ...string) http.HandlerFunc {
 	return reply(200, `{"data":[`+strings.Join(list, ",")+`],"meta":{"page":1,"per_page":200,"pages":1,"total":1}}`)
 }
 
+// known is the dictionary's answer; a name with a "!" is the one the query stands for.
+func known(names ...string) http.HandlerFunc {
+	list := []string{}
+	for _, name := range names {
+		plain, exact := strings.CutSuffix(name, "!")
+		list = append(list, fmt.Sprintf(`{"name":%q,"exact":%t}`, plain, exact))
+	}
+	return reply(200, `{"data":[`+strings.Join(list, ",")+`]}`)
+}
+
 func TestRemedyNames(t *testing.T) {
+	const (
+		bella30  = "12|Belladonna|30|CH"
+		bella200 = "13|Belladonna|200|K"
+		hepar    = "20|Hepar Sulphuris Calcareum|30|CH"
+		sulphur  = "21|Sulphur|30|CH"
+		iodatum  = "22|Sulphur Iodatum|30|CH"
+		nuxMK    = "31|Nux Vomica|MK|K"
+		nuxXMK   = "32|Nux Vomica|XMK|K"
+		nuxLMK   = "33|Nux Vomica|LMK|K"
+	)
+	nux := remedies(nuxMK, nuxXMK, nuxLMK, "34|Nux Vomica|200|K", "35|Nux Vomica|30|CH")
 	tests := []struct {
 		name   string
 		arg    string
+		search string // the words looked for in the inventory
 		found  http.HandlerFunc
+		known  http.HandlerFunc // nil: the dictionary is not needed
 		exit   int
-		target string // of the request that follows
+		id     string // of the remedy acted on
+		lists  []string
 	}{
-		{"one match", "bella 30ch", remedies("12|Belladonna|30|CH"), exitOK, "/remedies/12/restock"},
-		{"potency and scale apart", "belladonna 30 ch", remedies("12|Belladonna|30|CH"), exitOK, "/remedies/12/restock"},
-		{"the full name wins", "Arnica 30CH", remedies("1|Arnica|30|CH", "2|Arnica montana|30|CH"), exitOK, "/remedies/1/restock"},
-		{"several matches", "belladonna", remedies("12|Belladonna|30|CH", "13|Belladonna|200|K"), exitUsage, ""},
-		{"another potency", "belladonna 5ch", remedies("14|Belladonna|15|CH"), exitNotFound, ""},
-		{"another scale", "china 200 ch", remedies("15|China|200|K"), exitNotFound, ""},
-		{"no match", "sulphur", remedies(), exitNotFound, ""},
+		{"complete name", "belladonna 30ch", "belladonna", remedies(bella30, bella200), nil, exitOK, "12", nil},
+		{"dilution first", "30CH Belladonna", "Belladonna", remedies(bella30, bella200), nil, exitOK, "12", nil},
+		{"complete name, several dilutions", "belladonna", "belladonna", remedies(bella30, bella200), nil, exitUsage, "", []string{`"id":12`, `"id":13`}},
+		{"another potency", "belladonna 5ch", "belladonna", remedies("14|Belladonna|15|CH"), nil, exitNotFound, "", []string{`"id":14`}},
+		{"another scale", "china 200 ch", "china", remedies("15|China|200|K"), nil, exitNotFound, "", []string{`"id":15`}},
+		{"part of another name in stock", "Sulphur 30CH", "Sulphur", remedies(hepar, iodatum), known("Sulphur!", "Sulphur Iodatum", "Hepar Sulphuris Calcareum"), exitNotFound, "", []string{`"id":20`, `"id":22`}},
+		{"part of another name, both in stock", "Sulphur 30CH", "Sulphur", remedies(hepar, sulphur, iodatum), nil, exitOK, "21", nil},
+		{"only another dilution of the name", "Sulphur 200K", "Sulphur", remedies("23|Hepar Sulphuris Calcareum|200|K", sulphur), nil, exitNotFound, "", []string{`"id":21`, `"id":23`}},
+		{"a name the inventory has as typed", "Arnica 30CH", "Arnica", remedies("1|Arnica|30|CH", "2|Arnica Montana|30|CH"), nil, exitOK, "1", nil},
+		{"a short name", "arnica 30ch", "arnica", remedies("2|Arnica Montana|30|CH", "3|Arnica Radix|30|CH"), known("Arnica Montana!"), exitOK, "2", nil},
+		{"a short name that stands for one not in stock", "calcarea 30ch", "calcarea", remedies("4|Calcarea Phosphorica|30|CH"), known("Calcarea Carbonica!", "Calcarea Phosphorica"), exitNotFound, "", []string{`"id":4`}},
+		{"part of a name", "bella 30ch", "bella", remedies(bella30, bella200), known("Belladonna", "Bellis Perennis"), exitOK, "12", nil},
+		{"parts of a name", "calc phos 30ch", "calc phos", remedies("4|Calcarea Phosphorica|30|CH"), known("Calcarea Phosphorica"), exitOK, "4", nil},
+		{"two words for one part", "calc c 30ch", "calc c", remedies("4|Calcarea Phosphorica|30|CH"), known(), exitNotFound, "", []string{`"id":4`}},
+		{"a word too short for the dictionary", "ferr m 30ch", "ferr m", remedies("5|Ferrum Muriaticum|30|CH"), known(), exitUsage, "", []string{`"id":5`}},
+		{"a short word the dictionary has one name for", "calc s 30ch", "calc s", remedies("6|Calcarea Sulphurica|30|CH"), known("Calcarea Sulphurica"), exitUsage, "", []string{`"id":6`}},
+		{"part of a name the dictionary does not know", "omeo 30ch", "omeo", remedies("7|Omeogriphi|30|CH"), known(), exitUsage, "", []string{`"id":7`}},
+		{"part of a name, several dilutions", "bella", "bella", remedies(bella30, bella200), known("Belladonna"), exitUsage, "", []string{`"id":12`, `"id":13`}},
+		{"part of several names", "nux 30ch", "nux", remedies("35|Nux Vomica|30|CH", "36|Nux Moschata|30|CH"), known("Nux Vomica", "Nux Moschata"), exitUsage, "", []string{`"id":35`, `"id":36`}},
+		{"part of several names, one in stock", "nux 30ch", "nux", remedies("35|Nux Vomica|30|CH"), known("Nux Vomica", "Nux Moschata"), exitUsage, "", []string{"Nux Moschata", `"id":35`}},
+		{"the middle of a word", "donna 30ch", "donna", remedies(bella30), known(), exitNotFound, "", []string{`"id":12`}},
+		{"nothing similar", "sulphur", "sulphur", remedies(), known("Sulphur!"), exitNotFound, "", nil},
+		{"1mk", "nux vomica 1mk", "nux vomica", nux, nil, exitOK, "31", nil},
+		{"1m k", "nux vomica 1m k", "nux vomica", nux, nil, exitOK, "31", nil},
+		{"MKK, as shown", "Nux Vomica MKK", "Nux Vomica", nux, nil, exitOK, "31", nil},
+		{"10 mk", "nux vomica 10 mk", "nux vomica", nux, nil, exitOK, "32", nil},
+		{"xmk", "nux vomica xmk", "nux vomica", nux, nil, exitOK, "32", nil},
+		{"50mk", "nux vomica 50mk", "nux vomica", nux, nil, exitOK, "33", nil},
+		{"200k", "nux vomica 200k", "nux vomica", nux, nil, exitOK, "34", nil},
+		{"30 ch", "nux vomica 30 ch", "nux vomica", nux, nil, exitOK, "35", nil},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
-				if r.Method == "GET" {
-					if r.URL.Query().Get("q") != test.arg {
+				switch r.URL.Path {
+				case "/api/v1/remedies":
+					if r.URL.Query().Get("q") != test.search {
 						t.Errorf("searched %q", r.URL.RawQuery)
 					}
 					test.found(w, r)
-					return
+				case "/api/v1/dictionary":
+					if test.known == nil {
+						t.Error("asked the dictionary")
+						test.known = known()
+					}
+					test.known(w, r)
+				default:
+					reply(200, `{"data":{}}`)(w, r)
 				}
-				reply(200, `{"data":{}}`)(w, r)
 			})
-			code, _, stderr := h.run("remedies", "want", test.arg)
+			code, _, stderr := h.run("remedies", "adjust", test.arg, "--type", "spillage", "--delta", "-10")
 			if code != test.exit {
 				t.Fatalf("exit %d, %s", code, stderr)
 			}
-			if test.target != "" && h.requests[1].target != test.target {
-				t.Errorf("acted on %s", h.requests[1].target)
-			}
-			if test.target == "" && len(h.requests) != 1 {
-				t.Errorf("acted anyway: %+v", h.requests)
-			}
-			if test.name == "several matches" {
-				if errorCode(t, stderr) != "ambiguous" || !strings.Contains(stderr, `"id":12`) || !strings.Contains(stderr, `"id":13`) {
-					t.Errorf("stderr %s", stderr)
+			last := h.requests[len(h.requests)-1]
+			if test.id != "" {
+				if last.target != "/remedies/"+test.id+"/adjustments" {
+					t.Errorf("acted on %s", last.target)
 				}
-				h.terminal = true
-				if _, _, stderr = h.run("remedies", "want", test.arg); !strings.Contains(stderr, "13  Belladonna 200K") {
-					t.Errorf("text: %s", stderr)
+				return
+			}
+			if last.method != "GET" {
+				t.Errorf("acted anyway: %+v", last)
+			}
+			if want := map[int]string{exitUsage: "ambiguous", exitNotFound: "not_found"}[test.exit]; errorCode(t, stderr) != want {
+				t.Errorf("not %s: %s", want, stderr)
+			}
+			for _, part := range test.lists {
+				if !strings.Contains(stderr, part) {
+					t.Errorf("%s is missing in %s", part, stderr)
 				}
 			}
 		})
+	}
+}
+
+func TestAnotherSpellingOfARemedy(t *testing.T) {
+	h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		switch q := r.URL.Query().Get("q"); {
+		case r.Method != "GET":
+			reply(200, `{"data":{}}`)(w, r)
+		case r.URL.Path == "/api/v1/dictionary":
+			known("Sulphur!")(w, r)
+		case q == "Sulphur":
+			remedies("20|Hepar Sulphuris Calcareum|30|CH", "21|Sulphur|30|CH")(w, r)
+		default:
+			remedies()(w, r)
+		}
+	})
+	if code, _, stderr := h.run("remedies", "want", "sulfur 30ch"); code != 0 || h.requests[len(h.requests)-1].target != "/remedies/21/restock" {
+		t.Errorf("exit %d, %s, %+v", code, stderr, h.requests)
+	}
+}
+
+func TestSimilarRemediesText(t *testing.T) {
+	h := newHarness(t, remedies("12|Belladonna|30|CH", "13|Belladonna|200|K"))
+	h.terminal = true
+	if _, _, stderr := h.run("remedies", "want", "belladonna"); !strings.Contains(stderr, "13  Belladonna 200K") {
+		t.Errorf("text: %s", stderr)
+	}
+
+	h.answer = func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/dictionary" {
+			known("Nux Vomica", "Nux Moschata")(w, r)
+			return
+		}
+		remedies("35|Nux Vomica|30|CH")(w, r)
+	}
+	if _, _, stderr := h.run("remedies", "want", "nux"); !strings.Contains(stderr, "35  Nux Vomica 30CH") || !strings.Contains(stderr, "Nux Vomica, Nux Moschata") {
+		t.Errorf("text: %s", stderr)
+	}
+}
+
+func TestRemindersWithoutAChannel(t *testing.T) {
+	const course = `{"data":[{"id":7,"status":"active","remedy":{"id":12,"display_name":"Belladonna 30CH","remaining_granules":10,"total_granules":80},
+		"granules_per_dose":5,"doses_per_day":2,"days":7,"total_granules":70,"used_granules":0,"reminders_scheduled":14,"progress":{"taken":0,"skipped":0,"scheduled":14}}]}`
+	tests := []struct {
+		name  string
+		flags []string
+		body  string // of the flags
+		me    http.HandlerFunc
+		asks  bool
+		warns bool
+	}{
+		{"none", []string{"--reminders"}, `"reminders":true`, reply(200, `{"data":{"reminder_channels":[]}}`), true, true},
+		{"none, with times", []string{"--reminder-time", "08:00", "--reminder-time", "20:00"}, `"reminder_times":["08:00","20:00"]`, reply(200, `{"data":{"reminder_channels":[]}}`), true, true},
+		{"one", []string{"--reminders"}, `"reminders":true`, reply(200, `{"data":{"reminder_channels":["web_push"]}}`), true, false},
+		{"unknown", []string{"--reminders"}, `"reminders":true`, reply(500, ""), true, false},
+		{"no reminders", nil, `"days":7`, nil, false, false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/v1/me" {
+					test.me(w, r)
+					return
+				}
+				reply(201, course)(w, r)
+			})
+			code, stdout, stderr := h.run(append([]string{"rx", "add", "12", "--granules-per-dose", "5", "--doses-per-day", "2", "--days", "7"}, test.flags...)...)
+			if code != 0 || stdout != course+"\n" {
+				t.Errorf("exit %d, stdout %s", code, stdout)
+			}
+			if got := h.requests[0].body; !strings.Contains(got, test.body) {
+				t.Errorf("sent %s", got)
+			}
+			if (len(h.requests) == 2) != test.asks || strings.Contains(stderr, "warning") != test.warns {
+				t.Errorf("%d requests, stderr %q", len(h.requests), stderr)
+			}
+		})
+	}
+}
+
+// What a person reads after a change: the stock that is left, and what is promised to courses.
+func TestStockText(t *testing.T) {
+	const (
+		brief  = `"id":12,"display_name":"Belladonna 30CH","remaining_granules":41,"total_granules":160`
+		remedy = `{` + brief + `,"booked_granules":37}`
+		course = `{"id":7,"status":"cancelled","remedy":{` + brief + `},"total_granules":70,"used_granules":23,"reminders_scheduled":14}`
+	)
+	tests := []struct {
+		args string // split at "|"
+		data string
+		says []string
+	}{
+		{"remedies|show|12", remedy, []string{"41 of 160", "37"}},
+		{"remedies|list", `[` + remedy + `]`, []string{"BOOKED", "37"}},
+		{"remedies|adjust|12|--type|recount|--fraction-remaining|0.5", `{"adjustment":{"previous_granules":60,"new_granules":41},"remedy":` + remedy + `}`,
+			[]string{"60 -> 41", "booked for courses 37"}},
+		{"rx|add|12|--granules-per-dose|5|--doses-per-day|2|--days|7", `[` + course + `]`, []string{"Stock left: Belladonna 30CH 41 of 160", "14"}},
+		{"rx|cancel|7", course, []string{"70 granules, 23 used", "41 of 160", "14"}},
+		{"scans|confirm|9|--all", `{"scan":{"id":9,"status":"confirmed","unclear_count":0},"added":[{` + brief + `,"tubes":2}]}`,
+			[]string{"TUBES", "Belladonna 30CH  2", "41/160"}},
+		{"dose|take|7", `{"dose":{"id":52,"status":"taken"},"progress":{"taken":1,"skipped":0,"scheduled":14}}`, []string{"Dose 52 taken", "1 taken"}},
+		{"dose|remove|7|52", `{"deleted":true,"progress":{"taken":0,"skipped":0,"scheduled":14}}`, []string{"Dose removed", "0 taken"}},
+		{"status", `{"reminder_channels":["telegram","web_push"],"counts":{"reminders_undelivered":3}}`, []string{"telegram, web_push", "3"}},
+	}
+	for _, test := range tests {
+		h := newHarness(t, reply(200, `{"data":`+test.data+`}`))
+		h.terminal = true
+		code, stdout, stderr := h.run(strings.Split(test.args, "|")...)
+		if code != 0 {
+			t.Errorf("%s: exit %d, %s", test.args, code, stderr)
+		}
+		for _, part := range test.says {
+			if !strings.Contains(stdout, part) {
+				t.Errorf("%s does not say %q: %s", test.args, part, stdout)
+			}
+		}
 	}
 }
 
@@ -803,6 +977,8 @@ func TestUsageErrors(t *testing.T) {
 		{[]string{"remedies", "adjust", "12", "--type", "recount", "--delta", "1", "--new-granules", "2"}, "exactly one"},
 		{[]string{"rx", "edit", "7", "--reminders", "--no-reminders"}, "excludes"},
 		{[]string{"rx", "show", "seven"}, "must be a number"},
+		{[]string{"dose", "remove", "7"}, "missing argument"},
+		{[]string{"remedies", "want", "30ch"}, "only a dilution"},
 		{[]string{"scans", "confirm", "9"}, "choose one"},
 		{[]string{"scans", "confirm", "9", "--all", "--only-new"}, "choose one"},
 		{[]string{"scans", "image", "9", "-o", ""}, "--output"},

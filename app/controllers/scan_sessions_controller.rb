@@ -8,6 +8,7 @@ class ScanSessionsController < ApplicationController
     scope = current_family.scan_sessions.with_attached_image.order(created_at: :desc, id: :desc)
     @pagy, @scan_sessions = paginate(scope)
     @item_counts = ScanItem.where(scan_session_id: @scan_sessions.map(&:id)).group(:scan_session_id).count
+    @unclear_counts = ScanItem.to_identify(current_family).group(:scan_session_id).count
   end
 
   def new
@@ -37,8 +38,12 @@ class ScanSessionsController < ApplicationController
 
   def show
     @scan_session = current_family.scan_sessions.find(params[:id])
-    @scan_items = @scan_session.scan_items.order(:id)
-    @known_item_ids = @scan_session.pending_review? ? @scan_session.known_items.map(&:id) : []
+    if @scan_session.pending_review?
+      @known_items = @scan_session.known_items
+      @rows = @scan_session.numbered_items.partition { |item, _number| item.doubtful? }.flatten(1)
+    elsif @scan_session.confirmed?
+      @unclear_tubes = @scan_session.unclear_items.sort_by(&:id)
+    end
   end
 
   def retry

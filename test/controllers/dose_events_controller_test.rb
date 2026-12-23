@@ -73,6 +73,23 @@ class DoseEventsControllerTest < ActionDispatch::IntegrationTest
     assert_equal @prescription.family, event.family
   end
 
+  test "a dose without a reminder is corrected in place" do
+    dose = @prescription.dose_events.create!(family: @prescription.family, status: :taken, source: :web)
+
+    assert_no_difference("DoseEvent.count") do
+      post dose_events_url, params: { prescription_id: @prescription.id, status: "skipped", dose_event_id: dose.id }
+    end
+    assert dose.reload.skipped?
+  end
+
+  test "a dose of another prescription cannot be corrected through this one" do
+    dose = prescriptions(:completed_nux).dose_events.create!(family: @prescription.family, status: :taken, source: :web)
+
+    post dose_events_url, params: { prescription_id: @prescription.id, status: "skipped", dose_event_id: dose.id }
+    assert_response :not_found
+    assert dose.reload.taken?
+  end
+
   test "create returns to the page the dose was recorded from" do
     post dose_events_url, params: { prescription_id: @prescription.id, status: "taken" }, headers: { "Referer" => dashboard_url }
     assert_redirected_to dashboard_url

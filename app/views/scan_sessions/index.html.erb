@@ -3,6 +3,13 @@
   <%= link_to new_scan_session_path, class: "px-4 py-2 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 text-sm font-medium inline-flex items-center gap-1.5" do %><%= icon(:camera) %><%= t(".new") %><% end %>
 </div>
 
+<% if @unclear_counts.any? %>
+  <p class="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
+    <%= t(".unclear_total", count: @unclear_counts.values.sum) %>
+    <%= link_to t(".unclear_cta"), scan_session_path(@unclear_counts.keys.max), class: "font-medium underline hover:text-amber-900" %>
+  </p>
+<% end %>
+
 <% if @scan_sessions.any? %>
   <div class="bg-white rounded-xl border border-stone-200 divide-y divide-stone-100 overflow-hidden">
     <% @scan_sessions.each do |scan| %>
@@ -15,7 +22,7 @@
                         when "failed" then "bg-red-100 text-red-700"
                         end %>
       <%= link_to scan_session_path(scan), class: "flex items-center gap-3 p-3 hover:bg-stone-50" do %>
-        <% if scan.image.attached? %>
+        <% if scan.photo_viewable? %>
           <%= image_tag scan.image.variant(resize_to_limit: [ 96, 96 ], format: :jpeg),
                 alt: t(".photo_alt", date: date), loading: "lazy",
                 class: "w-12 h-12 rounded-lg border border-stone-200 object-cover flex-shrink-0" %>
@@ -25,6 +32,9 @@
         <div class="flex-1 min-w-0">
           <p class="text-sm font-medium text-stone-800"><%= date %></p>
           <p class="text-xs text-stone-500"><%= t(".source_#{scan.source}") %> · <%= t(".items", count: @item_counts.fetch(scan.id, 0)) %></p>
+          <% if (unclear_count = @unclear_counts[scan.id]) %>
+            <span class="inline-block mt-1 px-1.5 py-0.5 text-[10px] font-medium bg-amber-200 text-amber-900 rounded-full leading-none"><%= t(".unclear", count: unclear_count) %></span>
+          <% end %>
         </div>
         <span class="px-2 py-0.5 text-xs font-medium rounded-full flex-shrink-0 <%= status_class %>"><%= t("dashboard.scan_statuses.#{scan.status}") %></span>
       <% end %>

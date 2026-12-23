@@ -25,7 +25,7 @@ The token is never accepted as an argument, never printed, never sent over plain
 
 ## Commands
 
-`REMEDY` is an id or a name such as `"belladonna 30ch"`; `MEMBER` is an id or an exact name. A name that fits several is refused with the list of ids. `remedium help COMMAND` shows the flags and an example.
+`REMEDY` is an id or a name such as `"belladonna 30ch"`; `MEMBER` is an id or an exact name. A complete name means only that remedy: `sulphur 30ch` is never Hepar Sulphuris. Part of a name (`bella 30ch`, `calc phos 30ch`) works when the dictionary has a single remedy it can mean, with at least three letters of each word. Anything else is refused with the similar ones and their ids. High potencies may be written as spoken: `1mk`, `10 mk`. `remedium help COMMAND` shows the flags and an example.
 
 | Command | What it does |
 |---|---|
@@ -36,14 +36,16 @@ The token is never accepted as an argument, never printed, never sent over plain
 | `remedies list\|show\|add\|edit\|remove` | the inventory |
 | `remedies adjust\|adjustments` | correct the stock, with an audit trail |
 | `remedies add-tube` | a newly bought tube |
+| `remedies finish` | the last tube is empty and will not be bought again |
 | `remedies want\|unwant`, `shopping` | the shopping list |
 | `dictionary QUERY` | canonical spelling of a remedy name |
 | `rx list\|show\|add\|edit\|cancel\|doses` | prescriptions |
 | `dose take\|skip RX_ID` | record a dose |
+| `dose remove RX_ID DOSE_ID` | delete a dose recorded by mistake; `rx doses` lists the ids |
 | `reminders list\|take\|skip\|snooze` | today's reminders |
 | `scans list\|show\|upload\|import` | photos and lists of tubes |
 | `scans image SCAN_ID [-o FILE] [--region X,Y,W,H] [--rotate DEG]` | save the photo, or zoom into a part of it |
-| `scans add-items\|edit-item\|remove-item` | correct a scan under review |
+| `scans add-items\|edit-item\|remove-item` | correct a scan under review, or read a failed one yourself |
 | `scans unclear`, `scans identify SCAN_ID ITEM_ID` | tubes nobody could read, and completing one |
 | `scans confirm\|cancel\|retry` | merge it into the inventory, discard it, analyse it again |
 | `ask TEXT`, `choose CHOICE` | the app's own LLM, for callers without one |
@@ -58,6 +60,10 @@ remedium scans upload tray.jpg --wait
 remedium scans image 9 --region 0.5,0,0.5,0.5 --rotate 90
 remedium scans identify 9 41 --potency 30 --scale CH
 ```
+
+The stock leaves out the granules booked for running courses, although they are still in the tube; `remedies show` prints both. `remedies adjust --fraction-remaining 0.5` ("the tube is half full") subtracts them, `--new-granules` does not.
+
+`rx add` with reminders warns on stderr when the token's user has neither Telegram nor web push to receive them.
 
 Lists print one page; `--page`, `--per-page` and `--all` reach the rest. In an edit, an empty value clears the field: `--location ""`.
 

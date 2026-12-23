@@ -31,7 +31,8 @@ module EvalHarness
     # insensitive substring for strings, membership for arrays, stringified
     # equality otherwise) because this compares non-deterministic LLM output
     # against a hand-transcribed golden set — brittle exact-match would make
-    # the harness flaky rather than useful as a signal.
+    # the harness flaky rather than useful as a signal. Scan corrections are
+    # the exception, see corrections_match?.
     def subset_match?(expected, actual)
       return true if expected.blank?
       return false unless actual.is_a?(Hash)
@@ -39,6 +40,7 @@ module EvalHarness
       expected.all? do |key, expected_value|
         next false unless actual.key?(key)
         actual_value = actual[key]
+        next corrections_match?(expected_value, actual_value) if key == "corrections"
 
         case expected_value
         when String
@@ -51,6 +53,23 @@ module EvalHarness
         else
           actual_value.to_s == expected_value.to_s
         end
+      end
+    end
+
+    # Exactly the expected corrections, in any order: right number, right
+    # dilution, and nothing the user didn't say, because every field ends up on
+    # the tube. "200K" in one field is as good as "200" and "K".
+    def corrections_match?(expected, actual)
+      return false unless actual.is_a?(Array) && actual.size == expected.size && actual.all?(Hash)
+
+      expected.all? do |wanted|
+        given = actual.find { |correction| correction["index"].to_i == wanted["index"] }
+        next false unless given
+
+        names = [ wanted, given ].map { |correction| correction["name"].to_s.strip.downcase }
+        dilutions = [ wanted, given ].map { |correction| ::Vision::Tube.canonical_dilution(correction["potency"], correction["scale"]) }
+        same_name = names[0].empty? ? names[1].empty? : names[1].present? && (names[0].include?(names[1]) || names[1].include?(names[0]))
+        same_name && dilutions[0] == dilutions[1]
       end
     end
 

@@ -36,6 +36,26 @@ class Api::V1::AdjustmentsTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "a fraction describes the tube, which still holds what active courses booked" do
+    @remedy.update!(remaining_granules: 80)
+    Prescription.prescribe!(
+      family: @remedy.family, user: users(:marco), remedy: @remedy, granules_per_dose: 3, doses_per_day: 3, days: 3
+    )
+
+    { { fraction_remaining: 1 } => 53, { fraction_remaining: 0.5 } => 13,
+      { new_granules: 40 } => 40, { delta: -5 } => 35 }.each do |change, expected|
+      adjust(**change)
+      assert_response :created
+      assert_equal [ expected, 27 ], data["remedy"].values_at("remaining_granules", "booked_granules"), change.inspect
+    end
+
+    # 20 granules are left and the course needs 27: a stock of 0 would hide that.
+    adjust(fraction_remaining: 0.25)
+    assert_response :unprocessable_entity
+    assert_match "27 booked for running courses", error["details"]["fraction_remaining"].sole
+    assert_equal 35, @remedy.reload.remaining_granules
+  end
+
   test "answers with the audit entry" do
     adjust type: "spillage", delta: -10, reason: "Dropped it"
 
@@ -70,7 +90,7 @@ class Api::V1::AdjustmentsTest < ActionDispatch::IntegrationTest
   end
 
   test "only the types a person can pick are accepted" do
-    [ "restock", "prescription_cancelled", "theft", nil, 0 ].each { |type| assert_refused :type, type: type, delta: -1 }
+    [ "restock", "prescription_cancelled", "finished", "theft", nil, 0 ].each { |type| assert_refused :type, type: type, delta: -1 }
 
     api :post, "/remedies/#{@remedy.id}/adjustments", params: { delta: -1 }
     assert_response :bad_request

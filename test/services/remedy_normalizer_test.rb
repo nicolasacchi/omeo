@@ -8,8 +8,37 @@ class RemedyNormalizerTest < ActiveSupport::TestCase
 
   test "expands abbreviations" do
     assert_equal "Nux Vomica", RemedyNormalizer.normalize("Nux Vom.")
+    assert_equal "Cuprum Arsenicicum", RemedyNormalizer.normalize("CUPRUM ARSENICOSUM")
+    assert_equal "Hamamelis Virginiana", RemedyNormalizer.normalize("Hamamelis Virginica")
+    assert_equal "Robinia Pseudo-acacia", RemedyNormalizer.normalize("Robinia pseudacacia")
+    assert_equal "Coninum", RemedyNormalizer.normalize("Coninum")
     assert_equal "Belladonna", RemedyNormalizer.normalize("Bell.")
     assert_equal "Arnica Montana", RemedyNormalizer.normalize("Arn.")
+  end
+
+  test "every abbreviation and variant gives a name of the dictionary" do
+    RemedyNormalizer::ABBREVIATIONS.each do |written, name|
+      assert_includes RemedyDictionary::REMEDIES, name
+      assert_equal name, RemedyNormalizer.normalize(written), written
+    end
+  end
+
+  test "the names other makers and languages use give the stored name" do
+    {
+      "Calcium Carbonicum" => "Calcarea Carbonica", "Calcium Carb. Hahn." => "Calcarea Carbonica",
+      "Calcium Carbonicum Hahnemanni" => "Calcarea Carbonica", "Calcium phosphoricum" => "Calcarea Phosphorica",
+      "Calcium fluoratum" => "Calcarea Fluorica", "Barium carbonicum" => "Baryta Carbonica",
+      "Magnesium phosphoricum" => "Magnesia Phosphorica", "Natrium sulfuricum" => "Natrum Sulphuricum",
+      "Natrium chloratum" => "Natrum Muriaticum", "Kalium jodatum" => "Kalium Iodatum", "Acidum phosphoricum" => "Phosphoricum Acidum",
+      "Hepar Sulfuris" => "Hepar Sulphuris Calcareum", "Lachesis Mutans" => "Lachesis Mutus", "Lachesis Muta" => "Lachesis Mutus",
+      "Cinnabaris" => "Cinnabar", "Thuya" => "Thuja Occidentalis", "Camomilla" => "Chamomilla", "Ipeca" => "Ipecacuanha"
+    }.each { |written, name| assert_equal name, RemedyNormalizer.normalize(written), written }
+  end
+
+  test "a name it can't place stays as written" do
+    { "Natrum" => "Natrum", "tuberculinum  aviaire" => "Tuberculinum Aviaire", "Zincum Fictum" => "Zincum Fictum" }.each do |written, name|
+      assert_equal name, RemedyNormalizer.normalize(written)
+    end
   end
 
   test "strips whitespace" do

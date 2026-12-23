@@ -107,8 +107,9 @@ class RestocksControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "a purchase too small to recover keeps the remedy listed as low" do
-    patch remedy_restock_url(@low), params: { granules: "1" }
-    assert_equal 13, @low.reload.remaining_granules
+    families(:rossi).update!(low_stock_threshold_percent: 60)
+    patch remedy_restock_url(@low), params: { granules: "80" } # 92 of 160
+    assert_equal 92, @low.reload.remaining_granules
     assert listed?(@low)
   end
 

@@ -76,6 +76,17 @@ class ApiTokensControllerTest < ActionDispatch::IntegrationTest
     assert_equal 3, users(:marco).reload.failed_attempts
   end
 
+  test "a locked account cannot create a token, not even with the right password" do
+    users(:marco).lock_access!
+
+    assert_no_difference -> { ApiToken.count } do
+      create_token(name: "Laptop")
+    end
+
+    assert_response :unprocessable_entity
+    assert_select "#api_access li", text: "Too many wrong passwords. Try again in 15 minutes."
+  end
+
   test "a token needs a name" do
     assert_no_difference -> { ApiToken.count } do
       create_token(name: " ")

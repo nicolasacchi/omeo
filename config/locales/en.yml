@@ -91,7 +91,6 @@ en:
       adjustment_history: "Adjustment History"
     edit:
       title: "Edit %{name}"
-      remaining_label: "Remaining Granules"
       brands_label: "Brands"
       brands_placeholder: "Boiron, Cemon Dynamis"
       save: "Save"
@@ -117,7 +116,9 @@ en:
       new: "New Prescription"
       for: "For %{name}"
       started: "Started %{date}"
-      deducted: "%{granules}g deducted"
+      deducted:
+        one: "%{count} granule deducted"
+        other: "%{count} granules deducted"
       represcribe: "Represcribe"
       represcribe_aria: "Represcribe %{name}"
       empty_title: "No prescriptions yet"

@@ -10,6 +10,10 @@ class ScanPhoto
     end
   end
 
+  class TooLarge < Invalid
+    def initialize = super(:image, "is too large to be cropped or rotated")
+  end
+
   OUTPUT_DIMENSION = 1600
   # Beyond this, enlarging adds blur and no detail.
   MAX_ENLARGEMENT = 4
@@ -24,6 +28,32 @@ class ScanPhoto
   # Fractions rounded to three decimals may add up to slightly more than 1.
   ROUNDING = 0.001
   ROTATIONS = %w[0 90 180 270].freeze
+
+  # Raises TooLarge for a photo that must not be decoded at any size. Reads only
+  # its header. Raises Vips::Error when even that is unreadable.
+  def self.check_size!(bytes)
+    header = Vips::Image.new_from_buffer(bytes, "", access: :sequential)
+    decoded_bytes = header.width * header.height * header.bands * (header.format == :uchar ? 1 : 2)
+    raise TooLarge if decoded_bytes > MAX_DECODED_BYTES
+  end
+
+  # Remembered on the blob, because pages ask for every photo they show. An
+  # unreadable or missing file is not too large: decoding it just fails.
+  def self.too_large?(blob)
+    blob.metadata.fetch("too_large") do
+      too_large = begin
+        check_size!(blob.download)
+        false
+      rescue TooLarge
+        true
+      rescue Vips::Error, ActiveStorage::FileNotFoundError
+        false
+      end
+      # Without callbacks: they would touch the scan, whose age the reaper checks.
+      blob.update_columns(metadata: blob.metadata.merge("too_large" => too_large))
+      too_large
+    end
+  end
 
   # region: "left,top,width,height" as fractions of the upright photo.
   # rotate: degrees clockwise, applied to the region. Raises Invalid.
@@ -62,10 +92,7 @@ class ScanPhoto
 
   # Upright, because thumbnail_buffer applies the EXIF orientation.
   def decode(bytes)
-    header = Vips::Image.new_from_buffer(bytes, "", access: :sequential) # reads no pixels yet
-    decoded_bytes = header.width * header.height * header.bands * (header.format == :uchar ? 1 : 2)
-    raise Invalid.new(:image, "is too large to be cropped or rotated") if decoded_bytes > MAX_DECODED_BYTES
-
+    self.class.check_size!(bytes)
     Vips::Image.thumbnail_buffer(bytes, WORKING_DIMENSION, height: WORKING_DIMENSION, size: :down)
   end
 

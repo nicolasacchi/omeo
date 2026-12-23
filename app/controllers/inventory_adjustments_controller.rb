@@ -10,7 +10,7 @@ class InventoryAdjustmentsController < ApplicationController
   def create
     @remedy = current_family.remedies.find(params[:remedy_id])
     @adjustment = @remedy.adjust_stock!(
-      new_granules: adjustment_params[:new_granules].to_i,
+      new_granules: Integer(adjustment_params[:new_granules].to_s, 10, exception: false),
       adjustment_type: adjustment_params[:adjustment_type],
       user: current_user,
       reason: adjustment_params[:reason]

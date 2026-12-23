@@ -15,6 +15,9 @@ class DoseEventsController < ApplicationController
       # foreign/garbage id 404s instead of logging against the wrong reminder.
       reminder = @prescription.reminders.find(params[:reminder_id])
       reminder.record_outcome!(status: status, user: current_user, source: :web)
+    elsif params[:dose_event_id].present?
+      # Corrects a dose that answered no reminder.
+      @prescription.dose_events.find(params[:dose_event_id]).update!(status: status, user: current_user, source: :web)
     else
       @prescription.log_dose!(status: status, user: current_user, source: :web)
     end

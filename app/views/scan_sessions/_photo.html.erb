@@ -1,0 +1,11 @@
+<%# locals: (scan:) %>
+<% if scan.photo_viewable? %>
+  <div class="mb-4">
+    <%= link_to url_for(scan.image.variant(resize_to_limit: [ 2400, 2400 ], format: :jpeg)), target: "_blank", rel: "noopener", class: "inline-block" do %>
+      <%= image_tag scan.image.variant(resize_to_limit: [ 800, 800 ], format: :jpeg),
+            alt: t("scan_sessions.show.photo_alt"),
+            class: "rounded-xl border border-stone-200 max-w-full max-h-80 object-contain" %>
+    <% end %>
+    <p class="text-xs text-stone-400 mt-1"><%= t("scan_sessions.show.photo_hint") if scan.pending_review? %> <%= t(".enlarge") %></p>
+  </div>
+<% end %>

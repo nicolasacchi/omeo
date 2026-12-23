@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_23_120001) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_153000) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -69,6 +69,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_120001) do
     t.integer "status", default: 0, null: false
     t.datetime "updated_at", null: false
     t.integer "user_id"
+    t.integer "granules", null: false
     t.index ["family_id"], name: "index_dose_events_on_family_id"
     t.index ["prescription_id", "recorded_at"], name: "index_dose_events_on_prescription_id_and_recorded_at"
     t.index ["prescription_id"], name: "index_dose_events_on_prescription_id"
@@ -137,6 +138,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_120001) do
     t.integer "total_deducted", default: 0, null: false
     t.datetime "updated_at", null: false
     t.integer "user_id"
+    t.integer "returned_granules", default: 0, null: false
     t.index ["family_id"], name: "index_prescriptions_on_family_id"
     t.index ["family_member_id"], name: "index_prescriptions_on_family_member_id"
     t.index ["remedy_id"], name: "index_prescriptions_on_remedy_id"
@@ -183,6 +185,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_120001) do
     t.integer "prescription_id", null: false
     t.datetime "scheduled_at"
     t.datetime "updated_at", null: false
+    t.datetime "snoozed_from"
     t.index ["prescription_id"], name: "index_reminders_on_prescription_id"
     t.index ["scheduled_at", "delivered_at"], name: "index_reminders_on_scheduled_at_and_delivered_at"
   end
@@ -210,7 +213,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_120001) do
     t.integer "source", default: 0, null: false
     t.integer "status", default: 0, null: false
     t.datetime "updated_at", null: false
-    t.integer "user_id", null: false
+    t.integer "user_id"
     t.index ["family_id"], name: "index_scan_sessions_on_family_id"
     t.index ["status"], name: "index_scan_sessions_on_status"
     t.index ["user_id"], name: "index_scan_sessions_on_user_id"

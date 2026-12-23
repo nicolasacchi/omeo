@@ -124,7 +124,34 @@ func rxAdd(c *call) error {
 	if members != nil {
 		body["member_ids"] = members
 	}
-	return c.send("POST", "/prescriptions", body, rxLines)
+	res, err := c.sendFor("POST", "/prescriptions", body, 0)
+	if err != nil {
+		return err
+	}
+	if c.has("reminders") || c.has("reminder-time") {
+		c.warnWithoutChannel()
+	}
+	return c.show(res, func(w io.Writer, data any) {
+		rxLines(w, data)
+		if rows, _ := data.([]any); len(rows) > 0 {
+			lineView("\nStock left: {remedy.display_name} {remedy.remaining_granules} of {remedy.total_granules} granules.")(w, rows[len(rows)-1])
+		}
+	})
+}
+
+// warnWithoutChannel tells whoever asked for reminders that nothing can deliver them. The course is already written,
+// so not being able to find out is no failure of the command.
+func (c *call) warnWithoutChannel() {
+	res, err := c.client.do(request{method: "GET", path: "/me"})
+	if err != nil {
+		return
+	}
+	var me struct {
+		ReminderChannels []string `json:"reminder_channels"`
+	}
+	if res.decode(&me) == nil && me.ReminderChannels != nil && len(me.ReminderChannels) == 0 {
+		fmt.Fprintln(c.stderr, "warning: the reminders are scheduled but reach nobody: the token's user has neither Telegram nor web push. Both are set up in the app, in Settings")
+	}
 }
 
 func rxEdit(c *call) error {
@@ -390,7 +417,8 @@ func scanConfirm(c *call, id int) error {
 	}
 	return c.send("POST", path("/scans/%d/confirm", id), map[string]any{"mode": mode},
 		views(lineView("Scan {scan.id} {scan.status}. Unclear tubes, not added: {scan.unclear_count}."), func(w io.Writer, data any) {
-			listView("Nothing was added.", "ID", "id", "ADDED", "display_name")(w, dig(data, "added"))
+			listView("Nothing was added.", "ID", "id", "ADDED", "display_name", "TUBES", "tubes",
+				"STOCK", "{remaining_granules}/{total_granules}")(w, dig(data, "added"))
 		}))
 }
 

@@ -1,0 +1,33 @@
+# Italian counterpart of inventory_pages.en.yml.
+it:
+  flash:
+    remedies:
+      finished: "%{name} è finito. Non comparirà nella lista della spesa."
+      running_course: "%{name} ha una cura in corso. Prima annulla la cura."
+      deleted: "%{name} eliminato."
+      in_use: "%{name} ha prescrizioni o modifiche alle scorte, quindi non si può eliminare."
+  remedies:
+    errors:
+      open_existing: "Apri %{name}"
+    show:
+      booked:
+        one: "Più %{count} granulo già messo da parte per le cure in corso."
+        other: "Più %{count} granuli già messi da parte per le cure in corso."
+      running_courses:
+        one: "Per segnarlo come finito, prima annulla la cura in corso:"
+        other: "Per segnarlo come finito, prima annulla le cure in corso:"
+      finish: "Finito, non ricomprarlo"
+      finish_confirm: "L'ultimo tubo di %{name} è vuoto? Le scorte vanno a 0 e non comparirà nella lista della spesa. La cronologia resta."
+      delete: "Elimina"
+      delete_confirm: "Vuoi eliminare %{name} dall'inventario?"
+    edit:
+      stock:
+        one: "In magazzino: %{count} granulo."
+        other: "In magazzino: %{count} granuli."
+      adjust_stock: "Modifica le scorte"
+  inventory_adjustments:
+    new:
+      invalid_level: "Inserisci un numero intero da 0 a %{max}."
+      booked:
+        one: "Se hai contato i granuli nel tubo, togline %{count}: è già messo da parte per le cure in corso."
+        other: "Se hai contato i granuli nel tubo, togline %{count}: sono già messi da parte per le cure in corso."

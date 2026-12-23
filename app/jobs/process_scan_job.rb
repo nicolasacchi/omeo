@@ -21,13 +21,15 @@ class ProcessScanJob < ApplicationJob
     next unless session&.processing?
     Rails.logger.error("ProcessScanJob giving up after retries for session #{session.id}: #{error.class} #{error.message}")
     session.update(status: :failed)
-    job.send(:notify_telegram_failed, session) if session.telegram?
+    job.notify_telegram_failed(session) if session.telegram?
   end
   discard_on ActiveJob::DeserializationError
   # A non-retryable vision API error (auth/4xx) is fully handled in perform's
   # terminal rescue (session marked failed + user notified + logged), so discard
   # the re-raised error instead of recording a redundant failed-job artifact.
   discard_on Vision::ApiError
+  # Handled there too: the same photo stays too large.
+  discard_on ScanPhoto::TooLarge
 
   def perform(scan_session_id, telegram_file_id: nil)
     scan_session = ScanSession.find(scan_session_id)
@@ -97,6 +99,18 @@ class ProcessScanJob < ApplicationJob
     raise
   end
 
+  # Tells the sender that a scan was marked failed, here or by the reaper.
+  def notify_telegram_failed(scan_session)
+    conversation = find_scan_conversation(scan_session)
+    return unless conversation
+
+    reason = if scan_session.photo_too_large? then "failed_too_large"
+    elsif scan_session.retryable? then "failed_retryable"
+    else "failed"
+    end
+    send_final_message(scan_session, conversation, reason)
+  end
+
   private
 
   def attach_from_telegram(scan_session, file_id)
@@ -154,15 +168,17 @@ class ProcessScanJob < ApplicationJob
 
   # Shrink-on-load: thumbnail_buffer decodes only enough of the source to
   # produce the target size, instead of decoding the full image at native
-  # resolution first (Vips::Image.new_from_buffer + thumbnail_image). A small,
-  # highly-compressible file (e.g. a 15MB PNG) can otherwise decode to
-  # gigabytes and OOM the shared Puma process. `size: :down` refuses to upsize
+  # resolution first (Vips::Image.new_from_buffer + thumbnail_image). Interlaced
+  # PNG and progressive JPEG are decoded whole all the same, and a small file can
+  # decode to gigabytes and OOM the shared Puma process: hence the size check on
+  # the header first. `size: :down` refuses to upsize
   # small images. thumbnail_buffer honours EXIF orientation itself (the
   # `no_rotate` option defaults to false), so no separate #autorot call is
   # needed. Any failure here (corrupt/unsupported image) propagates to
   # perform's terminal rescue, which marks the scan failed and notifies the
   # user — we no longer silently fall back to shipping the undecoded original.
   def preprocess_image(raw_data)
+    ScanPhoto.check_size!(raw_data)
     img = Vips::Image.thumbnail_buffer(raw_data, MAX_IMAGE_DIMENSION, height: MAX_IMAGE_DIMENSION, size: :down)
     img = img.sharpen(sigma: 1.0)
     img.jpegsave_buffer(Q: JPEG_QUALITY, strip: true)
@@ -176,21 +192,13 @@ class ProcessScanJob < ApplicationJob
 
   def notify_telegram_empty(scan_session)
     conversation = find_scan_conversation(scan_session)
-    return unless conversation
-    TelegramNotifier.send_message(
-      chat_id: conversation.chat_id,
-      text: telegram_text(scan_session, "empty")
-    )
-    conversation.destroy
+    send_final_message(scan_session, conversation, "empty") if conversation
   end
 
-  def notify_telegram_failed(scan_session)
-    conversation = find_scan_conversation(scan_session)
-    return unless conversation
-    TelegramNotifier.send_message(
-      chat_id: conversation.chat_id,
-      text: telegram_text(scan_session, scan_session.retryable? ? "failed_retryable" : "failed")
-    )
+  # Nothing to review, so the conversation ends with it.
+  def send_final_message(scan_session, conversation, key)
+    text = [ Telegram::PhotoLabel.for(scan_session), telegram_text(scan_session, key) ].compact.join("\n")
+    TelegramNotifier.send_message(chat_id: conversation.chat_id, text: text)
     conversation.destroy
   end
 
@@ -206,10 +214,10 @@ class ProcessScanJob < ApplicationJob
   # Dynamic OCR values are HTML-escaped for Telegram's HTML parse mode. The
   # numbers are positions in the whole scan: AiRouter's corrections use them.
   def send_scan_results(scan_session, conversation)
-    unclear, clear = scan_session.scan_items.order(:id).each.with_index(1).partition { |item, _| item.unclear? }
+    unclear, clear = scan_session.numbered_items.partition { |item, _| item.unclear? }
     known_count = scan_session.known_items.size
 
-    lines = []
+    lines = [ Telegram::PhotoLabel.for(scan_session) ].compact
     if clear.any?
       lines << telegram_text(scan_session, "found", count: clear.size)
       lines << telegram_text(scan_session, "known", count: known_count) if known_count.positive?
