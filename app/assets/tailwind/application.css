@@ -32,4 +32,21 @@
   .tube-svg:hover {
     transform: scale(1.08);
   }
+
+  /* The page links come from pagy, which only names them by role. */
+  .pagy {
+    @apply flex flex-wrap items-center justify-center gap-1 text-sm;
+  }
+  .pagy a {
+    @apply min-w-9 rounded-lg px-3 py-1.5 text-center text-stone-700;
+  }
+  .pagy a[href]:hover {
+    @apply bg-stone-200;
+  }
+  .pagy a[aria-disabled="true"] {
+    @apply text-stone-300;
+  }
+  .pagy a[aria-current="page"] {
+    @apply bg-emerald-700 font-medium text-white;
+  }
 }

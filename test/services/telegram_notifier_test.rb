@@ -18,6 +18,30 @@ class TelegramNotifierTest < ActiveSupport::TestCase
     end
   end
 
+  test "an error page from Telegram never puts the bot token in the error or the log" do
+    api = TelegramNotifier::Api.new("123456:secret-token")
+    page = ->(_env) { [ 502, { "content-type" => "text/html" }, "<h1>Bad Gateway</h1>" ] }
+    api.define_singleton_method(:connection) do
+      @connection ||= Faraday.new(url: url) do |f|
+        f.request :url_encoded
+        f.adapter(:test) { |stub| stub.post("/bot123456:secret-token/sendMessage", &page) }
+      end
+    end
+
+    error = assert_raises(Telegram::Bot::Exceptions::ResponseError) { api.send_message(chat_id: "1", text: "hi") }
+    assert_no_match(/secret-token/, error.full_message)
+    assert_match(/502/, error.message)
+    assert_equal 502, error.error_code
+
+    previous = TelegramNotifier.instance_variable_get(:@api)
+    TelegramNotifier.instance_variable_set(:@api, api)
+    log = capture_log { assert_not TelegramNotifier.send_message(chat_id: "1", text: "hi") }
+    assert_match(/send_message failed.*502/, log)
+    assert_no_match(/secret-token/, log)
+  ensure
+    TelegramNotifier.instance_variable_set(:@api, previous)
+  end
+
   test "send_chat_action swallows API errors instead of raising" do
     with_failing_api(:send_chat_action) do
       assert_nothing_raised { TelegramNotifier.send_chat_action(chat_id: "1") }

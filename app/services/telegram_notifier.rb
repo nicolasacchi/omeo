@@ -2,8 +2,19 @@ class TelegramNotifier
   # Telegram rejects messages over 4096 characters; stay a little below.
   MAX_TEXT_LENGTH = 4000
 
+  # When Telegram answers with something other than JSON, the gem puts the request
+  # URL, and with it the bot token, into the error message.
+  class Api < Telegram::Bot::Api
+    def call(...)
+      super
+    rescue Telegram::Bot::Exceptions::ResponseError => e
+      # No cause: it would still carry the original message.
+      raise e.exception(e.message.gsub(%r{/bot[^/]+/}, "/bot[FILTERED]/")), cause: nil
+    end
+  end
+
   def self.api
-    @api ||= Telegram::Bot::Api.new(bot_token)
+    @api ||= Api.new(bot_token)
   end
 
   # Returns true if Telegram accepted the message, false if the send failed.
