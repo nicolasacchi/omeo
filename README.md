@@ -112,11 +112,11 @@ remedium ask "cosa sta finendo?"              # uses the app's LLM
 
 ## Docker Deployment
 
-The app runs as a service in the Traefik docker-compose at `~/traefik/docker-compose.yml`.
+The app runs as the `remedium` service of a Docker Compose file, behind a Traefik reverse proxy.
 
 ```bash
 # Build
-cd ~/traefik
+cd path/to/compose-dir
 docker compose build remedium
 
 # Deploy
@@ -132,7 +132,7 @@ docker logs remedium -f
 docker compose exec remedium bin/rails console
 ```
 
-Secrets are in `~/traefik/.env` with `REMEDIUM_` prefix.
+Secrets reach the container as environment variables (see [Environment Variables](#environment-variables)); keep them out of the repository.
 
 ## Telegram Bot
 

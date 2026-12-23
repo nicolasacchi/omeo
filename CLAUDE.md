@@ -189,15 +189,15 @@ app/views/prescriptions/_form.html.erb              # Shared prescription form
 ## Deployment
 
 - Docker image built from `Dockerfile` (multi-stage, ruby slim, jemalloc, vips)
-- Runs in `~/traefik/docker-compose.yml` as `remedium` service
+- Runs as the `remedium` service of a Docker Compose file, behind Traefik
 - Domain: `homeo.scc.im`
 - Traefik handles HTTPS via Let's Encrypt DNS challenge
-- Secrets in `~/traefik/.env` with `REMEDIUM_` prefix
+- Secrets reach the container as environment variables, never through the repository
 - Storage volume: `remedium-storage` mounted at `/rails/storage`
 - `bin/docker-entrypoint` runs `db:prepare` (all four databases) + `db:seed` on startup; a failed migration stops the boot
 
 ```bash
-cd ~/traefik
+cd path/to/compose-dir
 docker compose build remedium
 docker compose up -d --no-deps remedium
 docker compose exec remedium bin/rails telegram:set_webhook  # first time or after secret change
@@ -222,4 +222,4 @@ docker compose exec remedium bin/rails console               # rails console
 
 Measured 2026-12-22: router eval 22/23 for Nemotron (one timeout, mean 2.9 s). Lumo reads a 40-tube tray in 6-8 s with the same accuracy as the previous provider. Nemotron's image input was down that day (`content safety screening is temporarily unavailable`), so photos were served by Lumo.
 
-The free quota is per OpenRouter account and shared with the other apps on this host.
+The free quota is per OpenRouter account and shared by every app that uses the same account.
