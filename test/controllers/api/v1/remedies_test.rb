@@ -40,6 +40,7 @@ class Api::V1::RemediesTest < ActionDispatch::IntegrationTest
   test "potency and scale are exact and ignore case" do
     @nux.update!(potency: "MK")
     assert_filter({ potency: "mk" }, @nux)
+    assert_filter({ potency: "1M", scale: "k" }, @nux)
     assert_filter({ potency: "3" })
     assert_filter({ scale: "ch" }, @belladonna)
   end
@@ -144,6 +145,12 @@ class Api::V1::RemediesTest < ActionDispatch::IntegrationTest
     create_sulphur remaining_granules: 0
     assert_response :created
     assert_equal 0, data["remaining_granules"]
+  end
+
+  test "create finds the remedy already there when the label writes its dilution differently" do
+    @nux.update!(potency: "MK")
+    create_sulphur name: "Nux Vomica", potency: "1M", scale: "K"
+    assert_conflict_with @nux
   end
 
   test "create requires name, potency, scale and total_granules" do

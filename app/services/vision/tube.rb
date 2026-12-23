@@ -36,9 +36,28 @@ module Vision
 
     def self.readable?(name) = name.to_s.match?(/\p{L}/)
 
+    # One notation per dilution: "1M" + "K", "1" + "MK" and "MK" are all [ "MK", "K" ].
+    # High-potency codes often end up in the scale ("10" + "MK"), and the scale
+    # stays glued to the potency ("30CH"). Returns [ potency, scale ] in our
+    # notation where the reading is unambiguous; anything else (such as "30CH" +
+    # "K") comes back non-canonical and is invalid.
+    def self.canonical_dilution(raw_potency, raw_scale)
+      potency, scale = [ raw_potency, raw_scale ].map { |raw| raw.to_s.gsub(/[[:space:]]+/, "").upcase }
+
+      if scale.empty? || scale == "K"
+        code = KORSAKOV_CODES[potency] || KORSAKOV_CODES["#{potency}#{scale}"]
+        return [ code, "K" ] if code
+      end
+      return potency.match(POTENCY_WITH_SCALE)&.captures || [ potency, scale ] if scale.empty?
+
+      potency = potency.delete_suffix(scale)
+      code = KORSAKOV_CODES["#{potency}#{scale}"] if scale.end_with?("MK")
+      code ? [ code, "K" ] : [ potency, scale ]
+    end
+
     def initialize(raw)
       @raw = raw
-      @potency, @scale = canonical_dilution(raw["potency"], raw["scale"])
+      @potency, @scale = self.class.canonical_dilution(raw["potency"], raw["scale"])
     end
 
     def identified?
@@ -129,24 +148,6 @@ module Vision
 
     def valid_granules?
       estimated_granules.nil? || (estimated_granules.is_a?(Integer) && GRANULES.cover?(estimated_granules))
-    end
-
-    # Models often put a high-potency code in the scale ("10" + "MK") or leave the
-    # scale glued to the potency ("30CH"). Returns [ potency, scale ] in our
-    # notation where the reading is unambiguous; anything else (such as "30CH" +
-    # "K") comes back non-canonical and is invalid.
-    def canonical_dilution(raw_potency, raw_scale)
-      potency, scale = [ raw_potency, raw_scale ].map { |raw| raw.to_s.gsub(/[[:space:]]+/, "").upcase }
-
-      if scale.empty? || scale == "K"
-        code = KORSAKOV_CODES[potency]
-        return [ code, "K" ] if code
-      end
-      return potency.match(POTENCY_WITH_SCALE)&.captures || [ potency, scale ] if scale.empty?
-
-      potency = potency.delete_suffix(scale)
-      code = KORSAKOV_CODES["#{potency}#{scale}"] if scale.end_with?("MK")
-      code ? [ code, "K" ] : [ potency, scale ]
     end
   end
 end

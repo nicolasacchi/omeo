@@ -16,12 +16,23 @@ class Remedy < ApplicationRecord
 
   normalizes :location, with: ->(value) { value.squish.presence }
 
+  # Labels write one dilution in several ways; stored as written, the same remedy
+  # would be in the inventory twice ("1M K" and "MK K").
+  before_validation if: -> { potency_changed? || scale_changed? } do
+    self.potency, self.scale = Vision::Tube.canonical_dilution(potency, scale)
+  end
+
   scope :for_family, ->(family) { where(family: family) }
   # Case-insensitive substring match on name, with LIKE wildcards in the user's
   # query escaped so a literal % or _ can't widen the match. Single source of
   # truth for the web search box and the Telegram router's remedy lookups.
   scope :name_matches, ->(query) {
     where("name LIKE ? ESCAPE '\\'", "%#{sanitize_sql_like(query.to_s)}%")
+  }
+  # Either may be blank, or written as on the label.
+  scope :with_dilution, ->(potency, scale) {
+    potency, scale = Vision::Tube.canonical_dilution(potency, scale)
+    where({ potency: potency.presence, scale: scale.presence }.compact)
   }
   # Inventory search box: every word must appear in "Name 30CH", in any order,
   # the same rule search_controller.js applies while typing.

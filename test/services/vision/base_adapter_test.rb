@@ -28,7 +28,8 @@ class Vision::BaseAdapterTest < ActiveSupport::TestCase
       [ nil, "MK" ] => "MK", [ "", "MK" ] => "MK", [ "1", "MK" ] => "MK", [ 1, "MK" ] => "MK",
       [ "10", "MK" ] => "XMK", [ 50, "mk" ] => "LMK",
       [ "MK", "MK" ] => "MK", [ "XMK", "XMK" ] => "XMK", [ "LMK", "LMK" ] => "LMK",
-      [ nil, "XMK" ] => "XMK", [ "", "LMK" ] => "LMK", [ "1MK", "MK" ] => "MK"
+      [ nil, "XMK" ] => "XMK", [ "", "LMK" ] => "LMK", [ "1MK", "MK" ] => "MK",
+      [ "1M", "K" ] => "MK", [ "10M", "K" ] => "XMK", [ "50 m", "k" ] => "LMK"
     }.each do |(potency, scale), code|
       assert_equal [ code, "K" ], dilution(potency, scale), "potency=#{potency.inspect} scale=#{scale.inspect}"
     end
@@ -100,7 +101,7 @@ class Vision::BaseAdapterTest < ActiveSupport::TestCase
     assert_equal [ "?", "30", "CH", true ], tube.values_at(:remedy_name, :potency, :scale, :unclear)
   end
 
-  test "parse_response accepts high-potency codes 1M, 10M, MK, XMK, LMK" do
+  test "parse_response writes high-potency codes in one notation" do
     raw = '[
       {"remedy_name":"Nux Vomica","potency":"1M","scale":"K","brand":"Boiron","confidence":0.9},
       {"remedy_name":"Sulphur","potency":"MK","scale":"K","brand":"Boiron","confidence":0.9},
@@ -108,7 +109,7 @@ class Vision::BaseAdapterTest < ActiveSupport::TestCase
     ]'
     out = @adapter.send(:parse_response, raw)
     assert_equal 3, out.length
-    assert_equal %w[1M MK XMK], out.map { |i| i[:potency] }
+    assert_equal %w[MK MK XMK], out.map { |i| i[:potency] }
   end
 
   test "parse_response upcases scale" do

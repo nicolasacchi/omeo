@@ -69,8 +69,7 @@ module Api
         threshold = current_family.low_stock_threshold_percent
         scope = scope.search(params[:q])
         scope = with_name(scope, params[:name].to_s.squish) if params[:name].present?
-        scope = scope.where("potency COLLATE NOCASE = ?", params[:potency].to_s.strip) if params[:potency].present?
-        scope = scope.where("scale COLLATE NOCASE = ?", params[:scale].to_s.strip) if params[:scale].present?
+        scope = scope.with_dilution(params[:potency], params[:scale])
         scope = scope.where(location: params[:location].to_s.squish) if params[:location].present?
         scope = scope.low_stock(threshold) if params[:low_stock] == "true"
         scope = scope.to_restock(threshold) if params[:to_restock] == "true"

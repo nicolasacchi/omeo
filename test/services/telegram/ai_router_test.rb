@@ -149,6 +149,13 @@ module Telegram
       assert_match(/Available Wronkofreum: 200K/, msg)
     end
 
+    test "show_remedy finds a high potency written as on the label" do
+      @family.remedies.create!(name: "Wronkofreum", potency: "MK", scale: "K", total_granules: 80, remaining_granules: 80)
+      stub_llm({ "action" => "show_remedy", "params" => { "name" => "Wronkofreum", "potency" => "1M", "scale" => "K" } })
+      @router.process("wronkofreum 1mk")
+      assert_match(/Wronkofreum MKK/, Thread.current[:_sent].last[:text])
+    end
+
     test "show_remedy on unknown name suggests near-matches from family inventory" do
       # Family already has Belladonna via fixtures; ensure it's there for the suggestion path
       assert @family.remedies.where(name: "Belladonna").exists?

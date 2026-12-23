@@ -24,6 +24,27 @@ class RemedyTest < ActiveSupport::TestCase
     refute remedies(:belladonna).low_stock?(20)
   end
 
+  test "one dilution written in several ways is one remedy" do
+    nux = remedies(:nux_vomica)
+    [ [ "1M", "K" ], [ "1mk", "K" ], [ "MK", "K" ], [ " mk ", "" ] ].each do |potency, scale|
+      nux.update!(potency: "200", scale: "K")
+      nux.update!(potency: potency, scale: scale)
+      assert_equal %w[MK K], nux.reload.values_at(:potency, :scale), [ potency, scale ].inspect
+      assert_equal [ nux ], nux.family.remedies.with_dilution(potency, scale).to_a, [ potency, scale ].inspect
+    end
+
+    again = nux.family.remedies.build(name: nux.name, potency: "1M", scale: "K", total_granules: 80, remaining_granules: 80)
+    refute again.valid?
+    assert again.errors.of_kind?(:name, :taken)
+  end
+
+  test "different dilutions stay different remedies" do
+    [ %w[1M CH], %w[1000 K], %w[200 CH], %w[6 LM] ].each do |potency, scale|
+      remedy = families(:rossi).remedies.create!(name: "Sulphur", potency: potency, scale: scale, total_granules: 80, remaining_granules: 80)
+      assert_equal [ potency, scale ], remedy.reload.values_at(:potency, :scale)
+    end
+  end
+
   test "display_name formats correctly" do
     assert_equal "Belladonna 30CH", remedies(:belladonna).display_name
   end

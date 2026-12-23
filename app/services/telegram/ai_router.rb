@@ -426,11 +426,7 @@ module Telegram
       return reply(t("telegram.ai_router.remedy.which")) unless name.present?
 
       base_scope = @family.remedies.name_matches(name)
-      scope = base_scope
-      scope = scope.where(potency: params["potency"].to_s.first(MAX_POTENCY_LEN)) if params["potency"].present?
-      scope = scope.where(scale: params["scale"].to_s.first(MAX_SCALE_LEN)) if params["scale"].present?
-
-      remedies = scope.order(:name)
+      remedies = base_scope.with_dilution(params["potency"], params["scale"]).order(:name)
       if remedies.empty?
         if base_scope.exists?
           tip = suggest_alternative_potencies(base_scope)
@@ -965,9 +961,7 @@ module Telegram
     #   { kind: :unknown_name, suggestion: "Did you mean Belladonna / Arnica Montana?" }  (no name match in family; suggestion may be nil if empty inventory)
     def resolve_remedy_for(name, potency = nil, scale = nil)
       base_scope = @family.remedies.name_matches(name)
-      filtered = base_scope
-      filtered = filtered.where(potency: potency.to_s.first(MAX_POTENCY_LEN)) if potency.present?
-      filtered = filtered.where(scale: scale.to_s.first(MAX_SCALE_LEN)) if scale.present?
+      filtered = base_scope.with_dilution(potency, scale)
 
       results = filtered.limit(2).to_a
       case results.length

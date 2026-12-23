@@ -69,7 +69,7 @@ All confirm/merge flows use compare-and-swap claims (SQLite `lock!` acquires no 
 - To add a provider, add an entry to `Llm::Provider::REGISTRY`. No other code knows provider names.
 
 ### Vision API (Scan Pipeline)
-- `app/services/vision/base_adapter.rb` -- prompt + JSON parsing; `app/services/vision/tube.rb` -- normalizes one reading (dictionary match, dilution notation such as `10 MK` -> `XMK K`, clamps), shared with the API
+- `app/services/vision/base_adapter.rb` -- prompt + JSON parsing; `app/services/vision/tube.rb` -- normalizes one reading (dictionary match, clamps), shared with the API. `Tube.canonical_dilution` gives every dilution one notation (`10 MK` -> `XMK K`, `1M K` -> `MK K`); `Remedy` applies it before validation and in `with_dilution`, or one remedy would be stocked twice
 - **Image preprocessing** (`ProcessScanJob`): `Vips::Image.thumbnail_buffer` shrink-on-load to 1024px (NOT `new_from_buffer`+`thumbnail_image` — that fully decodes first and is a decompression-bomb OOM vector), sharpen(sigma:1.0), JPEG q80, strip EXIF. Output is ALWAYS JPEG; preprocess failure fails the scan (no "ship the undecoded original" fallback).
 - **Response handling**: max_tokens=16000, partial JSON salvage for truncated responses. **Empty-vs-unparseable taxonomy**: a genuinely-parsed `[]` returns `[]` ("model found nothing"); NON-BLANK content that won't parse raises `Vision::TransientError` (retried) rather than masquerading as empty. Item fields are clamped (confidence 0..1, brand ≤100c, tube_type whitelist, name ≤120c). Usage tokens + elapsed_ms are logged.
 - **Evals**: `rake eval:vision` (golden photos) + `test/services/vision/parse_regression_test.rb` (CI-safe, raw-response fixtures). See `doc/eval-harness.md`.

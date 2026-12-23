@@ -49,7 +49,7 @@ Member: `{ id, name, active_prescriptions, created_at }`
 
 ## Remedies
 
-A remedy is one name + potency + scale; tubes of the same remedy share one stock.
+A remedy is one name + potency + scale; tubes of the same remedy share one stock. High potencies have one notation, whatever the label says: `1M K`, `1 MK` and `MK` are potency `MK`, scale `K`; `10 MK` is `XMK` `K`; `50 MK` is `LMK` `K`.
 
 Remedy: `{ id, name, potency, scale, display_name, remaining_granules, total_granules, fill_percent, low_stock, brands: [..], location, expires_on, expired, restock_requested, created_at, updated_at }`
 
@@ -98,7 +98,7 @@ Item: `{ id, remedy_name, potency, scale, brand, tube_type, estimated_granules, 
   - without a photo, JSON: `{ items: [{ remedy_name, potency, scale, brand?, tube_type?, estimated_granules?, confidence?, unclear?, note? }] }`, at most 100, all or nothing. No LLM involved.
   - Answers `201` with the scan.
 - `POST /scans/:id/items` `{ items: [..] }` appends (at most 100 in total), `PATCH /scans/:id/items/:item_id`, `DELETE /scans/:id/items/:item_id` → the scan. Only while `pending_review`, otherwise `409 scan_not_reviewable`. Exception for unclear tubes: a `confirmed` scan still accepts new items if every one of them is unclear, and an unclear item can still be deleted.
-- Names, potencies and scales are normalized as for photos (`"10" + "MK"` → `XMK` `K`, `"30CH"` → `30` `CH`). `scale` is one of `CH K LM DH D X`. Invalid items are refused with `422` and `details: { "items[2].scale": [..] }`.
+- Names, potencies and scales are normalized as for photos (`"10" + "MK"` → `XMK` `K`, `"1M" + "K"` → `MK` `K`, `"30CH"` → `30` `CH`). `scale` is one of `CH K LM DH D X`. Invalid items are refused with `422` and `details: { "items[2].scale": [..] }`.
 - `POST /scans/:id/confirm` `{ mode: "new" | "all" }` → `{ scan, added: [{ id, display_name }] }`. **Merging adds granules**, so confirming a second photo of the same tray doubles its stock: `new` adds only remedies the inventory does not have yet. `mode` is required. Unclear tubes are never merged: they stay on the scan and in `GET /unclear-tubes`. A scan with only unclear tubes can be confirmed too and adds nothing.
 - `POST /scans/:id/cancel`; `POST /scans/:id/retry` runs the app's vision model again on a failed or empty scan with a photo → the scan
 
