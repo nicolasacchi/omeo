@@ -17,6 +17,7 @@ const (
 	kindInt
 	kindNumber
 	kindBool
+	kindTrueFalse // a boolean that is given a value, for an edit that must be able to say no
 )
 
 // flagDef describes one flag. field is the API's name for the value, in the request body or the query string; flags
@@ -145,6 +146,8 @@ func (c *call) fields() map[string]any {
 			body[f.field] = list
 		case f.kind == kindBool:
 			body[f.field] = true
+		case f.kind == kindTrueFalse:
+			body[f.field] = value == "true"
 		case f.kind == kindInt:
 			body[f.field] = c.int(f.name, 0)
 		case f.kind == kindNumber:

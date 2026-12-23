@@ -3,12 +3,9 @@ class InventoryMerger
     @family = family
   end
 
-  DEFAULT_POTENCY = "30"
-  DEFAULT_SCALE = "CH"
-
-  # The inventory identity [name, potency, scale] a scan item merges into.
+  # The inventory identity [name, potency, scale] a clear scan item merges into.
   def self.key_for(item)
-    [ RemedyNormalizer.normalize(item.remedy_name), item.potency.presence || DEFAULT_POTENCY, item.scale.presence || DEFAULT_SCALE ]
+    [ RemedyNormalizer.normalize(item.remedy_name), item.potency, item.scale ]
   end
 
   def merge_scan_items(scan_items)

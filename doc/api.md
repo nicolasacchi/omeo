@@ -26,7 +26,7 @@ Base URL: `https://homeo.scc.im/api/v1`
 | 401 | `unauthorized` |
 | 403 | `read_only_token`, `no_family` |
 | 404 | `not_found` (also for records of another family) |
-| 409 | `already_exists`, `insufficient_stock`, `prescription_not_active`, `scan_not_reviewable`, `scan_not_retryable`, `reminder_closed`, `in_use`, `request_in_progress` |
+| 409 | `already_exists`, `insufficient_stock`, `prescription_not_active`, `scan_not_reviewable`, `scan_not_retryable`, `item_not_unclear`, `reminder_closed`, `in_use`, `request_in_progress` |
 | 422 | `validation_failed`, `idempotency_key_reused` |
 | 429 | `rate_limited` (with `Retry-After`) |
 | 503 | `llm_unavailable` |
@@ -34,7 +34,7 @@ Base URL: `https://homeo.scc.im/api/v1`
 ## Overview
 
 - `GET /` — name, version and the list of endpoints (`[{ method, path, description }]`).
-- `GET /me` — `{ user: { id, email, locale }, family: Family, token: { name, access }, counts: { remedies, low_stock, to_restock, expiring, active_prescriptions, scans_to_review, doses_open_today } }`. `expiring` means within 60 days, expired included.
+- `GET /me` — `{ user: { id, email, locale }, family: Family, token: { name, access }, counts: { remedies, low_stock, to_restock, expiring, active_prescriptions, scans_to_review, unclear_tubes, doses_open_today } }`. `expiring` means within 60 days, expired included. `unclear_tubes` counts what `GET /unclear-tubes` lists.
 - `GET /activity?limit=50` — newest first, max 200: `[{ kind, at, description, record: { type, id } }]`. `kind`: `prescription_created`, `prescription_cancelled`, `inventory_adjustment`, `scan_session`. `type`: `prescription`, `remedy`, `scan`.
 
 ## Family and members
@@ -87,19 +87,53 @@ Reminder: `{ id, prescription_id, remedy: { id, display_name }, member, granules
 
 A scan is a photo of a tray of tubes, or just a list of tubes, waiting to be merged into the inventory.
 
-Scan: `{ id, status, source, has_image, item_count, known_count, retryable, created_at, updated_at }`, with `items: [Item]` when reading, creating or changing a single scan. `status`: `processing`, `pending_review`, `confirmed`, `cancelled`, `failed`. `known_count` is how many items the inventory already has.
+Scan: `{ id, status, source, has_image, item_count, known_count, unclear_count, retryable, created_at, updated_at }`, with `items: [Item]` when reading, creating or changing a single scan. `status`: `processing`, `pending_review`, `confirmed`, `cancelled`, `failed`. `known_count` is how many items the inventory already has, `unclear_count` how many could not be read; `item_count` includes both.
 
-Item: `{ id, remedy_name, potency, scale, brand, tube_type, estimated_granules, confidence, known }`
+Item: `{ id, remedy_name, potency, scale, brand, tube_type, estimated_granules, confidence, known, unclear, note }`. `unclear` and `note` are explained under [Unclear tubes](#unclear-tubes).
 
-- `GET /scans?status=`, newest first; `GET /scans/:id`; `GET /scans/:id/image` (the photo as JPEG, at most 1600 px)
+- `GET /scans?status=`, newest first; `GET /scans/:id`
+- `GET /scans/:id/image?region=X,Y,W,H&rotate=90` — the photo as JPEG, see [Looking closer at a photo](#looking-closer-at-a-photo)
 - `POST /scans`
   - with a photo, `multipart/form-data`: `image`, `analyze`. `internal` (default) queues the app's own vision model: poll `GET /scans/:id` until `status` leaves `processing`. `none` stores the photo without analysing it: the caller reads it and adds the items.
-  - without a photo, JSON: `{ items: [{ remedy_name, potency, scale, brand?, tube_type?, estimated_granules?, confidence? }] }`, at most 100, all or nothing. No LLM involved.
+  - without a photo, JSON: `{ items: [{ remedy_name, potency, scale, brand?, tube_type?, estimated_granules?, confidence?, unclear?, note? }] }`, at most 100, all or nothing. No LLM involved.
   - Answers `201` with the scan.
-- `POST /scans/:id/items` `{ items: [..] }` appends (at most 100 in total), `PATCH /scans/:id/items/:item_id`, `DELETE /scans/:id/items/:item_id` → the scan. Only while `pending_review`, otherwise `409 scan_not_reviewable`.
+- `POST /scans/:id/items` `{ items: [..] }` appends (at most 100 in total), `PATCH /scans/:id/items/:item_id`, `DELETE /scans/:id/items/:item_id` → the scan. Only while `pending_review`, otherwise `409 scan_not_reviewable`. Exception for unclear tubes: a `confirmed` scan still accepts new items if every one of them is unclear, and an unclear item can still be deleted.
 - Names, potencies and scales are normalized as for photos (`"10" + "MK"` → `XMK` `K`, `"30CH"` → `30` `CH`). `scale` is one of `CH K LM DH D X`. Invalid items are refused with `422` and `details: { "items[2].scale": [..] }`.
-- `POST /scans/:id/confirm` `{ mode: "new" | "all" }` → `{ scan, added: [{ id, display_name }] }`. **Merging adds granules**, so confirming a second photo of the same tray doubles its stock: `new` adds only remedies the inventory does not have yet. `mode` is required.
+- `POST /scans/:id/confirm` `{ mode: "new" | "all" }` → `{ scan, added: [{ id, display_name }] }`. **Merging adds granules**, so confirming a second photo of the same tray doubles its stock: `new` adds only remedies the inventory does not have yet. `mode` is required. Unclear tubes are never merged: they stay on the scan and in `GET /unclear-tubes`. A scan with only unclear tubes can be confirmed too and adds nothing.
 - `POST /scans/:id/cancel`; `POST /scans/:id/retry` runs the app's vision model again on a failed or empty scan with a photo → the scan
+
+### Looking closer at a photo
+
+`GET /scans/:id/image` without parameters is the whole photo, at most 1600 px. Small labels need more detail, so parts can be cut from the original:
+
+- `region=X,Y,W,H` — left, top, width and height of the part, as fractions from 0 to 1 of the photo as it is shown upright.
+- `rotate` — `0`, `90`, `180` or `270` degrees clockwise, applied after cutting. `region` always refers to the photo before this turn.
+
+The part is enlarged up to four times, to at most 1600 px. A region that reaches outside the photo or any other rotation is refused with `422`.
+
+Example: in the overview, a tube lies on its side in the lower right corner; its label starts at 60% of the width and 75% of the height and covers 30% by 20% of the photo. This returns just the label, turned upright:
+
+```
+GET /scans/12/image?region=0.6,0.75,0.3,0.2&rotate=90
+```
+
+### Unclear tubes
+
+A tube whose label can't be read completely is recorded as unclear instead of being guessed or left out. It never reaches the stock until someone holding the tube says what it is.
+
+- Send it with `unclear: true` and a `note` (at most 200 characters) on what is visible: cap colour, partial text, why it can't be read. `potency` and `scale` may then be missing. `remedy_name` is what is readable, or `"?"`; it is stored as written, not matched to a remedy.
+- An item without potency, scale or a readable name is always unclear. A complete item can be marked unclear as well, when its name is in doubt. Without `unclear: true`, an incomplete new item is refused with `422`.
+- `PATCH /scans/:id/items/:item_id`: filling in what is missing clears `unclear`, unless the same request sets it. Clearing potency or scale with `null` makes the item unclear.
+- `GET /unclear-tubes` — paginated items of all scans that are `pending_review` or `confirmed`, newest scan first, each with `scan: { id, status, has_image, created_at }`.
+- `POST /scans/:scan_id/items/:id/identify` `{ remedy_name?, potency?, scale?, brand?, tube_type?, estimated_granules? }` → `{ scan, remedy: { id, display_name } | null }`. Send what was missing or wrong; the rest stays as recorded. If the recorded name could mean several remedies or none (`"Natrum"`, `"Vomica"`), `remedy_name` is required. In a `confirmed` scan the tube is added to the stock at once and `remedy` is the one it was added to, even if the inventory already had it. In a scan still under review `remedy` is `null` and the confirm adds the tube. `422` names what is still missing or invalid. `409 item_not_unclear` when the tube was already identified, `409 scan_not_reviewable` for any other scan status.
+
+### Reading a photo as an agent
+
+1. `POST /scans` with the original photo and `analyze: "none"`, then look at the overview, `GET /scans/:id/image`, and count the tubes.
+2. Where labels are small, fetch overlapping parts with `region` (for example quarters of 0.55 by 0.55), and single labels with a smaller region and `rotate`.
+3. `POST /scans/:id/items` with one item per tube. Never guess: what is still unreadable goes in with `unclear: true` and a `note`.
+4. Check the scan, then `POST /scans/:id/confirm` with `mode: "new"`.
+5. Ask the person about the tubes in `GET /unclear-tubes`, now or days later, and complete each with `identify`. `DELETE` the ones that are already in the stock or no longer exist.
 
 ## Ask the app's LLM
 

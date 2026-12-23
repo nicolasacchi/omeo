@@ -3,7 +3,6 @@ module Api
     class ScansController < BaseController
       ANALYZE_MODES = %w[internal none].freeze
       CONFIRM_MODES = %w[new all].freeze
-      MAX_IMAGE_DIMENSION = 1600
 
       rescue_from ScanSession::NotReviewable do |error|
         render_error :conflict, "scan_not_reviewable", error.message
@@ -56,18 +55,6 @@ module Api
         @scan.save!
         ProcessScanJob.perform_later(@scan.id) if internal
         render_scan status: :created
-      end
-
-      def image
-        return render_error(:not_found, "not_found", "This scan has no photo.") unless @scan.image.attached?
-
-        photo = @scan.image.variant(
-          resize_to_limit: [ MAX_IMAGE_DIMENSION, MAX_IMAGE_DIMENSION ], format: :jpeg
-        ).processed.download
-        expires_in 1.hour # private: the photo never changes, but it belongs to the family
-        send_data photo, type: "image/jpeg", disposition: "inline"
-      rescue Vips::Error
-        render_error :not_found, "not_found", "The photo of this scan can't be decoded."
       end
 
       def retry

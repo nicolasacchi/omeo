@@ -5,13 +5,20 @@ export default class extends Controller {
   static values = { url: String }
 
   save(event) {
-    const field = event?.target
-    this.clearState(field)
-
     const data = {}
     this.fieldTargets.forEach(f => {
       data[f.name] = f.value
     })
+    this.patch(data, event?.target)
+  }
+
+  // The reading was right after all: nothing to correct, only the mark goes.
+  markClear(event) {
+    this.patch({ unclear: false }, event.currentTarget)
+  }
+
+  patch(data, field) {
+    this.clearState(field)
 
     const token = document.querySelector("meta[name='csrf-token']")?.content
 
@@ -25,7 +32,10 @@ export default class extends Controller {
       body: JSON.stringify({ scan_item: data })
     })
       .then(response => {
-        if (response.ok) {
+        if (response.status === 205) {
+          // The row became clear or unclear, so its badge and the page's counts are outdated.
+          window.location.reload()
+        } else if (response.ok) {
           this.markSaved(field)
         } else {
           this.markError(field)

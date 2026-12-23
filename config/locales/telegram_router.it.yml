@@ -26,3 +26,5 @@ it:
         still_processing: "Sto ancora analizzando la foto. Ti mando i risultati appena sono pronti."
         already_in_inventory: "%{known} dei %{total} rimedi scansionati sono già in inventario: aggiungerli di nuovo ne aumenterebbe le scorte. Cosa aggiungo?"
         cancelled: "Scansione scartata. Non ho aggiunto nulla all'inventario."
+        updated_unclear: "Scansione aggiornata:\n\n%{lines}\n\nPer ora non posso aggiungere nulla. Dimmi cosa c'è scritto su un'etichetta, es. \"il numero 1 è 30 CH\"."
+        correction_rejected: "Non ho potuto usare la correzione per il numero %{numbers}. Potenza e scala si scrivono così: \"30 CH\" o \"200 K\"."

@@ -15,7 +15,8 @@ class Api::V1::MetaTest < ActionDispatch::IntegrationTest
 
     listed = endpoints.map { |endpoint| "#{endpoint["method"]} #{endpoint["path"]}" }
     assert_equal listed.uniq, listed
-    [ "GET /", "GET /me", "PATCH /family", "DELETE /members/:id", "PUT /remedies/:remedy_id/restock", "POST /ask/choice" ].each do |endpoint|
+    [ "GET /", "GET /me", "PATCH /family", "DELETE /members/:id", "PUT /remedies/:remedy_id/restock", "POST /ask/choice",
+      "GET /scans/:scan_id/image", "POST /scans/:scan_id/items/:id/identify", "GET /unclear-tubes" ].each do |endpoint|
       assert_includes listed, endpoint
     end
     assert_not_includes listed, "PUT /family"
@@ -36,6 +37,9 @@ class Api::V1::MetaTest < ActionDispatch::IntegrationTest
     cancelled.update!(status: :cancelled)
     cancelled.reminders.create!(scheduled_at: noon, channel: :telegram)
 
+    scan_sessions(:pending_scan).scan_items.create!(remedy_name: "?")
+    scan_sessions(:bianchi_scan).scan_items.create!(remedy_name: "?")
+
     api(:get, "/me", token: api_token(access: :read))
 
     assert_response :success
@@ -45,7 +49,7 @@ class Api::V1::MetaTest < ActionDispatch::IntegrationTest
     assert_equal({ "name" => "test", "access" => "read" }, data["token"])
     assert_equal(
       { "remedies" => 2, "low_stock" => 1, "to_restock" => 2, "expiring" => 1,
-        "active_prescriptions" => 1, "scans_to_review" => 1, "doses_open_today" => 1 },
+        "active_prescriptions" => 1, "scans_to_review" => 1, "unclear_tubes" => 1, "doses_open_today" => 1 },
       data["counts"]
     )
   end

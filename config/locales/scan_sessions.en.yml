@@ -2,6 +2,9 @@ en:
   flash:
     scan_sessions:
       not_retryable: "This scan can't be retried."
+      left_out:
+        one: "%{count} unclear tube was not added."
+        other: "%{count} unclear tubes were not added."
   scan_sessions:
     index:
       title: "Scans"
@@ -27,11 +30,22 @@ en:
         other: "%{count} of these tubes are already in your inventory: confirming them adds their granules to the current stock."
       add_only_new: "Add only the new ones (%{count})"
       add_all: "Add all (%{count})"
+      close_unclear: "Close without adding anything"
+      unclear_badge: "Unclear"
+      unclear_notice:
+        one: "%{count} tube is unclear and won't be added to the inventory until it is completed. Read its label and fill in the missing values."
+        other: "%{count} tubes are unclear and won't be added to the inventory until they are completed. Read their labels and fill in the missing values."
+      mark_clear: "It's correct"
+      scale_missing: "?"
       retry: "Analyze this photo again"
       new_photo: "Upload a new photo"
       confirmed_summary:
-        one: "Scan confirmed: %{count} tube detected."
-        other: "Scan confirmed: %{count} tubes detected."
+        zero: "Scan confirmed: no tube could be read completely."
+        one: "Scan confirmed: %{count} tube read."
+        other: "Scan confirmed: %{count} tubes read."
+      confirmed_unclear:
+        one: "%{count} tube was left out because it is unclear."
+        other: "%{count} tubes were left out because they are unclear."
   telegram:
     scan_results:
       found:
@@ -41,6 +55,11 @@ en:
         one: "%{count} is already in your inventory: adding it again increases its stock."
         other: "%{count} are already in your inventory: adding them again increases their stock."
       item: "%{number}. %{name} %{dilution}%{brand} — %{granules} granules %{mark}"
+      unclear:
+        one: "❓ %{count} tube is unclear and won't be added until someone reads its label:"
+        other: "❓ %{count} tubes are unclear and won't be added until someone reads their labels:"
+      unclear_item: "%{number}. %{name} %{dilution}%{brand}%{note}"
+      unclear_instructions: "To complete one, tell me what its label says, e.g. \"number %{number} is 30 CH\"."
       instructions: "Use the buttons below, or reply with corrections (e.g. \"3 Nux Vomica 200 K\")."
       empty: "I couldn't detect any remedies in this photo. Send a clearer, well-lit one, or retry this photo from the web app."
       failed: "The scan failed. Please send the photo again."

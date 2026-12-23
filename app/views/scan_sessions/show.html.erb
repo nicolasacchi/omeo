@@ -40,7 +40,7 @@
             </thead>
             <tbody>
               <% @scan_items.each do |item| %>
-                <tr class="border-b border-stone-100 <%= 'bg-amber-50' if item.low_confidence? %>"
+                <tr class="border-b border-stone-100 <%= 'bg-amber-50' if item.unclear? || item.low_confidence? %>"
                     id="scan_item_<%= item.id %>"
                     data-controller="inline-edit"
                     data-inline-edit-url-value="<%= scan_item_path(item) %>">
@@ -52,6 +52,15 @@
                     <% if @known_item_ids.include?(item.id) %>
                       <span class="inline-block mt-1 px-1.5 py-0.5 text-[10px] font-medium bg-stone-100 text-stone-600 rounded-full leading-none whitespace-nowrap"><%= t(".known_badge") %></span>
                     <% end %>
+                    <% if item.unclear? %>
+                      <span class="inline-block mt-1 px-1.5 py-0.5 text-[10px] font-medium bg-amber-200 text-amber-900 rounded-full leading-none whitespace-nowrap"><%= t(".unclear_badge") %></span>
+                      <% unless Vision::Tube.missing?(item.remedy_name, item.potency, item.scale) %>
+                        <button type="button" data-action="inline-edit#markClear" class="text-xs font-medium text-emerald-700 hover:text-emerald-800 cursor-pointer"><%= t(".mark_clear") %></button>
+                      <% end %>
+                      <% if item.note.present? %>
+                        <p class="mt-1 text-xs text-stone-500"><%= item.note %></p>
+                      <% end %>
+                    <% end %>
                   </td>
                   <td class="px-4 py-2">
                     <input type="text" value="<%= item.potency %>" name="potency"
@@ -62,6 +71,9 @@
                   <td class="px-4 py-2">
                     <select name="scale" data-inline-edit-target="field" data-action="change->inline-edit#save"
                             class="border-0 bg-transparent focus:ring-1 focus:ring-emerald-500 rounded py-0.5 pl-0.5 pr-8 text-sm">
+                      <% if item.scale.blank? %>
+                        <option value="" selected><%= t(".scale_missing") %></option>
+                      <% end %>
                       <% Vision::BaseAdapter::CANONICAL_SCALES.each do |s| %>
                         <option value="<%= s %>" <%= 'selected' if item.scale == s %>><%= s %></option>
                       <% end %>
@@ -109,19 +121,26 @@
       </div>
 
       <% known_count = @known_item_ids.size %>
-      <% new_count = @scan_items.size - known_count %>
+      <% clear_count = @scan_items.count { |item| !item.unclear? } %>
+      <% unclear_count = @scan_items.size - clear_count %>
+      <% new_count = clear_count - known_count %>
+      <% if unclear_count.positive? %>
+        <p class="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800"><%= t(".unclear_notice", count: unclear_count) %></p>
+      <% end %>
       <% if known_count.positive? %>
         <p class="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800"><%= t(".known_notice", count: known_count) %></p>
       <% end %>
 
       <div class="flex flex-wrap gap-3">
-        <% if known_count.zero? %>
-          <%= button_to confirm_scan_session_path(@scan_session), method: :patch, class: "px-6 py-2.5 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 font-medium text-sm inline-flex items-center gap-1.5" do %><%= icon(:check) %><%= t(".confirm_all") %><% end %>
+        <% if clear_count.zero? %>
+          <%= button_to confirm_scan_session_path(@scan_session), method: :patch, class: "px-4 py-2 border border-stone-300 rounded-lg hover:bg-stone-50 text-sm inline-flex items-center gap-1" do %><%= icon(:check) %><%= t(".close_unclear") %><% end %>
+        <% elsif known_count.zero? %>
+          <%= button_to confirm_scan_session_path(@scan_session), method: :patch, class: "px-6 py-2.5 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 font-medium text-sm inline-flex items-center gap-1.5" do %><%= icon(:check) %><%= unclear_count.zero? ? t(".confirm_all") : t(".add_all", count: clear_count) %><% end %>
         <% else %>
           <% if new_count.positive? %>
             <%= button_to confirm_scan_session_path(@scan_session), method: :patch, params: { only_new: 1 }, class: "px-6 py-2.5 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 font-medium text-sm inline-flex items-center gap-1.5" do %><%= icon(:check) %><%= t(".add_only_new", count: new_count) %><% end %>
           <% end %>
-          <%= button_to confirm_scan_session_path(@scan_session), method: :patch, class: "px-4 py-2.5 border border-emerald-700 text-emerald-700 rounded-lg hover:bg-emerald-50 font-medium text-sm inline-flex items-center gap-1.5" do %><%= icon(:plus) %><%= t(".add_all", count: @scan_items.size) %><% end %>
+          <%= button_to confirm_scan_session_path(@scan_session), method: :patch, class: "px-4 py-2.5 border border-emerald-700 text-emerald-700 rounded-lg hover:bg-emerald-50 font-medium text-sm inline-flex items-center gap-1.5" do %><%= icon(:plus) %><%= t(".add_all", count: clear_count) %><% end %>
         <% end %>
         <%= button_to cancel_scan_session_path(@scan_session), method: :patch, class: "px-4 py-2 border border-stone-300 rounded-lg hover:bg-stone-50 text-sm inline-flex items-center gap-1", data: { turbo_confirm: t(".cancel_confirm") } do %><%= icon(:x_mark) %><%= t(".cancel") %><% end %>
       </div>
@@ -139,7 +158,10 @@
     <% end %>
   <% elsif @scan_session.confirmed? %>
     <div class="bg-emerald-50 border border-emerald-200 rounded-lg p-4">
-      <p class="text-emerald-800"><%= t(".confirmed_summary", count: @scan_items.size) %></p>
+      <p class="text-emerald-800"><%= t(".confirmed_summary", count: @scan_session.clear_items.size) %></p>
+      <% if @scan_session.unclear_items.any? %>
+        <p class="mt-1 text-sm text-amber-800"><%= t(".confirmed_unclear", count: @scan_session.unclear_items.size) %></p>
+      <% end %>
       <%= link_to remedies_path, class: "text-emerald-700 hover:text-emerald-800 text-sm font-medium inline-flex items-center gap-1" do %><%= icon(:clipboard) %><%= t(".view_inventory") %><% end %>
     </div>
   <% elsif @scan_session.failed? %>

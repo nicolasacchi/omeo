@@ -56,6 +56,30 @@ module Telegram
       assert_match(/already added/, last_text)
     end
 
+    test "confirming says how many unclear tubes stayed out, and keeps them on the scan" do
+      unclear = @scan.scan_items.create!(remedy_name: "Sulphur", scale: "CH", unclear: true)
+
+      assert_difference -> { families(:rossi).remedies.count }, 2 do
+        press("scan:add:#{@scan.id}")
+      end
+
+      assert_match(/2 tubes added/, last_text)
+      assert_match(/1 unclear tube was not added/, last_text)
+      assert_equal [ unclear ], @scan.reload.unclear_items
+    end
+
+    test "confirming a scan with only unclear tubes says nothing was added" do
+      @scan.scan_items.destroy_all
+      2.times { @scan.scan_items.create!(remedy_name: "?", unclear: true) }
+
+      assert_no_difference -> { families(:rossi).remedies.count } do
+        press("scan:add:#{@scan.id}")
+      end
+
+      assert @scan.reload.confirmed?
+      assert_match(/Nothing was added.*2 unclear tubes were not added/m, last_text)
+    end
+
     test "scan:cancel discards a pending scan and a later add changes nothing" do
       press("scan:cancel:#{@scan.id}")
       assert @scan.reload.cancelled?

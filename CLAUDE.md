@@ -41,7 +41,7 @@ bin/rails "api:token[email,name,write]"    # Issue an API token (printed once)
 - `Remedy` -- pooled by `[family_id, name, potency, scale]` unique index. Also `location`, `expires_on`, `restock_requested_at` (shopping list = low stock OR requested, scope `to_restock`). `add_tube!` grows capacity and stock with an audited `restock` adjustment
 - `Prescription` -- deducts `granules_per_dose * doses_per_day * days` from remedy. `.prescribe!` (create, multi-member, all or nothing) and `#revise!` (edit) are the only write paths for web, bot and API; `#log_dose!` ties a dose to today's open reminder so it is not counted twice. Supports edit/update with inventory reconciliation, duplicate (represcribe), and cancel.
 - `ScanSession` -- holds image (ActiveStorage), status enum, has many `ScanItem`s
-- `ScanItem` -- raw OCR result per detected tube
+- `ScanItem` -- one tube as read from its label. `unclear` when name, potency or scale can't be read (see Scan Flow)
 - `InventoryAdjustment` -- audit log for stock corrections (spillage, lost_tube, recount, damage, other). Records previous/new granules, delta, reason, user.
 - `TelegramConversation` -- stores AI chat history + pending actions as JSON, 30-min expiry
 - `DoseEvent` -- adherence record (taken/skipped; web/telegram/api source) tied to a prescription, at most one per reminder (`Reminder#record_outcome!`, unique index). Powers course-progress + adherence % on the prescription show page and the Telegram `record_dose` action.
@@ -81,6 +81,8 @@ All confirm/merge flows use compare-and-swap claims (SQLite `lock!` acquires no 
 4. Creates `ScanItem` records -> status -> `pending_review`
 5. User reviews/corrects -> adds all, or only what the inventory does not have (`confirm_and_merge!(only_new: true)`) -> `InventoryMerger` merges into `Remedy` pool. Merging ADDS granules: a second photo of the same tray must use only-new
 6. Failed or empty scans can be retried (`ScanSession#restart_processing!`)
+7. A tube that can't be read is recorded as `unclear` with a `note`, never guessed, never dropped, never merged. It stays listed (`GET /api/v1/unclear-tubes`, `remedium scans unclear`) also after the scan is confirmed, until `ScanItem#identify!` completes it and adds it to the stock once. `ScanItem` keeps the invariant on save: missing name, potency or scale means unclear.
+8. `ScanPhoto` cuts and turns close-ups from the original file (`GET /api/v1/scans/:id/image?region=X,Y,W,H&rotate=`). Photos sent through Telegram arrive reduced to about 1280 px
 
 ### Inventory Adjustments
 - Web: `InventoryAdjustmentsController` -- form on remedy show page, records adjustment + updates stock

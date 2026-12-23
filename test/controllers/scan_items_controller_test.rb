@@ -21,6 +21,65 @@ class ScanItemsControllerTest < ActionDispatch::IntegrationTest
     assert item.corrected?
   end
 
+  test "filling in potency and scale one after the other makes an unclear tube clear" do
+    item = unclear_item
+
+    save_row(item, potency: "30")
+    assert_response :ok
+    assert item.reload.unclear?
+
+    save_row(item, scale: "CH")
+    assert_response :reset_content
+    assert_not item.reload.unclear?
+    assert_equal %w[30 CH], [ item.potency, item.scale ]
+  end
+
+  test "emptying the potency makes a clear tube unclear" do
+    item = scan_items(:item_one)
+
+    save_row(item, potency: "")
+    assert_response :reset_content
+    assert item.reload.unclear?
+  end
+
+  test "an unusable potency is refused and the tube stays unclear" do
+    item = unclear_item
+
+    save_row(item, potency: "abc", scale: "CH")
+    assert_response :unprocessable_entity
+    assert item.reload.unclear?
+    assert_nil item.potency.presence
+  end
+
+  test "a doubtful but complete tube can be accepted as it is" do
+    item = unclear_item(potency: "30", scale: "CH")
+
+    patch scan_item_url(item), params: { scan_item: { unclear: false } }, as: :json
+    assert_response :reset_content
+    assert_not item.reload.unclear?
+  end
+
+  test "correcting a doubtful name makes the tube clear, editing its brand does not" do
+    item = unclear_item(remedy_name: "Vomica", potency: "30", scale: "CH")
+
+    save_row(item, brand: "Cemon")
+    assert_response :ok
+    assert item.reload.unclear?
+
+    save_row(item, remedy_name: "Nux Vomica")
+    assert_response :reset_content
+    assert_equal [ "Nux Vomica", false ], [ item.reload.remedy_name, item.unclear ]
+  end
+
+  test "a page left open cannot change a tube after the scan was confirmed" do
+    item = unclear_item
+    item.scan_session.confirm_and_merge!
+
+    save_row(item, potency: "30", scale: "CH")
+    assert_response :conflict
+    assert item.reload.unclear?, "a tube completed here would never reach the inventory"
+  end
+
   test "tenant isolation: cannot update another family's scan item" do
     foreign = scan_items(:bianchi_item)
 
@@ -75,5 +134,17 @@ class ScanItemsControllerTest < ActionDispatch::IntegrationTest
     get scan_session_url(session)
     assert_response :success
     assert_select "form[action=?] input[name=?][value=patch]", cancel_scan_session_path(session), "_method"
+  end
+
+  private
+
+  def unclear_item(**attributes)
+    scan_sessions(:pending_scan).scan_items.create!({ remedy_name: "Sulphur", brand: "Boiron", unclear: true }.merge(attributes))
+  end
+
+  # Like the inline editor, which always sends every field of the row as text.
+  def save_row(item, **edits)
+    row = %w[remedy_name potency scale tube_type brand estimated_granules].index_with { |field| item[field].to_s }
+    patch scan_item_url(item), params: { scan_item: row.merge(edits.stringify_keys) }, as: :json
   end
 end

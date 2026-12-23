@@ -1,9 +1,10 @@
 module Vision
   # One tube as read from its label, by the app's vision model or by an API
-  # caller, in our notation. `raw` has the keys in FIELDS, all as given.
+  # caller, in our notation. `raw` has the keys in FIELDS plus `unclear` and
+  # `note`, all as given.
   #
-  # The vision path only skips tubes it can't identify and cleans up sloppy side
-  # fields; an API caller can correct its input, so `errors` names every bad one.
+  # The vision path only cleans up sloppy fields; an API caller can correct its
+  # input, so `errors` names every bad one.
   class Tube
     FIELDS = %w[remedy_name potency scale brand tube_type confidence estimated_granules].freeze
     DILUTION_FIELDS = %w[potency scale].freeze
@@ -22,9 +23,18 @@ module Vision
     DEFAULT_CONFIDENCE = 0.5
     MAX_NAME_LENGTH = 120
     MAX_BRAND_LENGTH = 100
+    MAX_NOTE_LENGTH = 200
     GRANULES = 1..2000
 
     attr_reader :potency, :scale
+
+    # Whether too little is known to say which remedy this is. A name without any
+    # letter ("?") stands for one that can't be read.
+    def self.missing?(name, potency, scale)
+      potency.blank? || scale.blank? || !readable?(name)
+    end
+
+    def self.readable?(name) = name.to_s.match?(/\p{L}/)
 
     def initialize(raw)
       @raw = raw
@@ -32,18 +42,25 @@ module Vision
     end
 
     def identified?
-      raw_name.present? && valid_potency? && valid_scale?
+      self.class.readable?(raw_name) && valid_potency? && valid_scale?
     end
 
-    # The normalized reading. Only meaningful for an identified tube.
+    def unclear?
+      flagged_unclear? || self.class.missing?(raw_name, potency, scale)
+    end
+
+    # The normalized reading. Only meaningful for an identified or unclear tube;
+    # an unclear name stays as written, because fragments match wrong remedies.
     def to_h
       {
-        remedy_name: RemedyDictionary.find_match(raw_name) || raw_name,
-        potency: potency,
-        scale: scale,
+        remedy_name: (RemedyDictionary.find_match(raw_name) unless unclear?) || raw_name,
+        potency: (potency if valid_potency?),
+        scale: (scale if valid_scale?),
         brand: brand,
         tube_type: TUBE_TYPES.include?(@raw["tube_type"]) ? @raw["tube_type"] : "granules",
-        confidence: confidence&.clamp(0.0, 1.0) || DEFAULT_CONFIDENCE
+        confidence: confidence&.clamp(0.0, 1.0) || DEFAULT_CONFIDENCE,
+        unclear: unclear?,
+        note: note
       }
     end
 
@@ -52,20 +69,25 @@ module Vision
       @raw["estimated_granules"]
     end
 
-    # { field => message } for every value a caller has to correct.
-    def errors
+    # { field => message } for every value a caller has to correct. A `partial`
+    # reading may lack what an unclear tube can lack.
+    def errors(partial: flagged_unclear?)
       {
-        "remedy_name" => ("must be text of 1 to #{MAX_NAME_LENGTH} characters" unless valid_name?),
-        "potency" => ("must be a number of up to 4 digits or one of MK, XMK, LMK, 1M, 10M, CM, MM" unless valid_potency?),
-        "scale" => ("must be one of #{SCALES.join(", ")}" unless valid_scale?),
+        "remedy_name" => ("must be text of 1 to #{MAX_NAME_LENGTH} characters, with letters unless the tube is unclear" unless valid_name?(partial)),
+        "potency" => ("must be a number of up to 4 digits or one of MK, XMK, LMK, 1M, 10M, CM, MM" unless valid_potency? || (partial && potency.blank?)),
+        "scale" => ("must be one of #{SCALES.join(", ")}" unless valid_scale? || (partial && scale.blank?)),
         "brand" => ("must be text of at most #{MAX_BRAND_LENGTH} characters" unless valid_brand?),
         "tube_type" => ("must be one of #{TUBE_TYPES.join(", ")}" unless @raw["tube_type"].nil? || TUBE_TYPES.include?(@raw["tube_type"])),
         "confidence" => ("must be a number from 0 to 1" unless @raw["confidence"].nil? || confidence&.between?(0, 1)),
-        "estimated_granules" => ("must be a whole number from #{GRANULES.min} to #{GRANULES.max}" unless valid_granules?)
+        "estimated_granules" => ("must be a whole number from #{GRANULES.min} to #{GRANULES.max}" unless valid_granules?),
+        "unclear" => ("must be true or false" unless [ nil, true, false ].include?(@raw["unclear"])),
+        "note" => ("must be text of at most #{MAX_NOTE_LENGTH} characters" unless valid_note?)
       }.compact
     end
 
     private
+
+    def flagged_unclear? = @raw["unclear"] == true
 
     def raw_name
       @raw["remedy_name"].to_s.strip.first(MAX_NAME_LENGTH)
@@ -76,6 +98,10 @@ module Vision
       @raw["brand"].strip.first(MAX_BRAND_LENGTH).presence if @raw["brand"].is_a?(String)
     end
 
+    def note
+      @raw["note"].strip.first(MAX_NOTE_LENGTH).presence if @raw["note"].is_a?(String)
+    end
+
     # nil when it isn't a number: models occasionally answer "high".
     def confidence
       Float(@raw["confidence"])
@@ -83,9 +109,9 @@ module Vision
       nil
     end
 
-    def valid_name?
+    def valid_name?(partial)
       name = @raw["remedy_name"]
-      name.is_a?(String) && name.present? && name.strip.length <= MAX_NAME_LENGTH
+      name.is_a?(String) && name.strip.length <= MAX_NAME_LENGTH && (partial ? name.present? : self.class.readable?(name))
     end
 
     def valid_potency? = potency.match?(POTENCY_PATTERN)
@@ -94,6 +120,11 @@ module Vision
     def valid_brand?
       brand = @raw["brand"]
       brand.nil? || (brand.is_a?(String) && brand.strip.length <= MAX_BRAND_LENGTH)
+    end
+
+    def valid_note?
+      note = @raw["note"]
+      note.nil? || (note.is_a?(String) && note.strip.length <= MAX_NOTE_LENGTH)
     end
 
     def valid_granules?

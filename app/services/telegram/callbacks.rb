@@ -54,7 +54,9 @@ module Telegram
       merged = scan.confirm_and_merge!(only_new: only_new)
       return scan_unavailable(scan) unless merged
 
-      merged.empty? ? t("scan.nothing_added") : t("scan.added", count: merged.size)
+      text = merged.empty? ? t("scan.nothing_added") : t("scan.added", count: merged.size)
+      left_out = scan.unclear_items.size
+      left_out.zero? ? text : "#{text}\n#{t("scan.left_out", count: left_out)}"
     end
 
     def cancel_scan(scan)

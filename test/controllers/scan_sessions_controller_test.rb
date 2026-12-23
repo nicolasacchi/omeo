@@ -209,6 +209,68 @@ class ScanSessionsControllerTest < ActionDispatch::IntegrationTest
     assert_select "input[name=only_new]", count: 0
   end
 
+  test "show marks unclear tubes with their note and an empty scale, and counts only the clear ones" do
+    session = scan_with_known_and_new_items
+    unclear = session.scan_items.create!(remedy_name: "Sulphur", potency: "30", unclear: true, note: "cap <blue>, scale worn off")
+
+    get scan_session_url(session)
+
+    assert_select "span", text: I18n.t("scan_sessions.show.unclear_badge"), count: 1
+    assert_select "#scan_item_#{unclear.id}" do
+      assert_select "p", text: "cap <blue>, scale worn off"
+      assert_select "select[name=scale] option[selected]", count: 1
+      assert_select "select[name=scale] option[selected][value='']"
+      assert_select "button", text: I18n.t("scan_sessions.show.mark_clear"), count: 0
+    end
+    assert_select "p", text: I18n.t("scan_sessions.show.unclear_notice", count: 1)
+    assert_select "button", text: "Add only the new ones (1)"
+    assert_select "button", text: "Add all (2)"
+  end
+
+  test "show does not say confirm all when an unclear tube would stay out" do
+    session = scan_sessions(:pending_scan)
+    session.scan_items.create!(remedy_name: "Sulphur", unclear: true)
+
+    get scan_session_url(session)
+    assert_select "button", text: I18n.t("scan_sessions.show.confirm_all"), count: 0
+    assert_select "button", text: "Add all (2)"
+  end
+
+  test "show offers to accept a complete tube whose reading is in doubt" do
+    session = scan_sessions(:pending_scan)
+    doubtful = session.scan_items.create!(remedy_name: "Vomica", potency: "30", scale: "CH", unclear: true)
+
+    get scan_session_url(session)
+    assert_select "#scan_item_#{doubtful.id} button", text: I18n.t("scan_sessions.show.mark_clear"), count: 1
+  end
+
+  test "a scan with only unclear tubes can be closed, adds nothing and says so" do
+    session = scan_sessions(:pending_scan)
+    session.scan_items.destroy_all
+    2.times { session.scan_items.create!(remedy_name: "?", unclear: true) }
+
+    get scan_session_url(session)
+    assert_select "main button", text: /Add|Confirm/, count: 0
+    assert_select "button", text: I18n.t("scan_sessions.show.close_unclear"), count: 1
+
+    assert_no_difference -> { families(:rossi).remedies.sum(:remaining_granules) } do
+      patch confirm_scan_session_url(session)
+    end
+    assert session.reload.confirmed?
+    assert_match(/0 remedies added.*2 unclear tubes were not added/, flash[:notice])
+  end
+
+  test "a confirmed scan says how many tubes were read and how many were left out" do
+    session = scan_sessions(:pending_scan)
+    session.scan_items.create!(remedy_name: "Sulphur", unclear: true)
+
+    patch confirm_scan_session_url(session)
+    get scan_session_url(session)
+
+    assert_select "p", text: I18n.t("scan_sessions.show.confirmed_summary", count: 2)
+    assert_select "p", text: I18n.t("scan_sessions.show.confirmed_unclear", count: 1)
+  end
+
   test "show renders an item without a confidence" do
     scan_items(:item_one).update_column(:confidence, nil)
     get scan_session_url(scan_sessions(:pending_scan))

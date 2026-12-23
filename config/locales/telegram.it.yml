@@ -64,7 +64,7 @@ it:
         no_active_to_correct: "Nessuna scansione attiva da correggere."
         no_active_to_confirm: "Nessuna scansione attiva da confermare."
         already_confirmed: "Quella scansione era già stata confermata."
-        updated: "Aggiornato.\n\n%{lines}\n\nScrivi 'conferma' per aggiungere all'inventario o fai altre correzioni."
+        updated: "Scansione aggiornata:\n\n%{lines}\n\nScrivi 'conferma' per aggiungere all'inventario o fai altre correzioni."
         confirmed: "%{count} rimedi aggiunti all'inventario!"
       record_dose:
         none_named: "Nessuna prescrizione attiva trovata per '%{name}'."

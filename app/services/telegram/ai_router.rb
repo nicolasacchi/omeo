@@ -169,7 +169,7 @@ module Telegram
         ## SCAN ACTIONS
 
         {"action":"scan_correction","params":{"corrections":[{"index":1,"name":"Remedy Name","potency":"30","scale":"CH"}]}}
-        User corrects scan results. Index is 1-based.
+        User corrects scan results or completes a tube that couldn't be read. Index is the tube's number, 1-based. Send only the fields the user states; just the index if the user says that tube is right as listed.
 
         {"action":"confirm_scan","params":{}}
         User confirms scan results are correct.
@@ -212,6 +212,7 @@ module Telegram
         User: "cosa sta finendo?" → {"action":"show_stock_alerts","params":{}}
         User: "cosa devo comprare?" → {"action":"show_shopping_list","params":{}}
         User: "metti la belladonna nella lista della spesa" → {"action":"add_to_shopping_list","params":{"remedy_name":"Belladonna"}}
+        User: "il numero 7 è 30 CH" → {"action":"scan_correction","params":{"corrections":[{"index":7,"potency":"30","scale":"CH"}]}}
         User: "ho preso l'arnica" → {"action":"record_dose","params":{"remedy_name":"Arnica","status":"taken"}}
         User: "skip today" → {"action":"record_dose","params":{"status":"skipped"}}
       SYSTEM
@@ -669,32 +670,54 @@ module Telegram
       session = scan_session_for(scan_conversation)
       return reply(t("telegram.ai_router.scan.no_active_to_correct")) unless session
       return reply(t("telegram.ai_router.scan.still_processing")) if session.processing?
-      return reply(t("telegram.ai_router.scan.no_active_to_correct")) unless session.pending_review?
 
-      items = session.scan_items.order(:id)
       corrections = params&.dig("corrections") || []
+      rejected = []
+      session.while_reviewable! do
+        items = session.scan_items.order(:id).to_a
+        corrections.first(MAX_CORRECTIONS).each do |corr|
+          number = corr["index"].to_i
+          next unless number.between?(1, items.size)
 
-      corrections.first(MAX_CORRECTIONS).each do |corr|
-        index = corr["index"].to_i - 1
-        next if index < 0 || index >= items.length
-        item = items[index]
-
-        updates = { corrected: true }
-        updates[:remedy_name] = corr["name"].to_s.first(MAX_CORRECTION_NAME_LEN) if corr["name"].present?
-        updates[:potency] = corr["potency"].to_s.first(MAX_POTENCY_LEN) if corr["potency"].present?
-        updates[:scale] = corr["scale"].to_s.first(MAX_SCALE_LEN) if corr["scale"].present?
-        item.update!(updates)
+          changes = {
+            "remedy_name" => corr["name"].to_s.first(MAX_CORRECTION_NAME_LEN),
+            "potency" => corr["potency"].to_s.first(MAX_POTENCY_LEN),
+            "scale" => corr["scale"].to_s.first(MAX_SCALE_LEN)
+          }.compact_blank
+          # Whoever answers has read the label, so only missing values keep it unclear.
+          items[number - 1].correct!(changes.merge("unclear" => false))
+        rescue ActiveRecord::RecordInvalid
+          rejected << number
+        end
       end
 
-      items.reload
-      lines = items.each_with_index.map do |item, i|
-        "#{i + 1}. #{item.remedy_name} #{item.potency}#{item.scale}#{item.brand.present? ? " (#{item.brand})" : ""}"
+      parts = [ scan_summary(session) ]
+      parts.unshift(t("telegram.ai_router.scan.correction_rejected", numbers: rejected.join(", "))) if rejected.any?
+      reply(parts.join("\n\n"), reply_markup: Keyboards.scan_review(session, locale: @locale))
+    rescue ScanSession::NotReviewable
+      reply(t("telegram.ai_router.scan.no_active_to_correct"))
+    end
+
+    # The scan after a correction, with the same numbers as the first message.
+    def scan_summary(session)
+      unclear, clear = session.scan_items.order(:id).each.with_index(1).partition { |item, _| item.unclear? }
+
+      lines = clear.map { |item, number| scan_line(number, item, "#{item.potency}#{item.scale}") }
+      if unclear.any?
+        lines << "" if clear.any?
+        lines << t("telegram.scan_results.unclear", count: unclear.size)
+        lines.concat(unclear.map { |item, number|
+          scan_line(number, item, [ item.potency, item.scale ].map { |part| part.presence || "?" }.join(" "))
+        })
       end
 
-      reply(
-        t("telegram.ai_router.scan.updated", lines: lines.join("\n")),
-        reply_markup: Keyboards.scan_review(session, locale: @locale)
-      )
+      return t("telegram.ai_router.scan.updated", lines: lines.join("\n")) if clear.any?
+
+      t("telegram.ai_router.scan.updated_unclear", lines: lines.join("\n"))
+    end
+
+    def scan_line(number, item, dilution)
+      "#{number}. #{item.remedy_name} #{dilution}#{item.brand.present? ? " (#{item.brand})" : ""}"
     end
 
     def dispatch_confirm_scan
@@ -708,16 +731,19 @@ module Telegram
       # remedies already in inventory: let the user pick with the buttons.
       if session.pending_review? && (known = session.known_items).any?
         return reply(
-          t("telegram.ai_router.scan.already_in_inventory", known: known.size, total: session.scan_items.size),
+          t("telegram.ai_router.scan.already_in_inventory", known: known.size, total: session.clear_items.size),
           reply_markup: Keyboards.scan_review(session, locale: @locale)
         )
       end
 
       merged = session.confirm_and_merge!
       conversation.destroy
-      return reply(t("telegram.ai_router.scan.confirmed", count: merged.size)) if merged
+      return reply(t("telegram.ai_router.scan.#{session.confirmed? ? 'already_confirmed' : 'no_active_to_confirm'}")) unless merged
 
-      reply(t("telegram.ai_router.scan.#{session.confirmed? ? 'already_confirmed' : 'no_active_to_confirm'}"))
+      text = merged.empty? ? t("telegram.callbacks.scan.nothing_added") : t("telegram.ai_router.scan.confirmed", count: merged.size)
+      left_out = session.unclear_items.size
+      text += "\n#{t("telegram.callbacks.scan.left_out", count: left_out)}" if left_out.positive?
+      reply(text)
     end
 
     # Records a taken/skipped DoseEvent against the most relevant ACTIVE

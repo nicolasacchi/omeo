@@ -44,13 +44,15 @@ module Api
         "scans#index" => "List scans, newest first",
         "scans#show" => "Show a scan with its items",
         "scans#create" => "Create a scan from a photo or a list of tubes",
-        "scans#image" => "The scan's photo as JPEG",
+        "scan_images#show" => "The scan's photo as JPEG; zoom in with ?region=X,Y,W,H, turn it with ?rotate=",
         "scans#retry" => "Run the app's vision model again on a failed or empty scan",
-        "scans#confirm" => "Merge a reviewed scan into the inventory (adds granules)",
+        "scans#confirm" => "Merge a reviewed scan's clear items into the inventory (adds granules)",
         "scans#cancel" => "Discard a scan",
-        "scan_items#create" => "Add items to a scan under review",
+        "scan_items#create" => "Add items to a scan under review, or unclear tubes to a confirmed one",
         "scan_items#update" => "Correct an item of a scan under review",
-        "scan_items#destroy" => "Remove an item from a scan under review",
+        "scan_items#destroy" => "Remove an item from a scan under review, or an unclear tube from a confirmed one",
+        "scan_items#identify" => "Complete an unclear tube; in a confirmed scan this adds it to the inventory",
+        "unclear_tubes#index" => "Tubes whose label could not be read, waiting to be identified",
         "ask#create" => "Let the app's own LLM interpret plain language",
         "ask#choice" => "Execute a choice offered by /ask"
       }.freeze
@@ -115,6 +117,7 @@ module Api
           expiring: remedies.expiring_within(Remedy::EXPIRY_WARNING).count,
           active_prescriptions: current_family.prescriptions.active.count,
           scans_to_review: current_family.scan_sessions.pending_review.count,
+          unclear_tubes: ScanItem.to_identify(current_family).count,
           doses_open_today: doses_open_today
         }
       end

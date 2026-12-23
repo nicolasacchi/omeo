@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -193,12 +195,27 @@ func (c *call) readItems(name string) (map[string]any, error) {
 	return map[string]any{"items": items}, nil
 }
 
+// scanImage names the file after the scan and the part it shows, so that a crop never replaces the whole photo.
 func scanImage(c *call, id int) error {
-	file := c.str("output")
-	if file == "" {
-		return usageError("--output needs a file name, or - for stdout")
+	q, file := c.query(), path("scan-%d", id)
+	if c.has("region") {
+		region, err := parseRegion(c.str("region"))
+		if err != nil {
+			return err
+		}
+		q.Set("region", region)
+		file += "-region-" + region
 	}
-	res, err := c.client.do(request{method: "GET", path: path("/scans/%d/image", id)})
+	if c.has("rotate") {
+		file += "-rotate-" + c.str("rotate")
+	}
+	file += ".jpg"
+	if c.has("output") {
+		if file = c.str("output"); file == "" {
+			return usageError("--output needs a file name, or - for stdout")
+		}
+	}
+	res, err := c.client.do(request{method: "GET", path: withQuery(path("/scans/%d/image", id), q)})
 	if err != nil {
 		return err
 	}
@@ -214,6 +231,21 @@ func scanImage(c *call, id int) error {
 	}
 	return c.showLocal(map[string]any{"file": file, "bytes": len(res.body), "content_type": res.contentType},
 		fmt.Sprintf("Saved %s (%d bytes).", file, len(res.body)))
+}
+
+// parseRegion checks for four numbers and writes them as plain decimals; their range is the server's business.
+func parseRegion(value string) (string, error) {
+	parts := strings.Split(value, ",")
+	valid := len(parts) == 4
+	for i, part := range parts {
+		n, err := strconv.ParseFloat(strings.TrimSpace(part), 64)
+		valid = valid && err == nil && !math.IsNaN(n) && !math.IsInf(n, 0)
+		parts[i] = strconv.FormatFloat(n, 'f', -1, 64)
+	}
+	if !valid {
+		return "", usageError("--region needs four numbers X,Y,W,H: left, top, width and height as fractions of the photo, like 0.5,0,0.5,0.5")
+	}
+	return strings.Join(parts, ","), nil
 }
 
 func scanUpload(c *call) error {
@@ -357,7 +389,7 @@ func scanConfirm(c *call, id int) error {
 		mode = "all"
 	}
 	return c.send("POST", path("/scans/%d/confirm", id), map[string]any{"mode": mode},
-		views(lineView("Scan {scan.id} {scan.status}."), func(w io.Writer, data any) {
+		views(lineView("Scan {scan.id} {scan.status}. Unclear tubes, not added: {scan.unclear_count}."), func(w io.Writer, data any) {
 			listView("Nothing was added.", "ID", "id", "ADDED", "display_name")(w, dig(data, "added"))
 		}))
 }

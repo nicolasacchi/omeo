@@ -6,6 +6,9 @@ it:
           one: "✅ %{count} tubo aggiunto all'inventario."
           other: "✅ %{count} tubi aggiunti all'inventario."
         nothing_added: "Non è stato aggiunto nulla all'inventario."
+        left_out:
+          one: "❓ %{count} tubo da chiarire non è stato aggiunto. Resta salvato come da chiarire finché qualcuno non ne legge l'etichetta."
+          other: "❓ %{count} tubi da chiarire non sono stati aggiunti. Restano salvati come da chiarire finché qualcuno non ne legge le etichette."
         cancelled: "Scansione scartata. L'inventario non è cambiato."
         already_confirmed: "Questa scansione era già stata aggiunta all'inventario. Non è cambiato nulla."
         already_cancelled: "Questa scansione era già stata scartata. Non è cambiato nulla."

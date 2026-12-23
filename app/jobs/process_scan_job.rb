@@ -203,16 +203,26 @@ class ProcessScanJob < ApplicationJob
 
   # Sends the scan results to the Telegram chat and moves the conversation into
   # the "review" step (where AiRouter handles corrections / confirmation).
-  # Dynamic OCR values are HTML-escaped for Telegram's HTML parse mode.
+  # Dynamic OCR values are HTML-escaped for Telegram's HTML parse mode. The
+  # numbers are positions in the whole scan: AiRouter's corrections use them.
   def send_scan_results(scan_session, conversation)
-    items = scan_session.scan_items.order(:id).to_a
+    unclear, clear = scan_session.scan_items.order(:id).each.with_index(1).partition { |item, _| item.unclear? }
     known_count = scan_session.known_items.size
 
-    lines = [ telegram_text(scan_session, "found", count: items.size) ]
-    lines << telegram_text(scan_session, "known", count: known_count) if known_count.positive?
-    lines << ""
-    items.each.with_index(1) { |item, number| lines << result_line(scan_session, item, number) }
-    lines << "" << telegram_text(scan_session, "instructions")
+    lines = []
+    if clear.any?
+      lines << telegram_text(scan_session, "found", count: clear.size)
+      lines << telegram_text(scan_session, "known", count: known_count) if known_count.positive?
+      lines << ""
+      clear.each { |item, number| lines << result_line(scan_session, item, number) }
+      lines << ""
+    end
+    if unclear.any?
+      lines << telegram_text(scan_session, "unclear", count: unclear.size) << ""
+      unclear.each { |item, number| lines << unclear_line(scan_session, item, number) }
+      lines << "" << telegram_text(scan_session, "unclear_instructions", number: unclear.first.last)
+    end
+    lines << telegram_text(scan_session, "instructions")
 
     conversation.update_state!("step" => "review")
     *leading, last = split_message(lines)
@@ -232,6 +242,15 @@ class ProcessScanJob < ApplicationJob
       brand: item.brand.present? ? " (#{TelegramNotifier.escape_html(item.brand)})" : "",
       granules: item.estimated_granules,
       mark: item.low_confidence? ? "⚠️" : "✅")
+  end
+
+  def unclear_line(scan_session, item, number)
+    telegram_text(scan_session, "unclear_item",
+      number: number,
+      name: TelegramNotifier.escape_html(item.remedy_name),
+      dilution: [ item.potency, item.scale ].map { |part| part.presence || "?" }.join(" "),
+      brand: item.brand.present? ? " (#{TelegramNotifier.escape_html(item.brand)})" : "",
+      note: item.note.present? ? " — #{TelegramNotifier.escape_html(item.note)}" : "")
   end
 
   # Splits on line boundaries only, so an HTML entity is never cut in half.

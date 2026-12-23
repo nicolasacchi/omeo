@@ -70,7 +70,7 @@ en:
         no_active_to_correct: "No active scan to correct."
         no_active_to_confirm: "No active scan to confirm."
         already_confirmed: "That scan was already confirmed."
-        updated: "Updated.\n\n%{lines}\n\nSay 'confirm' to add to inventory or make more corrections."
+        updated: "Updated scan:\n\n%{lines}\n\nSay 'confirm' to add to inventory or make more corrections."
         confirmed: "%{count} remedies added to inventory!"
       record_dose:
         none_named: "No active prescription found for '%{name}'."

@@ -85,13 +85,16 @@ Rails.application.routes.draw do
 
       resources :scans, only: [ :index, :show, :create ] do
         member do
-          get :image
           post :retry
           post :confirm
           post :cancel
         end
-        resources :items, only: [ :create, :update, :destroy ], controller: "scan_items"
+        resource :image, only: :show, controller: "scan_images"
+        resources :items, only: [ :create, :update, :destroy ], controller: "scan_items" do
+          post :identify, on: :member
+        end
       end
+      get "unclear-tubes", to: "unclear_tubes#index"
 
       # The app's own LLM; every other endpoint works on the data directly.
       post "ask", to: "ask#create"

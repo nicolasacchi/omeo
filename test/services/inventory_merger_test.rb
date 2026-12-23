@@ -48,6 +48,11 @@ class InventoryMergerTest < ActiveSupport::TestCase
     assert_equal 80, new_remedy.remaining_granules
   end
 
+  test "an item without a potency matches no remedy, least of all 30 CH" do
+    item = scan_sessions(:pending_scan).scan_items.create!(remedy_name: "Belladonna")
+    refute_includes ScanSession.inventory_keys(@family), InventoryMerger.key_for(item)
+  end
+
   test "appends new brand to existing remedy" do
     session = scan_sessions(:pending_scan)
     item = session.scan_items.create!(

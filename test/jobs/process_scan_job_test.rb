@@ -129,6 +129,36 @@ class ProcessScanJobTest < ActiveJob::TestCase
     assert_equal Telegram::Keyboards.scan_review(session.reload, locale: "it"), msg[:reply_markup]
   end
 
+  test "unclear tubes are listed after the clear ones, under their own number and with an escaped note" do
+    session, = telegram_scan
+
+    with_vision([
+      { remedy_name: "Pulsatilla", potency: "30", scale: "CH", tube_type: "granules", confidence: 0.9, unclear: false, note: nil },
+      { remedy_name: "?", potency: nil, scale: "CH", brand: "Boiron", tube_type: "granules", confidence: 0.4, unclear: true, note: "cap <blue> & worn" },
+      { remedy_name: "Sulphur", potency: "9", scale: "CH", tube_type: "granules", confidence: 0.9, unclear: false, note: nil }
+    ]) { ProcessScanJob.new.perform(session.id) }
+
+    text = @sent.sole[:text]
+    assert_includes text, "Found 2 remedies"
+    assert_includes text, "1 tube is unclear and won't be added"
+    assert_equal [ 1, 3, 2 ], text.lines.grep(/\A\d+\. /).map(&:to_i)
+    assert_includes text, "2. ? ? CH (Boiron) — cap &lt;blue&gt; &amp; worn"
+    assert_includes text, "number 2 is 30 CH"
+    assert_includes button_texts(@sent.sole).join, "Add all (2)"
+  end
+
+  test "when every tube is unclear nothing promises to add tubes" do
+    session, = telegram_scan
+    with_vision([
+      { remedy_name: "Sulphur", potency: "30", scale: nil, tube_type: "granules", confidence: 0.4, unclear: true, note: nil }
+    ]) { ProcessScanJob.new.perform(session.id) }
+
+    message = @sent.sole
+    refute_match(/Found/, message[:text])
+    assert_includes message[:text], "1. Sulphur 30 ?"
+    assert_equal [ "✅ Close without adding anything", "❌ Discard" ], button_texts(message)
+  end
+
   test "an Italian user gets the empty and failed texts in Italian" do
     users(:marco).update!(locale: "it")
 
@@ -219,6 +249,10 @@ class ProcessScanJobTest < ActiveJob::TestCase
   end
 
   private
+
+  def button_texts(message)
+    message[:reply_markup][:inline_keyboard].flatten.pluck(:text)
+  end
 
   def telegram_scan(photo: true)
     user = users(:marco)

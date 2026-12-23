@@ -7,14 +7,21 @@ module Telegram
     module_function
 
     # Merging adds granules, so when part of the tray is already in inventory
-    # the safe choice (only what is new) comes first.
+    # the safe choice (only what is new) comes first. Unclear tubes are never
+    # merged and so never counted.
     def scan_review(scan_session, locale:)
-      total = scan_session.scan_items.size
+      total = scan_session.clear_items.size
       fresh = total - scan_session.known_items.size
 
       rows = []
       rows << [ button("scan_only_new", "scan:new:#{scan_session.id}", locale, count: fresh) ] if fresh.positive? && fresh < total
-      rows << [ button("scan_add_all", "scan:add:#{scan_session.id}", locale, count: total) ]
+      rows << [
+        if total.positive?
+          button("scan_add_all", "scan:add:#{scan_session.id}", locale, count: total)
+        else
+          button("scan_close", "scan:add:#{scan_session.id}", locale)
+        end
+      ]
       rows << [ button("scan_cancel", "scan:cancel:#{scan_session.id}", locale) ]
       { inline_keyboard: rows }
     end

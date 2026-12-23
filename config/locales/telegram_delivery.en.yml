@@ -6,6 +6,9 @@ en:
           one: "✅ %{count} tube added to inventory."
           other: "✅ %{count} tubes added to inventory."
         nothing_added: "Nothing was added to the inventory."
+        left_out:
+          one: "❓ %{count} unclear tube was not added. It stays saved as unclear until someone reads its label."
+          other: "❓ %{count} unclear tubes were not added. They stay saved as unclear until someone reads their labels."
         cancelled: "Scan discarded. Your inventory is unchanged."
         already_confirmed: "This scan was already added to the inventory. Nothing changed."
         already_cancelled: "This scan was already discarded. Nothing changed."

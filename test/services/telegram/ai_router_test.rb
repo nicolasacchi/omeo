@@ -526,11 +526,11 @@ module Telegram
       )
 
       stub_llm({ "action" => "scan_correction", "params" => { "corrections" => [
-        { "index" => 1, "name" => "Sulphur<b>", "potency" => "30", "scale" => "CH" }
+        { "index" => 1, "name" => "Qwertyium<b>", "potency" => "30", "scale" => "CH" }
       ] } })
       @router.process("fix tube 1")
 
-      assert_equal "Sulphurb", item.reload.remedy_name
+      assert_equal "Qwertyiumb", item.reload.remedy_name
     end
 
     # --- record_dose ---
@@ -844,6 +844,66 @@ module Telegram
 
       ask("scan_correction", "corrections" => [ { "index" => 1, "name" => "Sulphur" } ])
       assert_equal "Zincum Fictum", session.scan_items.first.remedy_name
+    end
+
+    test "scan_correction completes an unclear tube by its number, which then can be added" do
+      session, = pending_scan_with({ remedy_name: "Aurum Fictum" }, { remedy_name: "Zincum Fictum", potency: nil, scale: nil }, { remedy_name: "Ferrum Fictum" })
+
+      ask("scan_correction", "corrections" => [ { "index" => 2, "potency" => "200", "scale" => "K" } ])
+
+      item = session.scan_items.order(:id).second
+      assert_equal [ "Zincum Fictum", "200", "K", false ], [ item.remedy_name, item.potency, item.scale, item.unclear ]
+      assert_match(/^2\. Zincum Fictum 200K$/, last_message[:text])
+      assert_includes last_message[:reply_markup][:inline_keyboard].flatten.pluck(:text), "➕ Add all (3)"
+    end
+
+    test "scan_correction with an unusable potency changes nothing and names the tube" do
+      session, = pending_scan_with({ remedy_name: "Aurum Fictum" }, { remedy_name: "Zincum Fictum", potency: nil, scale: nil })
+
+      text = ask("scan_correction", "corrections" => [ { "index" => 2, "potency" => "abc", "scale" => "CH" } ])
+
+      assert_match(/couldn't use the correction for number 2/, text)
+      assert_match(/1 tube is unclear.*^2\. Zincum Fictum \? \?$/m, text)
+      assert session.scan_items.order(:id).second.unclear?
+    end
+
+    test "scan_correction settles a doubtful name, but a tube named ? stays unclear until it has one" do
+      session, = pending_scan_with({ remedy_name: "Vomica", unclear: true }, { remedy_name: "?", potency: nil, scale: nil })
+
+      ask("scan_correction", "corrections" => [ { "index" => 1, "name" => "Nux Vomica" }, { "index" => 2, "potency" => "30", "scale" => "CH" } ])
+
+      doubtful, nameless = session.scan_items.order(:id).to_a
+      assert_equal [ "Nux Vomica", false ], [ doubtful.remedy_name, doubtful.unclear ]
+      assert_equal [ "?", "30", true ], [ nameless.remedy_name, nameless.potency, nameless.unclear ]
+    end
+
+    test "scan_correction does not promise to add anything while every tube is unclear" do
+      pending_scan_with({ remedy_name: "Aurum Fictum", potency: nil, scale: nil }, { remedy_name: "Zincum Fictum", potency: nil })
+
+      text = ask("scan_correction", "corrections" => [ { "index" => 1, "scale" => "CH" } ])
+
+      assert_match(/Nothing can be added yet/, text)
+      assert_match(/^1\. Aurum Fictum \? CH$/, text)
+      refute_match(/Say 'confirm'/, text)
+    end
+
+    test "confirm_scan adds the clear tubes and says how many stayed out" do
+      session, = pending_scan_with({ remedy_name: "Aurum Fictum" }, { remedy_name: "Zincum Fictum", potency: nil })
+
+      assert_difference -> { @family.remedies.count }, 1 do
+        text = ask("confirm_scan")
+        assert_match(/\A1 remedies added/, text)
+        assert_match(/1 unclear tube was not added/, text)
+      end
+      assert session.reload.confirmed?
+    end
+
+    test "confirm_scan counts only the clear tubes when some are already in inventory" do
+      pending_scan_with({ remedy_name: "Belladonna" }, { remedy_name: "Aurum Fictum" }, { remedy_name: "Belladonna", scale: nil })
+
+      assert_match(/1 of the 2 scanned remedies/, ask("confirm_scan"))
+      assert_equal [ "🆕 Add only the new ones (1)", "➕ Add all (2)", "❌ Discard" ],
+        last_message[:reply_markup][:inline_keyboard].flatten.pluck(:text)
     end
 
     test "scan buttons are not router callbacks" do

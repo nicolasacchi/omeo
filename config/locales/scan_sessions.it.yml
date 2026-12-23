@@ -2,6 +2,9 @@ it:
   flash:
     scan_sessions:
       not_retryable: "Questa scansione non può essere ripetuta."
+      left_out:
+        one: "%{count} tubo da chiarire non è stato aggiunto."
+        other: "%{count} tubi da chiarire non sono stati aggiunti."
   scan_sessions:
     index:
       title: "Scansioni"
@@ -27,11 +30,22 @@ it:
         other: "%{count} di questi tubi sono già in inventario: confermandoli, i loro granuli si sommano alla scorta attuale."
       add_only_new: "Aggiungi solo i nuovi (%{count})"
       add_all: "Aggiungi tutti (%{count})"
+      close_unclear: "Chiudi senza aggiungere nulla"
+      unclear_badge: "Da chiarire"
+      unclear_notice:
+        one: "%{count} tubo è da chiarire e non verrà aggiunto all'inventario finché non è completato. Leggi l'etichetta e inserisci i valori mancanti."
+        other: "%{count} tubi sono da chiarire e non verranno aggiunti all'inventario finché non sono completati. Leggi le etichette e inserisci i valori mancanti."
+      mark_clear: "È corretto"
+      scale_missing: "?"
       retry: "Analizza di nuovo questa foto"
       new_photo: "Carica una nuova foto"
       confirmed_summary:
-        one: "Scansione confermata: %{count} tubo rilevato."
-        other: "Scansione confermata: %{count} tubi rilevati."
+        zero: "Scansione confermata: nessun tubo è stato letto per intero."
+        one: "Scansione confermata: %{count} tubo letto."
+        other: "Scansione confermata: %{count} tubi letti."
+      confirmed_unclear:
+        one: "%{count} tubo è rimasto fuori perché da chiarire."
+        other: "%{count} tubi sono rimasti fuori perché da chiarire."
   telegram:
     scan_results:
       found:
@@ -41,6 +55,11 @@ it:
         one: "%{count} è già in inventario: aggiungerlo di nuovo ne aumenta la scorta."
         other: "%{count} sono già in inventario: aggiungerli di nuovo ne aumenta la scorta."
       item: "%{number}. %{name} %{dilution}%{brand} — %{granules} granuli %{mark}"
+      unclear:
+        one: "❓ %{count} tubo è da chiarire e non verrà aggiunto finché qualcuno non ne legge l'etichetta:"
+        other: "❓ %{count} tubi sono da chiarire e non verranno aggiunti finché qualcuno non ne legge le etichette:"
+      unclear_item: "%{number}. %{name} %{dilution}%{brand}%{note}"
+      unclear_instructions: "Per completarne uno, dimmi cosa c'è scritto sull'etichetta, es. \"il numero %{number} è 30 CH\"."
       instructions: "Usa i pulsanti qui sotto, oppure rispondi con le correzioni (es. \"3 Nux Vomica 200 K\")."
       empty: "Non ho riconosciuto nessun rimedio in questa foto. Inviane una più nitida e ben illuminata, oppure riprova con questa foto dall'app web."
       failed: "La scansione non è riuscita. Invia di nuovo la foto."

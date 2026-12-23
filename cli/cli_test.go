@@ -155,11 +155,16 @@ func TestEveryCommandSendsItsRequest(t *testing.T) {
 		{"reminders|snooze|31", "POST", "/reminders/31/snooze", `{}`},
 		{"scans|list|--status|pending_review", "GET", "/scans?status=pending_review", ""},
 		{"scans|show|9", "GET", "/scans/9", ""},
+		{"scans|unclear|--per-page|10", "GET", "/unclear-tubes?per_page=10", ""},
 		{"scans|image|9|-o|" + image, "GET", "/scans/9/image", ""},
 		{"scans|import|" + items, "POST", "/scans", itemsBody},
 		{"scans|add-items|9|" + items, "POST", "/scans/9/items", itemsBody},
 		{"scans|edit-item|9|41|--remedy-name|Bryonia|--brand||--estimated-granules|80|--confidence|0.9", "PATCH", "/scans/9/items/41",
 			`{"remedy_name":"Bryonia","brand":null,"estimated_granules":80,"confidence":0.9}`},
+		{"scans|edit-item|9|41|--unclear|true|--note|blue cap", "PATCH", "/scans/9/items/41", `{"unclear":true,"note":"blue cap"}`},
+		{"scans|edit-item|9|41|--unclear=false|--note|", "PATCH", "/scans/9/items/41", `{"unclear":false,"note":null}`},
+		{"scans|identify|9|41|--remedy-name|Nux vomica|--potency|30|--scale|CH|--brand|Boiron|--tube-type|globuli|--estimated-granules|80", "POST", "/scans/9/items/41/identify",
+			`{"remedy_name":"Nux vomica","potency":"30","scale":"CH","brand":"Boiron","tube_type":"globuli","estimated_granules":80}`},
 		{"scans|remove-item|9|41", "DELETE", "/scans/9/items/41", ""},
 		{"scans|confirm|9|--only-new", "POST", "/scans/9/confirm", `{"mode":"new"}`},
 		{"scans|confirm|9|--all", "POST", "/scans/9/confirm", `{"mode":"all"}`},
@@ -230,7 +235,7 @@ func sameJSON(a, b string) bool {
 
 func TestInputFromStdin(t *testing.T) {
 	h := newHarness(t, reply(201, `{"data":{"id":9}}`))
-	h.stdin = `{"items":[{"remedy_name":"Bryonia"}]}`
+	h.stdin = `{"items":[{"remedy_name":"Bryonia"},{"remedy_name":"?","unclear":true,"note":"blue cap"}]}`
 	for _, args := range [][]string{{"scans", "import", "-"}, {"scans", "add-items", "9", "-"}, {"api", "POST", "/scans", "--data", "-"}} {
 		if code, _, stderr := h.run(args...); code != 0 {
 			t.Fatalf("%v: exit %d, %s", args, code, stderr)
@@ -238,6 +243,58 @@ func TestInputFromStdin(t *testing.T) {
 		if got := h.requests[len(h.requests)-1].body; !sameJSON(got, h.stdin) {
 			t.Errorf("%v sent %s", args, got)
 		}
+	}
+}
+
+func TestZoomedImage(t *testing.T) {
+	t.Chdir(t.TempDir())
+	h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/jpeg")
+		io.WriteString(w, r.URL.RawQuery)
+	})
+	tests := []struct {
+		args  []string
+		query string
+		file  string
+	}{
+		{nil, "", "scan-9.jpg"},
+		{[]string{"--region", "0.5, 0,.5,0.25", "--rotate", "90"}, "region=0.5%2C0%2C0.5%2C0.25&rotate=90", "scan-9-region-0.5,0,0.5,0.25-rotate-90.jpg"},
+		{[]string{"--region", "0,0,0.5,0.5"}, "region=0%2C0%2C0.5%2C0.5", "scan-9-region-0,0,0.5,0.5.jpg"},
+		{[]string{"--rotate", "180", "-o", "turned.jpg"}, "rotate=180", "turned.jpg"},
+	}
+	for _, test := range tests {
+		code, stdout, stderr := h.run(append([]string{"scans", "image", "9"}, test.args...)...)
+		if code != 0 || !strings.Contains(stdout, `"file":"`+test.file+`"`) {
+			t.Errorf("%v: exit %d, stdout %s, stderr %s", test.args, code, stdout, stderr)
+		}
+	}
+	// Checked after all of them: none replaced another's file.
+	for _, test := range tests {
+		if saved, err := os.ReadFile(test.file); err != nil || string(saved) != test.query {
+			t.Errorf("%s shows %q, want %q (%v)", test.file, saved, test.query, err)
+		}
+	}
+}
+
+func TestUnclearTubesText(t *testing.T) {
+	h := newHarness(t, reply(200, `{"data":[{"id":41,"remedy_name":"Vomica","potency":null,"scale":null,"unclear":true,"note":"blue\u001b[31m cap",
+		"scan":{"id":9,"status":"confirmed","has_image":true}}],"meta":{"page":1,"per_page":50,"pages":1,"total":1}}`))
+	h.terminal = true
+	_, stdout, _ := h.run("scans", "unclear")
+	lines := strings.Split(stdout, "\n")
+	if len(lines) != 3 || !strings.HasPrefix(lines[1], "9 ") || !strings.Contains(lines[1], " 41 ") || !strings.Contains(lines[1], "Vomica") ||
+		!strings.HasSuffix(lines[1], " cap") || strings.Contains(stdout, "\x1b") {
+		t.Errorf("list: %q", stdout)
+	}
+
+	const scan = `"scan":{"id":9,"status":"confirmed","item_count":1,"known_count":0,"unclear_count":0,"items":[]}`
+	h.answer = reply(200, `{"data":{`+scan+`,"remedy":{"id":12,"display_name":"Nux vomica 30CH"}}}`)
+	if _, stdout, _ := h.run("scans", "identify", "9", "41", "--potency", "30"); !strings.Contains(stdout, "added to the stock: Nux vomica 30CH (id 12)") {
+		t.Errorf("identified in a confirmed scan: %q", stdout)
+	}
+	h.answer = reply(200, `{"data":{`+scan+`,"remedy":null}}`)
+	if _, stdout, _ := h.run("scans", "identify", "9", "41", "--potency", "30"); !strings.Contains(stdout, "not in the stock yet") || !strings.Contains(stdout, "when scan 9 is confirmed") {
+		t.Errorf("identified in a scan under review: %q", stdout)
 	}
 }
 
@@ -596,11 +653,13 @@ func TestOutputIsTheAnswerWhenPiped(t *testing.T) {
 }
 
 func TestTerminalText(t *testing.T) {
-	h := newHarness(t, reply(200, `{"data":{"id":9,"status":"pending_review","source":"api","has_image":false,"item_count":1,"known_count":0,
-		"items":[{"id":41,"remedy_name":"Bella\u001b[31mdonna","potency":"30","scale":"CH","brand":null,"known":false}]}}`))
+	h := newHarness(t, reply(200, `{"data":{"id":9,"status":"pending_review","source":"api","has_image":false,"item_count":2,"known_count":0,"unclear_count":1,
+		"items":[{"id":41,"remedy_name":"Bella\u001b[31mdonna","potency":"30","scale":"CH","brand":null,"known":false,"unclear":false,"note":null},
+		{"id":42,"remedy_name":"?","potency":null,"scale":null,"brand":null,"known":false,"unclear":true,"note":"label torn"}]}}`))
 	h.terminal = true
 	_, stdout, _ := h.run("scans", "show", "9")
-	if strings.Contains(stdout, "\x1b") || !strings.Contains(stdout, "30CH") || !strings.Contains(stdout, "41") {
+	if strings.Contains(stdout, "\x1b") || !strings.Contains(stdout, "30CH") || !strings.Contains(stdout, "41") ||
+		!strings.Contains(stdout, "1 unclear") || !strings.Contains(stdout, "label torn") {
 		t.Errorf("scan: %q", stdout)
 	}
 
@@ -746,7 +805,13 @@ func TestUsageErrors(t *testing.T) {
 		{[]string{"rx", "show", "seven"}, "must be a number"},
 		{[]string{"scans", "confirm", "9"}, "choose one"},
 		{[]string{"scans", "confirm", "9", "--all", "--only-new"}, "choose one"},
-		{[]string{"scans", "image", "9"}, "--output"},
+		{[]string{"scans", "image", "9", "-o", ""}, "--output"},
+		{[]string{"scans", "image", "9", "--region", "0,0,0.5"}, "four numbers"},
+		{[]string{"scans", "image", "9", "--region", "0,0,half,1"}, "four numbers"},
+		{[]string{"scans", "image", "9", "--region", "0,0,NaN,1"}, "four numbers"},
+		{[]string{"scans", "image", "9", "--rotate", "45"}, "one of"},
+		{[]string{"scans", "identify", "9", "41"}, "at least one flag"},
+		{[]string{"scans", "edit-item", "9", "41", "--unclear", "maybe"}, "true, false"},
 		{[]string{"scans", "upload", "cli_test.go"}, "not an image"},
 		{[]string{"scans", "upload", "missing.jpg"}, "cannot read"},
 		{[]string{"scans", "upload", "x.jpg", "--no-llm", "--wait"}, "--wait"},

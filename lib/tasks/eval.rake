@@ -229,8 +229,10 @@ namespace :eval do
       # Mirrors ProcessScanJob's actual pipeline: the adapter's own dictionary
       # match already ran inside parse_response; RemedyNormalizer.normalize is
       # the second, final pass applied to every scan item before it is shown
-      # to the user (see app/jobs/process_scan_job.rb).
-      actual = items.map { |i| EvalHarness::Vision.triple(RemedyNormalizer.normalize(i[:remedy_name]), i[:potency], i[:scale]) }.to_set
+      # to the user (see app/jobs/process_scan_job.rb). Unclear tubes claim no
+      # dilution, so they count as missed, never as wrong.
+      unclear, clear = items.partition { |i| i[:unclear] }
+      actual = clear.map { |i| EvalHarness::Vision.triple(RemedyNormalizer.normalize(i[:remedy_name]), i[:potency], i[:scale]) }.to_set
 
       tp = (expected & actual).size
       fp = (actual - expected).size
@@ -241,7 +243,7 @@ namespace :eval do
 
       precision = (tp + fp).zero? ? 1.0 : tp.to_f / (tp + fp)
       recall = (tp + fn).zero? ? 1.0 : tp.to_f / (tp + fn)
-      puts "#{filename} (#{elapsed.round(1)}s, #{adapter.answered_by}): precision=#{precision.round(2)} recall=#{recall.round(2)} tp=#{tp} fp=#{fp} fn=#{fn}"
+      puts "#{filename} (#{elapsed.round(1)}s, #{adapter.answered_by}): precision=#{precision.round(2)} recall=#{recall.round(2)} tp=#{tp} fp=#{fp} fn=#{fn} unclear=#{unclear.size}"
     end
 
     unless scored_any

@@ -608,6 +608,16 @@ class RemedyDictionary
     nil
   end
 
+  # Whether the text can only mean one remedy: its name, a known abbreviation, or
+  # the start of a single name ("Lachesis", but not "Natrum").
+  def self.identifies?(text)
+    typed = text.strip.downcase
+    return true if REMEDIES_DOWNCASED.key?(typed) || RemedyNormalizer::DOWNCASE_LOOKUP.key?(typed)
+
+    candidates = REMEDIES_DOWNCASED.filter_map { |downcased, canonical| canonical if downcased.start_with?(typed) }
+    candidates == [ RemedyNormalizer.normalize(text) ]
+  end
+
   # Names to suggest for something typed, best first: the name itself, the one it
   # abbreviates, names starting with it, names with a later word starting with
   # it, then close spellings. Shorter names win within a group.

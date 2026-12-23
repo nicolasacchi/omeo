@@ -81,4 +81,38 @@ class ScanSessionTest < ActiveSupport::TestCase
     remedy = @family.remedies.find_by!(name: RemedyNormalizer.normalize("Testscan Remedytwo"), potency: "30", scale: "CH")
     assert_equal 55, remedy.remaining_granules, "the losing racer must not have merged a second time"
   end
+
+  test "confirm_and_merge! leaves unclear tubes out, whatever the mode" do
+    [ false, true ].each do |only_new|
+      session = @family.scan_sessions.create!(user: @user, source: :web, status: :pending_review)
+      session.scan_items.create!(remedy_name: "Sulphur", potency: "30", scale: "CH", estimated_granules: 40)
+      session.scan_items.create!(remedy_name: "Sepia", potency: "30", scale: "CH", estimated_granules: 40, unclear: true)
+      session.scan_items.create!(remedy_name: "Sulphur", estimated_granules: 40)
+
+      expected = only_new ? [] : [ "Sulphur 30CH" ]
+      assert_equal expected, session.confirm_and_merge!(only_new: only_new).map(&:display_name)
+      assert_equal 2, session.unclear_items.size
+    end
+    assert_equal [ 40 ], @family.remedies.where(name: [ "Sulphur", "Sepia Officinalis" ]).pluck(:remaining_granules)
+  end
+
+  test "confirm_and_merge! includes a tube identified after its items were loaded" do
+    session = @family.scan_sessions.create!(user: @user, source: :web, status: :pending_review)
+    item = session.scan_items.create!(remedy_name: "Sulphur", estimated_granules: 40)
+    assert_equal [ item ], session.unclear_items
+
+    assert_nil ScanItem.find(item.id).identify!("potency" => "30", "scale" => "CH")
+    assert_equal [ "Sulphur 30CH" ], session.confirm_and_merge!.map(&:display_name)
+  end
+
+  test "known_items never contains an unclear tube" do
+    session = @family.scan_sessions.create!(user: @user, source: :web, status: :pending_review)
+    known = session.scan_items.create!(remedy_name: "Belladonna", potency: "30", scale: "CH")
+    doubtful = session.scan_items.create!(remedy_name: "Belladonna", potency: "30", scale: "CH", unclear: true)
+    partial = session.scan_items.create!(remedy_name: "Belladonna")
+
+    assert_equal [ known ], session.known_items
+    assert_equal [ known ], session.clear_items
+    assert_equal [ doubtful, partial ], session.unclear_items.sort_by(&:id)
+  end
 end

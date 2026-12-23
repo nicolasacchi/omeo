@@ -3,6 +3,7 @@ it:
     keyboards:
       scan_only_new: "🆕 Aggiungi solo i nuovi (%{count})"
       scan_add_all: "➕ Aggiungi tutti (%{count})"
+      scan_close: "✅ Chiudi senza aggiungere nulla"
       scan_cancel: "❌ Scarta"
       dose_taken: "✅ Presa"
       dose_skipped: "⏭ Saltata"

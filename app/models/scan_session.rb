@@ -1,9 +1,11 @@
 class ScanSession < ApplicationRecord
-  # Its items can only change, and be merged, while it is pending review.
+  # Its items can only change, and be merged, while it is pending review; unclear
+  # ones, which a confirm leaves out, also after it is confirmed.
   class NotReviewable < StandardError
     def initialize(message = "The scan is not waiting for review.") = super
   end
 
+  IDENTIFIABLE_STATUSES = %i[pending_review confirmed].freeze
   MAX_ITEMS = 100
   MAX_IMAGE_BYTES = 15.megabytes
   ACCEPTED_CONTENT_TYPES = %w[image/jpeg image/png image/webp image/heic image/heif].freeze
@@ -24,7 +26,7 @@ class ScanSession < ApplicationRecord
 
   scope :for_family, ->(family) { where(family: family) }
 
-  # Idempotent confirm: merge the reviewed items into the family inventory and
+  # Idempotent confirm: merge the clear items into the family inventory and
   # flip status, atomically. Two concurrent confirms (e.g. web + Telegram
   # racing on separate Ruby objects) must not both merge and double-count
   # granules, so the pending_review -> confirmed transition is claimed via a
@@ -49,7 +51,9 @@ class ScanSession < ApplicationRecord
         return false
       end
 
-      items = only_new ? scan_items.to_a - known_items : scan_items
+      # Items loaded before the claim may have been identified since.
+      scan_items.reset
+      items = only_new ? clear_items - known_items : clear_items
       merged = InventoryMerger.new(family).merge_scan_items(items)
       reload
     end
@@ -61,13 +65,16 @@ class ScanSession < ApplicationRecord
     family.remedies.pluck(:name, :potency, :scale).to_set
   end
 
-  # Scan items whose remedy (name + potency + scale) is already in inventory.
+  def clear_items = scan_items.reject(&:unclear?)
+  def unclear_items = scan_items.select(&:unclear?)
+
+  # Clear items whose remedy (name + potency + scale) is already in inventory.
   def known_items(inventory = self.class.inventory_keys(family))
-    scan_items.select { |item| inventory.include?(InventoryMerger.key_for(item)) }
+    clear_items.select { |item| inventory.include?(InventoryMerger.key_for(item)) }
   end
 
-  # Unsaved items for tubes somebody else read (Vision::Tube::FIELDS). All or
-  # nothing: raises RecordInvalid naming every bad field, "items[2].scale".
+  # Unsaved items for tubes somebody else read (raw Vision::Tube readings). All
+  # or nothing: raises RecordInvalid naming every bad field, "items[2].scale".
   def read_items(readings)
     if !readings.is_a?(Array) || readings.empty?
       errors.add(:items, "must be a non-empty list of tubes")
@@ -87,10 +94,10 @@ class ScanSession < ApplicationRecord
   end
 
   def add_items!(readings)
-    raise NotReviewable unless pending_review?
+    raise NotReviewable unless pending_review? || confirmed?
 
     items = read_items(readings)
-    while_reviewable! do
+    while_reviewable!(or_confirmed: items.all?(&:unclear?)) do
       if scan_items.count + items.size > MAX_ITEMS
         add_too_many_items_error
         raise ActiveRecord::RecordInvalid, self
@@ -99,13 +106,16 @@ class ScanSession < ApplicationRecord
     end
   end
 
-  # Runs a change to the items only if the scan is still pending review. The
-  # update comes first because it takes SQLite's write lock: a concurrent
-  # confirm either finished before (and we raise) or merges the changed items.
-  def while_reviewable!
+  # Runs a change to the items only if the scan is still pending review, or also
+  # when confirmed for a change to unclear items. The update comes first because
+  # it takes SQLite's write lock: a concurrent confirm either finished before
+  # (and the reloaded status says so) or merges the changed items.
+  def while_reviewable!(or_confirmed: false)
+    statuses = or_confirmed ? IDENTIFIABLE_STATUSES : :pending_review
     transaction do
-      raise NotReviewable unless self.class.pending_review.where(id: id).update_all(updated_at: Time.current) == 1
+      raise NotReviewable unless self.class.where(id: id, status: statuses).update_all(updated_at: Time.current) == 1
 
+      reload
       yield
     end
     reload

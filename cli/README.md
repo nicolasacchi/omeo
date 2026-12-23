@@ -41,8 +41,10 @@ The token is never accepted as an argument, never printed, never sent over plain
 | `rx list\|show\|add\|edit\|cancel\|doses` | prescriptions |
 | `dose take\|skip RX_ID` | record a dose |
 | `reminders list\|take\|skip\|snooze` | today's reminders |
-| `scans list\|show\|image\|upload\|import` | photos and lists of tubes |
+| `scans list\|show\|upload\|import` | photos and lists of tubes |
+| `scans image SCAN_ID [-o FILE] [--region X,Y,W,H] [--rotate DEG]` | save the photo, or zoom into a part of it |
 | `scans add-items\|edit-item\|remove-item` | correct a scan under review |
+| `scans unclear`, `scans identify SCAN_ID ITEM_ID` | tubes nobody could read, and completing one |
 | `scans confirm\|cancel\|retry` | merge it into the inventory, discard it, analyse it again |
 | `ask TEXT`, `choose CHOICE` | the app's own LLM, for callers without one |
 | `api METHOD PATH [--data JSON\|@FILE\|-]` | any other request |
@@ -53,9 +55,17 @@ remedium remedies list belladonna
 remedium rx add "belladonna 30ch" --member Anna --granules-per-dose 5 --doses-per-day 2 --days 7 --reminders
 remedium remedies adjust "belladonna 30ch" --type spillage --delta -10
 remedium scans upload tray.jpg --wait
+remedium scans image 9 --region 0.5,0,0.5,0.5 --rotate 90
+remedium scans identify 9 41 --potency 30 --scale CH
 ```
 
 Lists print one page; `--page`, `--per-page` and `--all` reach the rest. In an edit, an empty value clears the field: `--location ""`.
+
+### Photos and unclear tubes
+
+`scans image` saves the whole photo, reduced to 1600 px, as `scan-9.jpg`. `--region` cuts a part out of the original instead: left, top, width and height as fractions (0 to 1) of the upright photo. `--rotate` turns the result clockwise by 0, 90, 180 or 270 degrees. A part gets a file name of its own, such as `scan-9-region-0.5,0,0.5,0.5-rotate-90.jpg`; `-o` chooses another one.
+
+A tube that cannot be read for certain is recorded as unclear and never added to the stock: `"unclear": true` and a `"note"` in the file of `add-items` or `import`, or `scans edit-item 9 41 --unclear true --note "blue cap, label torn"`. `scans unclear` lists them. When someone has read the tube, `scans identify` completes it with any of `--remedy-name`, `--potency`, `--scale`, `--brand`, `--tube-type` and `--estimated-granules`. In a confirmed scan that adds the tube to the stock at once, otherwise the confirmation does.
 
 ## For agents
 
@@ -63,7 +73,7 @@ Start with `remedium guide`, a page on how to work with the inventory, and `reme
 
 - When stdout is not a terminal, or with `--json`, stdout carries exactly the API's `{ "data", "meta" }` and stderr `{ "error": { "code", "message", "details" } }`. `guide`, `help` and `version` stay text unless `--json` is given.
 - Use the direct commands. `ask` hands the sentence to the app's smaller model and is only for callers without one.
-- Read photos yourself: `scans upload tray.jpg --no-llm`, then `scans add-items ID tubes.json`, `scans show ID` and `scans confirm ID --only-new`.
+- Read photos yourself: `scans upload tray.jpg --no-llm`, look with `scans image ID` and zoom in with `--region`, then `scans add-items ID tubes.json`, `scans show ID` and `scans confirm ID --only-new`. Record what you cannot read as unclear instead of guessing.
 - Repeating is safe. Every POST carries an idempotency key, and is retried up to twice with the same key after a lost connection, a timeout, a server error or a rate limit. Set `--idempotency-key` to repeat a command safely across runs. Other methods are retried only when no connection was made.
 
 ## Exit codes

@@ -57,7 +57,10 @@ class ScanSessionsController < ApplicationController
   def confirm
     @scan_session = current_family.scan_sessions.find(params[:id])
     if (merged = @scan_session.confirm_and_merge!(only_new: params[:only_new] == "1"))
-      redirect_to remedies_path, notice: t("flash.scan_sessions.confirmed", added: merged.size)
+      notice = t("flash.scan_sessions.confirmed", added: merged.size)
+      left_out = @scan_session.unclear_items.size
+      notice += " #{t("flash.scan_sessions.left_out", count: left_out)}" if left_out.positive?
+      redirect_to remedies_path, notice: notice
     else
       redirect_to scan_session_path(@scan_session), alert: t("flash.scan_sessions.already_processed")
     end

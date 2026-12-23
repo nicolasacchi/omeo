@@ -4,9 +4,13 @@ class ScanItemsController < ApplicationController
 
   def update
     @scan_item = find_scan_item
+    was_unclear = @scan_item.unclear?
 
-    @scan_item.update!(scan_item_params.merge(corrected: true))
-    head :ok
+    @scan_item.scan_session.while_reviewable! { @scan_item.correct!(changes) }
+    # 205 asks the inline editor to reload: the badge and the button counts changed.
+    head @scan_item.unclear? == was_unclear ? :ok : :reset_content
+  rescue ScanSession::NotReviewable
+    head :conflict
   end
 
   # Per-row "skip": removes a single detected tube from the review table so it
@@ -29,7 +33,18 @@ class ScanItemsController < ApplicationController
       .find(params[:id])
   end
 
+  # The inline editor sends the whole row on every edit, as text.
+  def changes
+    changed = scan_item_params.to_h.reject { |field, value| value.to_s == @scan_item[field].to_s }
+    if (granules = changed["estimated_granules"])
+      changed["estimated_granules"] = Integer(granules, exception: false) || granules.presence
+    end
+    # A corrected name settles the doubt about it; missing values still keep the tube unclear.
+    changed["unclear"] = false if changed.key?("remedy_name")
+    changed
+  end
+
   def scan_item_params
-    params.require(:scan_item).permit(:remedy_name, :potency, :scale, :brand, :estimated_granules, :tube_type)
+    params.require(:scan_item).permit(:remedy_name, :potency, :scale, :brand, :estimated_granules, :tube_type, :unclear)
   end
 end

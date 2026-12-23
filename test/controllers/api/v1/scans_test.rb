@@ -81,7 +81,8 @@ class Api::V1::ScansTest < ActionDispatch::IntegrationTest
     first, second = data["items"]
     assert_equal(
       { "remedy_name" => "Pulsatilla Nigricans", "potency" => "30", "scale" => "CH", "brand" => "Boiron",
-        "tube_type" => "globuli", "estimated_granules" => 200, "confidence" => 0.7, "known" => false },
+        "tube_type" => "globuli", "estimated_granules" => 200, "confidence" => 0.7, "known" => false,
+        "unclear" => false, "note" => nil },
       first.except("id")
     )
     assert_equal [ 40, true ], second.values_at("estimated_granules", "known")
@@ -218,7 +219,7 @@ class Api::V1::ScansTest < ActionDispatch::IntegrationTest
     before = count_queries { api :get, "/scans" }
 
     3.times do
-      api :post, "/scans", params: { items: [ BELLADONNA, PULSATILLA ] }
+      api :post, "/scans", params: { items: [ BELLADONNA, PULSATILLA, { remedy_name: "?", unclear: true } ] }
       attach_photo(ScanSession.find(data["id"]))
     end
     assert_equal before, count_queries { api :get, "/scans" }
@@ -229,26 +230,6 @@ class Api::V1::ScansTest < ActionDispatch::IntegrationTest
     api :get, "/scans/#{@scan.id}"
     assert_response :success
     assert_equal @scan.scan_items.ids.sort, data["items"].map { |item| item["id"] }
-  end
-
-  test "image is a private inline JPEG of at most 1600 px" do
-    scan = scan_with_photo(:pending_review)
-    api :get, "/scans/#{scan.id}/image"
-    assert_response :success
-    assert_equal "image/jpeg", response.media_type
-    assert_match(/\Ainline/, response.headers["Content-Disposition"])
-    assert_match(/private/, response.headers["Cache-Control"])
-    photo = Vips::Image.new_from_buffer(response.body, "")
-    assert_equal [ 1600, 800 ], [ photo.width, photo.height ]
-  end
-
-  test "image answers 404 without a readable photo" do
-    api :get, "/scans/#{@scan.id}/image"
-    assert_response :not_found
-
-    @scan.image.attach(io: StringIO.new("fake-jpeg"), filename: "t.jpg", content_type: "image/jpeg")
-    api :get, "/scans/#{@scan.id}/image"
-    assert_response :not_found
   end
 
   test "confirm all adds stock to known remedies, and only once" do
@@ -264,6 +245,57 @@ class Api::V1::ScansTest < ActionDispatch::IntegrationTest
     assert_response :conflict
     assert_equal "scan_not_reviewable", error["code"]
     assert_equal 65 + 160, remedies(:belladonna).reload.remaining_granules
+  end
+
+  test "a scan can hold tubes nobody could read" do
+    api :post, "/scans", params: { items: [
+      BELLADONNA,
+      { remedy_name: "Natrum", scale: "CH", unclear: true, note: "30 or 200, sticker over the number" },
+      BELLADONNA.merge(unclear: true)
+    ] }
+    assert_response :created
+    assert_equal [ 3, 1, 2 ], data.values_at("item_count", "known_count", "unclear_count")
+    assert_equal(
+      { "remedy_name" => "Natrum", "potency" => nil, "scale" => "CH", "brand" => nil, "tube_type" => "granules",
+        "estimated_granules" => 80, "confidence" => 0.5, "known" => false, "unclear" => true,
+        "note" => "30 or 200, sticker over the number" },
+      data["items"].second.except("id")
+    )
+    assert_equal [ true, false, false ], data["items"].map { |item| item["known"] }
+  end
+
+  test "a missing potency is refused unless the tube is marked unclear" do
+    assert_no_difference "ScanSession.count" do
+      api :post, "/scans", params: { items: [ { remedy_name: "Natrum", scale: "CH" }, { remedy_name: "?", unclear: true, note: "n" * 201 } ] }
+    end
+    assert_response :unprocessable_entity
+    assert_equal [ "items[0].potency", "items[1].note" ], error["details"].keys.sort
+  end
+
+  test "confirm merges the clear tubes and leaves the unclear ones open" do
+    %w[new all].each do |mode|
+      api :post, "/scans", params: { items: [ BELLADONNA, PULSATILLA, BELLADONNA.merge(unclear: true), { remedy_name: "Sepia", unclear: true } ] }
+      id = data["id"]
+      api :post, "/scans/#{id}/confirm", params: { mode: mode }
+      assert_response :success
+      assert_equal [ "confirmed", 4, 2 ], data["scan"].values_at("status", "item_count", "unclear_count")
+
+      api :get, "/unclear-tubes"
+      assert_equal 2, data.count { |tube| tube["scan"]["id"] == id }
+    end
+
+    assert_equal 65 + 80, remedies(:belladonna).reload.remaining_granules
+    assert_equal 160, families(:rossi).remedies.find_by!(name: "Pulsatilla Nigricans").remaining_granules
+    refute families(:rossi).remedies.exists?(name: [ "Sepia", "Sepia Officinalis" ])
+  end
+
+  test "a scan with only unclear tubes can be confirmed and adds nothing" do
+    api :post, "/scans", params: { items: [ { remedy_name: "?", unclear: true } ] }
+    assert_no_difference -> { families(:rossi).remedies.count } do
+      api :post, "/scans/#{data["id"]}/confirm", params: { mode: "all" }
+    end
+    assert_response :success
+    assert_equal [ "confirmed", [] ], [ data["scan"]["status"], data["added"] ]
   end
 
   test "confirm requires a mode and items" do
@@ -317,7 +349,7 @@ class Api::V1::ScansTest < ActionDispatch::IntegrationTest
     foreign = scan_sessions(:bianchi_scan)
     attach_photo(foreign)
 
-    [ [ :get, "" ], [ :get, "/image" ], [ :post, "/retry" ], [ :post, "/confirm" ], [ :post, "/cancel" ] ].each do |method, action|
+    [ [ :get, "" ], [ :post, "/retry" ], [ :post, "/confirm" ], [ :post, "/cancel" ] ].each do |method, action|
       api method, "/scans/#{foreign.id}#{action}", params: { mode: "all" }
       assert_response :not_found, action
     end

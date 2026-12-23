@@ -5,10 +5,14 @@ class Vision::BaseAdapterTest < ActiveSupport::TestCase
     @adapter = Vision::BaseAdapter.new
   end
 
-  # [ potency, scale ] of the parsed tube, or nil when it was rejected.
+  def parse(*items)
+    @adapter.send(:parse_response, items.to_json)
+  end
+
+  # [ potency, scale ] of the parsed tube, or nil when it is unclear.
   def dilution(potency, scale)
-    raw = [ { remedy_name: "Sulphur", potency: potency, scale: scale } ].to_json
-    @adapter.send(:parse_response, raw).first&.values_at(:potency, :scale)
+    tube = parse({ remedy_name: "Sulphur", potency: potency, scale: scale }).sole
+    tube.values_at(:potency, :scale) unless tube[:unclear]
   end
 
   test "parse_response accepts canonical scale + potency" do
@@ -49,7 +53,7 @@ class Vision::BaseAdapterTest < ActiveSupport::TestCase
     end
   end
 
-  test "rejects dilutions that are conflicting, incomplete or not a dilution" do
+  test "keeps the tube as unclear when its dilution is conflicting, incomplete or not a dilution" do
     [
       [ "abc", "CH" ], [ "abc", nil ], [ "30", "Q" ], [ "30CH", "K" ], [ "10MK", "CH" ], [ "30", "MK" ],
       [ "10", "XMK" ], [ "30", nil ], [ nil, "CH" ], [ "CH", "CH" ], [ nil, nil ]
@@ -58,10 +62,42 @@ class Vision::BaseAdapterTest < ActiveSupport::TestCase
     end
   end
 
-  test "parse_response rejects items with malformed potency" do
-    raw = '[{"remedy_name":"Sulphur","potency":"abc","scale":"CH","brand":null,"confidence":0.5}]'
-    out = @adapter.send(:parse_response, raw)
-    assert_equal 0, out.length
+  test "separates clear, unclear and nameless tubes in one answer" do
+    out = parse(
+      { remedy_name: "Belladonna", potency: "30", scale: "CH" },
+      { remedy_name: "Nux Vomica", potency: nil, scale: "CH", note: "sticker over the number" },
+      { remedy_name: "Sulphur", potency: "3?", scale: "CH" },
+      { remedy_name: nil, potency: "9", scale: "CH" },
+      "not a tube"
+    )
+
+    clear, unclear = out.partition { |tube| !tube[:unclear] }
+    assert_equal [ [ "Belladonna", "30", "CH" ] ], clear.map { |tube| tube.values_at(:remedy_name, :potency, :scale) }
+    assert_equal [
+      [ "Nux Vomica", nil, "CH", "sticker over the number" ],
+      [ "Sulphur", nil, "CH", '"3? CH"' ]
+    ], unclear.map { |tube| tube.values_at(:remedy_name, :potency, :scale, :note) }
+  end
+
+  test "an unusable scale is dropped, while the potency and the model's own note are kept" do
+    tube = parse({ remedy_name: "Sulphur", potency: "30", scale: "Q", note: "red cap" }).sole
+    assert_equal [ "30", nil, true, '"30 Q", red cap' ], tube.values_at(:potency, :scale, :unclear, :note)
+  end
+
+  test "the note of an unclear tube never exceeds what a scan item can store" do
+    tube = parse({ remedy_name: "Sulphur", potency: "abc", scale: "CH", note: "x" * 300 }).sole
+    assert_operator tube[:note].length, :<=, 200
+    assert tube[:note].start_with?('"abc CH"')
+  end
+
+  test "a complete tube the model itself doubts stays unclear with its potency" do
+    tube = parse({ remedy_name: "Vomica", potency: "30", scale: "CH", unclear: true, note: "first word hidden" }).sole
+    assert_equal [ "30", "CH", true, "first word hidden" ], tube.values_at(:potency, :scale, :unclear, :note)
+  end
+
+  test "a tube named ? is unclear even with a readable potency" do
+    tube = parse({ remedy_name: "?", potency: "30", scale: "CH" }).sole
+    assert_equal [ "?", "30", "CH", true ], tube.values_at(:remedy_name, :potency, :scale, :unclear)
   end
 
   test "parse_response accepts high-potency codes 1M, 10M, MK, XMK, LMK" do
@@ -107,13 +143,12 @@ class Vision::BaseAdapterTest < ActiveSupport::TestCase
     assert_equal "Belladonna", out[0][:remedy_name]
   end
 
-  test "parse_response logs warnings on rejection" do
+  test "parse_response logs a warning when it skips a tube without a name" do
     io = StringIO.new
     original = Rails.logger
     Rails.logger = ActiveSupport::Logger.new(io)
-    raw = '[{"remedy_name":"Bad","potency":"30","scale":"Q","brand":null,"confidence":0.5}]'
-    @adapter.send(:parse_response, raw)
-    assert_match(/Vision: rejecting/, io.string)
+    assert_empty parse({ remedy_name: " ", potency: "30", scale: "CH" })
+    assert_match(/Vision: skipping/, io.string)
   ensure
     Rails.logger = original
   end

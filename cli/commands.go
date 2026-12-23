@@ -321,7 +321,7 @@ func commands() []*command {
 				choices: []string{"processing", "pending_review", "confirmed", "cancelled", "failed"}}},
 			run: func(c *call) error {
 				return c.list("/scans", c.query(), listView("No scans.",
-					"ID", "id", "CREATED", "created_at", "STATUS", "status", "SOURCE", "source", "PHOTO", "has_image", "ITEMS", "item_count", "KNOWN", "known_count"))
+					"ID", "id", "CREATED", "created_at", "STATUS", "status", "SOURCE", "source", "PHOTO", "has_image", "ITEMS", "item_count", "KNOWN", "known_count", "UNCLEAR", "unclear_count"))
 			},
 		},
 		{
@@ -331,11 +331,27 @@ func commands() []*command {
 			run:     withScan(func(c *call, id int) error { return c.get(path("/scans/%d", id), scanView) }),
 		},
 		{
+			name: "scans unclear", paged: true,
+			summary: "tubes nobody could read for certain, newest scan first; they are not in the stock",
+			notes:   "Ask someone to read the tube, then complete it with `scans identify`.",
+			example: "remedium scans unclear --all",
+			run: func(c *call) error {
+				return c.list("/unclear-tubes", c.query(), listView("No unclear tubes.",
+					"SCAN", "scan.id", "ITEM", "id", "REMEDY", "remedy_name", "POTENCY", "potency", "SCALE", "scale", "BRAND", "brand",
+					"PHOTO", "scan.has_image", "NOTE", "note"))
+			},
+		},
+		{
 			name: "scans image", args: "SCAN_ID", min: 1, max: 1,
-			summary: "save the photo of a scan as JPEG",
-			example: "remedium scans image 9 -o tray.jpg",
-			flags:   []flagDef{{name: "output", value: "FILE", required: true, usage: "where to write it; - for stdout (short: -o)"}},
-			run:     withScan(scanImage),
+			summary: "save the photo of a scan as JPEG, whole or zoomed into a part",
+			notes:   "The whole photo is reduced to 1600 px; a region is cut from the original, so small labels become readable.",
+			example: "remedium scans image 9 --region 0.5,0,0.5,0.5 --rotate 90",
+			flags: []flagDef{
+				{name: "output", value: "FILE", usage: "where to write it; - for stdout (short: -o; default scan-ID.jpg, with region and rotation in the name of a part)"},
+				{name: "region", value: "X,Y,W,H", usage: "only this part: left, top, width and height as fractions (0 to 1) of the upright photo"},
+				{name: "rotate", value: "DEG", field: "rotate", choices: []string{"0", "90", "180", "270"}, usage: "turn it clockwise, after cutting: 0, 90, 180 or 270"},
+			},
+			run: withScan(scanImage),
 		},
 		{
 			name: "scans upload", args: "PHOTO", min: 1, max: 1, post: true,
@@ -364,7 +380,7 @@ func commands() []*command {
 		{
 			name: "scans add-items", args: "SCAN_ID FILE", min: 2, max: 2, post: true,
 			summary: "append tubes to a scan under review from a JSON list (- for stdin)",
-			notes:   itemsNote,
+			notes:   itemsNote + " A confirmed scan still takes unclear tubes.",
 			example: "remedium scans add-items 9 tubes.json",
 			run: withScan(func(c *call, id int) error {
 				items, err := c.readItems(c.args[1])
@@ -378,15 +394,11 @@ func commands() []*command {
 			name: "scans edit-item", args: "SCAN_ID ITEM_ID", min: 2, max: 2,
 			summary: "correct one tube of a scan under review",
 			example: "remedium scans edit-item 9 41 --potency 200 --scale K",
-			flags: []flagDef{
-				{name: "remedy-name", value: "NAME", field: "remedy_name", usage: "remedy name"},
-				{name: "potency", value: "P", field: "potency", usage: "potency, e.g. 30"},
-				{name: "scale", value: "S", field: "scale", usage: "CH, K, LM, DH, D or X"},
-				{name: "brand", value: "BRAND", field: "brand", usage: "brand"},
-				{name: "tube-type", value: "TYPE", field: "tube_type", usage: "tube type"},
-				{name: "estimated-granules", value: "N", kind: kindInt, field: "estimated_granules", usage: "granules in the tube"},
-				{name: "confidence", value: "F", kind: kindNumber, field: "confidence", usage: "0 to 1"},
-			},
+			flags: append(tubeFlags(),
+				flagDef{name: "confidence", value: "F", kind: kindNumber, field: "confidence", usage: "0 to 1"},
+				flagDef{name: "unclear", value: "true|false", kind: kindTrueFalse, field: "unclear", choices: []string{"true", "false"}, usage: "true: cannot be read for certain, so it is not added to the stock"},
+				flagDef{name: "note", value: "TEXT", field: "note", usage: "what is visible and why it cannot be read, at most 200 characters"},
+			),
 			run: withScanItem(func(c *call, itemPath string) error {
 				body, err := c.changes()
 				if err != nil {
@@ -396,19 +408,33 @@ func commands() []*command {
 			}),
 		},
 		{
+			name: "scans identify", args: "SCAN_ID ITEM_ID", min: 2, max: 2, post: true,
+			summary: "complete an unclear tube after someone read it",
+			notes:   "Give what was missing or wrong. If the scan is confirmed the tube is added to the stock now, also to a remedy already there; otherwise when the scan is confirmed. A tube that was already counted: `scans remove-item`.",
+			example: "remedium scans identify 9 41 --potency 30 --scale CH",
+			flags:   tubeFlags(),
+			run: withScanItem(func(c *call, itemPath string) error {
+				body, err := c.changes()
+				if err != nil {
+					return err
+				}
+				return c.send("POST", itemPath+"/identify", body, identifiedTube)
+			}),
+		},
+		{
 			name: "scans remove-item", args: "SCAN_ID ITEM_ID", min: 2, max: 2,
-			summary: "drop one tube from a scan under review",
+			summary: "drop one tube from a scan under review, or an unclear one from a confirmed scan",
 			example: "remedium scans remove-item 9 41",
 			run:     withScanItem(func(c *call, itemPath string) error { return c.send("DELETE", itemPath, nil, scanView) }),
 		},
 		{
 			name: "scans confirm", args: "SCAN_ID", min: 1, max: 1, post: true,
 			summary: "merge a scan into the inventory: this adds granules",
-			notes:   "One of --only-new and --all is mandatory. Confirming a second photo of the same tray with --all doubles its stock.",
+			notes:   "One of --only-new and --all is mandatory. Confirming a second photo of the same tray with --all doubles its stock. Unclear tubes are not added: they wait in `scans unclear`.",
 			example: "remedium scans confirm 9 --only-new",
 			flags: []flagDef{
 				{name: "only-new", kind: kindBool, usage: "add only remedies the inventory does not have yet"},
-				{name: "all", kind: kindBool, usage: "add every tube, also to remedies already in stock"},
+				{name: "all", kind: kindBool, usage: "add every clear tube, also to remedies already in stock"},
 			},
 			run: withScan(scanConfirm),
 		},
@@ -479,7 +505,18 @@ func commands() []*command {
 	}
 }
 
-const itemsNote = `The file is a list of { "remedy_name", "potency", "scale", "brand"?, "tube_type"?, "estimated_granules"?, "confidence"? }, at most 100; if one is invalid none is stored.`
+const itemsNote = `The file is a list of { "remedy_name", "potency", "scale", "brand"?, "tube_type"?, "estimated_granules"?, "confidence"?, "unclear"?, "note"? }, at most 100; if one is invalid none is stored. A tube that cannot be read for certain has "unclear": true and a "note" on what is visible; it may lack potency and scale, and its name is what is readable, or "?".`
+
+func tubeFlags() []flagDef {
+	return []flagDef{
+		{name: "remedy-name", value: "NAME", field: "remedy_name", usage: "remedy name"},
+		{name: "potency", value: "P", field: "potency", usage: "potency, e.g. 30"},
+		{name: "scale", value: "S", field: "scale", usage: "CH, K, LM, DH, D or X"},
+		{name: "brand", value: "BRAND", field: "brand", usage: "brand"},
+		{name: "tube-type", value: "TYPE", field: "tube_type", usage: "granules or globuli"},
+		{name: "estimated-granules", value: "N", kind: kindInt, field: "estimated_granules", usage: "granules in the tube"},
+	}
+}
 
 func remedyFlags(adding bool) []flagDef {
 	return []flagDef{
@@ -583,7 +620,7 @@ var (
 	statusView = detailView(
 		"User", "user.email", "Family", "family.name", "Token", "{token.name} ({token.access})",
 		"Remedies", "counts.remedies", "Low stock", "counts.low_stock", "To restock", "counts.to_restock", "Expiring", "counts.expiring",
-		"Active prescriptions", "counts.active_prescriptions", "Scans to review", "counts.scans_to_review", "Open doses today", "counts.doses_open_today")
+		"Active prescriptions", "counts.active_prescriptions", "Scans to review", "counts.scans_to_review", "Unclear tubes", "counts.unclear_tubes", "Open doses today", "counts.doses_open_today")
 	familyView = detailView("Family", "{name} (id {id})", "Low stock below", "{low_stock_threshold_percent}%")
 	memberView = detailView("Member", "{name} (id {id})", "Active prescriptions", "active_prescriptions")
 	remedyView = detailView(
@@ -600,11 +637,20 @@ var (
 	reminderList = listView("No reminders.",
 		"ID", "id", "WHEN", "scheduled_at", "REMEDY", "remedy.display_name", "GRANULES", "granules", "MEMBER", "member.name", "RX", "prescription_id", "OUTCOME", "outcome")
 	itemList = listView("",
-		"ITEM", "id", "REMEDY", "remedy_name", "POTENCY", "{potency}{scale}", "BRAND", "brand", "GRANULES", "estimated_granules", "CONFIDENCE", "confidence", "KNOWN", "known")
+		"ITEM", "id", "REMEDY", "remedy_name", "POTENCY", "{potency}{scale}", "BRAND", "brand", "GRANULES", "estimated_granules", "CONFIDENCE", "confidence", "KNOWN", "known", "UNCLEAR", "unclear", "NOTE", "note")
 	scanView = views(
-		detailView("Scan", "{id} ({status})", "Source", "source", "Photo", "has_image", "Items", "{item_count}, {known_count} already in the inventory"),
+		detailView("Scan", "{id} ({status})", "Source", "source", "Photo", "has_image", "Items", "{item_count}, {known_count} already in the inventory, {unclear_count} unclear"),
 		section("items", itemList))
 )
+
+func identifiedTube(w io.Writer, data any) {
+	line := "Identified. It is not in the stock yet: that happens when scan {scan.id} is confirmed."
+	if dig(data, "remedy") != nil {
+		line = "Identified and added to the stock: {remedy.display_name} (id {remedy.id})."
+	}
+	fmt.Fprintf(w, "%s\n\n", cell(data, line))
+	scanView(w, dig(data, "scan"))
+}
 
 func rxLines(w io.Writer, data any) {
 	listView("No prescriptions.",
