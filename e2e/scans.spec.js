@@ -47,12 +47,23 @@ test("an uploaded photo shows what to say to the agent", async ({ page }) => {
 test("the review shows how the stock changes, and follows an edit", async ({ page }) => {
   await page.goto("/settings")
   await expectToFit(page)
-  await page.fill('input[name="api_token[name]"]', "e2e scans")
-  await page.selectOption('select[name="api_token[access]"]', "write")
-  await page.fill('input[name="api_token[current_password]"]', DEMO.password)
-  await page.getByRole("button", { name: "Create token" }).click()
-  const token = await page.locator("#issued_api_token code").first().innerText()
+  await page.getByRole("link", { name: "Create a handoff" }).click()
+  await page.getByLabel("Name of the agent").fill("e2e scans")
+  await page.getByLabel("Read and write").check()
+  await page.getByLabel("Your current password").fill(DEMO.password)
   await expectToFit(page)
+  await page.getByRole("button", { name: "Create the handoff" }).click()
+  await expect(page.getByRole("heading", { name: 'Handoff for "e2e scans"' })).toBeVisible()
+  await expectToFit(page)
+
+  await page.context().grantPermissions([ "clipboard-read", "clipboard-write" ])
+  await page.locator("#handoff_text").press("ControlOrMeta+End")
+  await page.keyboard.type("Read my new photo.")
+  await page.getByRole("button", { name: "Copy the handoff" }).click()
+  await expect(page.getByText("Copied. Now paste it into your agent.")).toBeVisible()
+  const handoff = await page.evaluate(() => navigator.clipboard.readText())
+  expect(handoff).toMatch(/Read my new photo\.$/)
+  const token = handoff.match(/^rmd_\S+$/m)?.[0]
   const headers = { Authorization: `Bearer ${token}` }
 
   const remedies = (await (await page.request.get("/api/v1/remedies", { headers })).json()).data

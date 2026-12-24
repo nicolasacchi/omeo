@@ -29,10 +29,10 @@ class ApiToken < ApplicationRecord
     Digest::SHA256.hexdigest(plaintext)
   end
 
+  # On a token that exists already, the new one takes the place of the old.
   def generate!
     @plaintext = "#{PREFIX}#{SecureRandom.urlsafe_base64(32)}"
-    self.token_digest = self.class.digest(@plaintext)
-    save!
+    update!(token_digest: self.class.digest(@plaintext), last_used_at: nil)
   end
 
   def touch_usage!

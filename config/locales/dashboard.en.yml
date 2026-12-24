@@ -24,6 +24,7 @@ en:
       quick_scan: "Scan tubes"
       quick_new_prescription: "New prescription"
       quick_inventory: "View inventory"
+      quick_handoff: "Handoff for an agent"
       empty_title: "Welcome to Remedium"
       empty_body: "Get started by scanning your remedy tubes, or add one manually."
       empty_scan_cta: "Scan remedy tubes"

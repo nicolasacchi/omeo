@@ -11,26 +11,43 @@ it:
   settings:
     api_access:
       title: "Accesso API"
-      intro: "Con un token un agente esterno o il programma da terminale remedium può lavorare sui dati della tua famiglia a tuo nome."
-      connect:
-        title: "Collega un agente"
-        token: "Crea un token qui sotto, con accesso \"Lettura e scrittura\" se l'agente deve anche fare modifiche."
-        install: "Installa il programma da terminale dove lavora l'agente:"
-        login: "Accedi da lì e incolla il token quando richiesto:"
-        guide: "Di' al tuo agente di eseguire questo comando e seguirne le istruzioni:"
-      issued: "Token \"%{name}\" creato. Copialo adesso: non verrà più mostrato."
-      login_hint: "Per usarlo da terminale, esegui questo comando e incolla il token quando richiesto:"
-      access:
-        read: "Sola lettura"
-        write: "Lettura e scrittura"
+      intro: "Il tuo agente AI lavora sui dati della tua famiglia a tuo nome. L'handoff è il testo da dargli: come collegarsi, le regole e un token tutto suo."
+      create: "Crea un handoff"
       created_on: "Creato il %{date}"
       last_used_on: "Ultimo uso il %{date}"
       never_used: "Mai usato"
+      renew: "Nuovo handoff"
       revoke: "Revoca"
       revoke_confirm: "Revocare \"%{name}\"? Chi lo usa smetterà di funzionare."
-      name_label: "Nome"
-      name_placeholder: "es. Portatile"
-      access_label: "Accesso"
+  api_tokens:
+    access:
+      read: "Sola lettura"
+      write: "Lettura e scrittura"
+    new:
+      title: "Handoff per un agente"
+      intro: "Ottieni un testo da incollare nel tuo agente AI. Gli spiega come collegarsi e come lavorare con i tuoi rimedi."
+    edit:
+      title: "Nuovo handoff per \"%{name}\""
+      intro: "Contiene un token nuovo. Quello che \"%{name}\" ha adesso smette subito di funzionare."
+    form:
+      name_label: "Nome dell'agente"
+      name_placeholder: "es. Muse"
+      name_hint: "Compare accanto a ciò che l'agente modifica."
+      access_label: "Cosa può fare"
+      access_hint:
+        write: "Legge le foto dei tubi, registra dosi e prescrizioni, corregge le scorte."
+        read: "Risponde alle domande, non modifica nulla."
       password_label: "La tua password attuale"
-      create: "Crea token"
+      submit: "Crea l'handoff"
       wrong_password: "La password attuale non è corretta."
+      locked: "Troppe password sbagliate. Riprova tra 15 minuti."
+    handoff:
+      title: "Handoff per \"%{name}\""
+      intro: "Copialo e incollalo nel tuo agente. Quando si sarà collegato, nelle Impostazioni vedrai l'ultimo uso."
+      secret: "Contiene il token: mandalo solo in privato. Non verrà più mostrato."
+      copy: "Copia l'handoff"
+      copied: "Copiato. Ora incollalo nel tuo agente."
+      copy_failed: "Il browser non permette la copia: il testo è selezionato, copialo a mano."
+      text_label: "In fondo puoi aggiungere quello che vuoi chiedergli."
+      token_only: "Solo il token, per un terminale"
+      login_hint: "Esegui questo comando e incolla il token quando richiesto:"

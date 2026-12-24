@@ -23,7 +23,7 @@ Most writes can be set right with another one: a stock with an adjustment, an ed
 
 ## Conventions
 
-- Authentication: `Authorization: Bearer rmd_...`. Create tokens in Settings → API access, or with `bin/rails "api:token[email,name,write]"`. A `read` token can only use GET. A token acts as its user, inside that user's family.
+- Authentication: `Authorization: Bearer rmd_...`. Create tokens in Settings → API access, as part of a handoff for the agent, or with `bin/rails "api:token[email,name,write]"`. A `read` token can only use GET. A token acts as its user, inside that user's family.
 - Requests are JSON (`Content-Type: application/json`), except photo uploads (`multipart/form-data`).
 - Success: `{ "data": ..., "meta": {...} }`. Lists are paginated with `?page=` and `?per_page=` (default 50, max 200) and carry `meta: { page, per_page, pages, total }`.
 - Failure: `{ "error": { "code": "...", "message": "...", "details": {...} } }`. Codes are stable, messages are for people.

@@ -11,26 +11,43 @@ en:
   settings:
     api_access:
       title: "API access"
-      intro: "Tokens let an external agent or the remedium command-line tool work with your family's data as you."
-      connect:
-        title: "Connect an agent"
-        token: "Create a token below, with \"Read and write\" access if the agent should also change things."
-        install: "Install the command-line tool where the agent works:"
-        login: "Log in there and paste the token when asked:"
-        guide: "Tell your agent to run this command and follow what it says:"
-      issued: "Token \"%{name}\" created. Copy it now: it will not be shown again."
-      login_hint: "To use it with the command-line tool, run this command and paste the token when asked:"
-      access:
-        read: "Read only"
-        write: "Read and write"
+      intro: "Your AI agent works with your family's data as you. A handoff is the text to give it: how to connect, the rules, and a token of its own."
+      create: "Create a handoff"
       created_on: "Created %{date}"
       last_used_on: "Last used %{date}"
       never_used: "Never used"
+      renew: "New handoff"
       revoke: "Revoke"
       revoke_confirm: "Revoke \"%{name}\"? Whatever uses it stops working."
-      name_label: "Name"
-      name_placeholder: "e.g. Laptop"
-      access_label: "Access"
+  api_tokens:
+    access:
+      read: "Read only"
+      write: "Read and write"
+    new:
+      title: "Handoff for an agent"
+      intro: "You get a text to paste into your AI agent. It explains how to connect and how to work with your remedies."
+    edit:
+      title: "New handoff for \"%{name}\""
+      intro: "It contains a new token. The one \"%{name}\" has now stops working at once."
+    form:
+      name_label: "Name of the agent"
+      name_placeholder: "e.g. Muse"
+      name_hint: "It is shown next to what the agent changes."
+      access_label: "What it may do"
+      access_hint:
+        write: "Reads photos of tubes, records doses and prescriptions, corrects the stock."
+        read: "Answers questions, changes nothing."
       password_label: "Your current password"
-      create: "Create token"
+      submit: "Create the handoff"
       wrong_password: "The current password is wrong."
+      locked: "Too many wrong passwords. Try again in 15 minutes."
+    handoff:
+      title: "Handoff for \"%{name}\""
+      intro: "Copy it and paste it into your agent. Once it has connected, Settings show when it was last used."
+      secret: "It contains the token: send it in private only. It will not be shown again."
+      copy: "Copy the handoff"
+      copied: "Copied. Now paste it into your agent."
+      copy_failed: "The browser does not allow copying: the text is selected, copy it by hand."
+      text_label: "You can add at the end what you want to ask of it."
+      token_only: "Only the token, for a terminal"
+      login_hint: "Run this command and paste the token when asked:"

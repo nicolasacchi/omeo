@@ -49,7 +49,9 @@ Unclear tubes stay on a list until somebody completes them. Without an agent, re
 
 ## Connecting an agent
 
-The agent needs a shell on Linux or macOS, network access to the app's own address, and nothing else:
+Settings -> API access -> "Create a handoff" gives a text to paste into the agent: how to install the command, a token of its own, and the rules that have no exceptions. The token is shown only there; "New handoff" replaces it when the text got lost.
+
+The agent needs a shell on Linux or macOS, network access to the app's own address, and nothing else. What the handoff tells it to do:
 
 ```bash
 curl -fsSL https://<your app>/cli/install.sh | sh   # into ~/.local/bin

@@ -10,8 +10,6 @@ en:
     settings:
       telegram_unlinked: "Telegram unlinked."
   settings:
-    api_access:
-      locked: "Too many wrong passwords. Try again in 15 minutes."
     show:
       account_section: "Your account"
       signed_in_as: "Signed in as %{email}"

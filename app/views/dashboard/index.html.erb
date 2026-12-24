@@ -133,6 +133,7 @@
         <%= link_to new_prescription_path, class: "px-3 py-1.5 text-sm border border-stone-300 rounded-lg hover:bg-stone-50 inline-flex items-center gap-1.5" do %><%= icon(:plus) %><%= t(".quick_new_prescription") %><% end %>
         <%= link_to remedies_path, class: "px-3 py-1.5 text-sm border border-stone-300 rounded-lg hover:bg-stone-50 inline-flex items-center gap-1.5" do %><%= icon(:archive_box) %><%= t(".quick_inventory") %><% end %>
         <%= link_to shopping_list_path, class: "px-3 py-1.5 text-sm border border-stone-300 rounded-lg hover:bg-stone-50 inline-flex items-center gap-1.5" do %><%= icon(:clipboard) %><%= t(".quick_shopping_list", count: @to_restock_count) %><% end %>
+        <%= link_to new_api_token_path, class: "px-3 py-1.5 text-sm border border-stone-300 rounded-lg hover:bg-stone-50 inline-flex items-center gap-1.5" do %><%= icon(:link) %><%= t(".quick_handoff") %><% end %>
       </div>
     </div>
   <% else %>

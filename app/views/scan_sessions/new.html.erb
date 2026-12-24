@@ -4,7 +4,7 @@
     <%= link_to scan_sessions_path, class: "text-sm text-stone-500 hover:text-stone-700 inline-flex items-center gap-1 flex-shrink-0" do %><%= icon(:clock) %><%= t(".past_scans") %><% end %>
   </div>
   <p class="text-stone-600 mb-2"><%= t(".intro") %></p>
-  <p class="text-sm text-stone-500 mb-6"><%= t(".no_agent") %> <%= link_to t(".connect_agent"), settings_path(anchor: "api_access"), class: "text-emerald-700 hover:text-emerald-800 font-medium" %></p>
+  <p class="text-sm text-stone-500 mb-6"><%= t(".no_agent") %> <%= link_to t(".connect_agent"), new_api_token_path, class: "text-emerald-700 hover:text-emerald-800 font-medium" %></p>
 
   <% problems = @scan_session.errors.full_messages_for(:image) %>
   <%= form_with url: scan_sessions_path, method: :post, multipart: true, class: "space-y-4" do |f| %>

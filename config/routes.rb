@@ -60,7 +60,7 @@ Rails.application.routes.draw do
     delete :telegram, action: :unlink_telegram
   end
 
-  resources :api_tokens, only: [ :create, :destroy ]
+  resources :api_tokens, except: [ :index, :show ]
 
   # JSON API for external agents and the `remedium` CLI (doc/api.md)
   namespace :api, defaults: { format: :json } do

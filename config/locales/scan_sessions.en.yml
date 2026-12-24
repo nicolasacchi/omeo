@@ -43,7 +43,7 @@ en:
     new:
       past_scans: "Past scans"
       no_agent: "No agent connected yet?"
-      connect_agent: "Connect one in Settings"
+      connect_agent: "Create a handoff for it"
     show:
       back_to_scans: "Scans"
       known_badge: "In inventory"

@@ -131,6 +131,8 @@ app/serializers/api/                           # JSON shapes
 cli/                                           # `remedium` CLI (Go, standard library only)
 app/models/cli_release.rb                      # The CLI builds in public/cli
 app/controllers/agents_controller.rb           # /llms.txt and /cli/install.sh
+app/controllers/api_tokens_controller.rb       # Creates a token together with its handoff
+app/views/api_tokens/_handoff.{en,it}.text.erb # The text for the agent: same commands and rules in both
 app/services/inventory_merger.rb               # Scan -> inventory merge logic
 app/services/remedy_normalizer.rb              # Name normalization
 app/services/remedy_dictionary.rb              # 500+ remedy names + matcher

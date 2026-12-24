@@ -43,7 +43,7 @@ it:
     new:
       past_scans: "Scansioni precedenti"
       no_agent: "Non hai ancora collegato un agente?"
-      connect_agent: "Collegalo nelle Impostazioni"
+      connect_agent: "Crea un handoff da dargli"
     show:
       back_to_scans: "Scansioni"
       known_badge: "In inventario"

@@ -20,6 +20,7 @@ it:
       quick_scan: "Scansiona tubi"
       quick_new_prescription: "Nuova prescrizione"
       quick_inventory: "Vai all'inventario"
+      quick_handoff: "Handoff per un agente"
       empty_title: "Benvenuto su Remedium"
       empty_body: "Inizia scansionando i tuoi tubi di rimedi, oppure aggiungine uno manualmente."
       empty_scan_cta: "Scansiona tubi di rimedi"
