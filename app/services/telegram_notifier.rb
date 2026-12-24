@@ -2,11 +2,33 @@ class TelegramNotifier
   # Telegram rejects messages over 4096 characters; stay a little below.
   MAX_TEXT_LENGTH = 4000
 
-  # When Telegram answers with something other than JSON, the gem puts the request
-  # URL, and with it the bot token, into the error message.
+  DOWNLOAD_TIMEOUT = 30
+  DOWNLOAD_OPEN_TIMEOUT = 5
+
   class Api < Telegram::Bot::Api
     def call(...)
-      super
+      hiding_token { super }
+    end
+
+    # The bytes of a file returned by get_file. Raises ResponseError.
+    def download(file)
+      hiding_token do
+        response = connection.get("/file/bot#{token}/#{file.file_path}") do |request|
+          request.options.timeout = DOWNLOAD_TIMEOUT
+          request.options.open_timeout = DOWNLOAD_OPEN_TIMEOUT
+        end
+        raise Telegram::Bot::Exceptions::ResponseError.new(response: response) unless response.success?
+
+        response.body
+      end
+    end
+
+    private
+
+    # When Telegram answers with something other than JSON, the gem puts the
+    # request URL, and with it the bot token, into the error message.
+    def hiding_token
+      yield
     rescue Telegram::Bot::Exceptions::ResponseError => e
       # No cause: it would still carry the original message.
       raise e.exception(e.message.gsub(%r{/bot[^/]+/}, "/bot[FILTERED]/")), cause: nil
@@ -25,7 +47,7 @@ class TelegramNotifier
   # Sending stops at the first failure: buttons must never show up under a
   # message whose earlier part is missing.
   #
-  # reply_markup is a plain Hash (see .confirm_cancel_keyboard).
+  # reply_markup is a plain Hash (see Telegram::Keyboards).
   def self.send_message(chat_id:, text:, reply_markup: nil)
     *leading, last = split_text(text)
     leading.each { |chunk| api.send_message({ chat_id: chat_id, text: chunk, parse_mode: "HTML" }) }
@@ -75,31 +97,10 @@ class TelegramNotifier
   end
   private_class_method :hard_cut_position
 
-  # Builds a single-row two-button inline keyboard for Confirm/Cancel-style
-  # prompts (pending prescription / adjustment summaries). callback_data values
-  # must match Telegram::AiRouter::PROPOSAL_BUTTON -- presses are handled by
-  # Telegram::Callbacks without ever going through the LLM.
-  def self.confirm_cancel_keyboard(confirm_text:, cancel_text:, confirm_data:, cancel_data:)
-    {
-      inline_keyboard: [
-        [
-          { text: confirm_text, callback_data: confirm_data },
-          { text: cancel_text, callback_data: cancel_data }
-        ]
-      ]
-    }
-  end
-
-  def self.send_chat_action(chat_id:, action: "typing")
-    api.send_chat_action(chat_id: chat_id, action: action)
-  rescue => e
-    Rails.logger.debug("Telegram send_chat_action failed: #{e.message}")
-  end
-
   # Escape the only three characters Telegram's HTML parse mode treats as markup.
   # Deliberately NOT CGI.escapeHTML, which also escapes ' -> &#39; — a numeric
   # entity Telegram does not support and would render literally. Use this to wrap
-  # dynamic values (OCR remedy names, brands, member names) before interpolating
+  # dynamic values (remedy names, locations, member names) before interpolating
   # them into an HTML-mode message, so a stray < > & cannot break tag balance and
   # make Telegram reject the whole send.
   def self.escape_html(text)

@@ -105,6 +105,14 @@ class Api::V1::BaseTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "older clients get the same answer for endpoints that no longer exist" do
+    [ "/ask", "/ask/choice", "/scans/#{scan_sessions(:pending_scan).id}/retry" ].each do |path|
+      api(:post, path, params: { text: "hello" })
+      assert_response :not_found, path
+      assert_equal "not_found", error["code"]
+    end
+  end
+
   # --- rate limit ---
 
   test "the 121st request in a minute is refused, for that token only" do

@@ -24,15 +24,8 @@ class PrescriptionsController < ApplicationController
     load_form_data
   end
 
-  # Mirrors Telegram::AiRouter#dispatch_create_prescription /
-  # #dispatch_confirm_prescription: 0 members -> one family-less prescription
-  # (unchanged legacy path); >1 members -> one Prescription per member, all
-  # created atomically. The upfront `remaining_granules < total_needed` check
-  # is a fast-fail UX nicety (matches the bot's pre-confirm check); the real
-  # correctness guarantee is each member's save_and_deduct! re-locking and
-  # re-reading the remedy inside the shared transaction, so a concurrent
-  # drain between the pre-check and the loop still can't over-deduct -- the
-  # whole batch rolls back together.
+  # One prescription per selected member, or a single one for nobody in
+  # particular; all of them or none (Prescription.prescribe!).
   def create
     remedy = current_family.remedies.find(prescription_params[:remedy_id])
     members = resolve_family_members(prescription_params[:family_member_ids])

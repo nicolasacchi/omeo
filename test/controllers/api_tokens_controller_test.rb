@@ -16,6 +16,14 @@ class ApiTokensControllerTest < ActionDispatch::IntegrationTest
     assert_select "#issued_api_token", count: 0
   end
 
+  test "settings explains how to connect an agent, with the installer only if this app has one" do
+    { "0123456789ab" => [ "curl -fsSL http://www.example.com/cli/install.sh | sh" ], nil => [] }.each do |version, install|
+      with_cli_release(version) { get settings_url }
+      assert_equal [ *install, "remedium login --url http://www.example.com", "remedium guide" ],
+        css_select("#connect_agent code").map(&:text)
+    end
+  end
+
   test "create shows a working token once, with the login command" do
     assert_difference -> { users(:marco).api_tokens.count }, 1 do
       create_token(name: "Laptop", access: "write")
@@ -143,6 +151,14 @@ class ApiTokensControllerTest < ActionDispatch::IntegrationTest
   end
 
   private
+
+  def with_cli_release(version)
+    original = CliRelease.current
+    CliRelease.current = version && Struct.new(:version).new(version)
+    yield
+  ensure
+    CliRelease.current = original
+  end
 
   def create_token(name:, access: "read", current_password: "password123")
     post api_tokens_url, params: { api_token: { name: name, access: access, current_password: current_password }.compact }

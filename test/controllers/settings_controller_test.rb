@@ -39,12 +39,9 @@ class SettingsControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "unlinking Telegram forgets the chat, an open link token and the bot conversations" do
+  test "unlinking Telegram forgets the chat and an open link token" do
     marco = users(:marco)
     marco.update!(telegram_chat_id: "777", telegram_link_token: "opentoken")
-    bot_chat = marco.telegram_conversations.create!(chat_id: "777", flow: "ai_chat", expires_at: 1.hour.from_now)
-    api_chat = marco.telegram_conversations.create!(flow: "api_chat", expires_at: 1.hour.from_now)
-    sofias_chat = users(:sofia).telegram_conversations.create!(chat_id: "12345", flow: "ai_chat", expires_at: 1.hour.from_now)
     get settings_url
     assert_select "form[action=?] button", telegram_settings_path, text: "Unlink Telegram"
 
@@ -52,8 +49,6 @@ class SettingsControllerTest < ActionDispatch::IntegrationTest
 
     assert_redirected_to settings_path
     assert_equal [ nil, nil ], marco.reload.values_at(:telegram_chat_id, :telegram_link_token)
-    assert_not TelegramConversation.exists?(bot_chat.id)
-    assert_equal [ api_chat, sofias_chat ], TelegramConversation.where(id: [ api_chat.id, sofias_chat.id ]).order(:id)
     assert users(:sofia).reload.telegram_linked?
   end
 

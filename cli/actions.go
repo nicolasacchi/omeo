@@ -2,21 +2,24 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"math"
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // Session
@@ -39,9 +42,10 @@ func login(c *call) error {
 	if err != nil {
 		return usageError("cannot read the token: %v", err)
 	}
-	if !strings.HasPrefix(cfg.Token, "rmd_") || strings.ContainsFunc(cfg.Token, func(r rune) bool { return r <= ' ' || r > '~' }) {
-		return usageError("that is not an API token: it starts with rmd_. Give it on stdin or at the prompt")
+	if !validToken(cfg.Token) {
+		return usageError("that is not an API token: give the token alone, one word without spaces, on stdin or at the prompt")
 	}
+	c.stderr.token = cfg.Token
 	res, err := c.newClient(cfg).do(request{method: "GET", path: "/me"})
 	if err != nil {
 		return err
@@ -59,6 +63,51 @@ func login(c *call) error {
 	return c.show(res, lineView("Signed in to "+cfg.URL+" as {user.email}, family {family.name} ({token.access} token). Stored in "+file))
 }
 
+func status(c *call) error {
+	res, err := c.client.do(request{method: "GET", path: "/me"})
+	if err != nil {
+		return err
+	}
+	if err := c.show(res, statusView); err != nil {
+		return err
+	}
+	c.noteOtherVersion(res)
+	return nil
+}
+
+// noteOtherVersion tells whoever runs an outdated program how to replace it. It never does so itself.
+func (c *call) noteOtherVersion(me *response) {
+	var answer struct {
+		CLI struct{ Version, Install string }
+	}
+	if me.decode(&answer) != nil || answer.CLI.Version == "" || version == "dev" || answer.CLI.Version == version {
+		return
+	}
+	fmt.Fprintf(c.stderr, "note: this program is version %s, the server offers %s. To update it run: %s\n", version, clean(answer.CLI.Version), c.updateCommand(clean(answer.CLI.Install)))
+}
+
+// updateCommand makes the installer replace the program that runs, wherever it is, and not put a second one into the
+// installer's usual directory.
+func (c *call) updateCommand(install string) string {
+	download, found := strings.CutSuffix(install, "| sh")
+	program, err := c.executable()
+	if !found || err != nil {
+		return install
+	}
+	dir := filepath.Dir(resolveLinks(program))
+	if dir == resolveLinks(filepath.Join(c.getenv("HOME"), ".local", "bin")) {
+		return install
+	}
+	return download + "| REMEDIUM_BIN_DIR='" + strings.ReplaceAll(dir, "'", `'\''`) + "' sh"
+}
+
+func resolveLinks(name string) string {
+	if resolved, err := filepath.EvalSymlinks(name); err == nil {
+		return resolved
+	}
+	return name
+}
+
 func logout(c *call) error {
 	file, err := c.configPath()
 	if err != nil {
@@ -67,7 +116,7 @@ func logout(c *call) error {
 	if err := os.Remove(file); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return serverError("config", "cannot delete the config file: %v", err)
 	}
-	return c.showLocal(map[string]any{"logged_out": true}, "Signed out. The token stays valid until you revoke it in the app (Settings, API access).")
+	return c.showLocal(map[string]any{"logged_out": true}, lineView("Signed out. The token stays valid until you revoke it in the app (Settings, API access)."))
 }
 
 // Stock and prescriptions
@@ -124,7 +173,7 @@ func rxAdd(c *call) error {
 	if members != nil {
 		body["member_ids"] = members
 	}
-	res, err := c.sendFor("POST", "/prescriptions", body, 0)
+	res, err := c.sendJSON("POST", "/prescriptions", body)
 	if err != nil {
 		return err
 	}
@@ -224,6 +273,12 @@ func (c *call) readItems(name string) (map[string]any, error) {
 
 // scanImage names the file after the scan and the part it shows, so that a crop never replaces the whole photo.
 func scanImage(c *call, id int) error {
+	if c.has("output") && c.str("output") == "" {
+		return usageError("--output needs a path, or - for stdout")
+	}
+	if c.has("tiles") {
+		return scanTiles(c, id)
+	}
 	q, file := c.query(), path("scan-%d", id)
 	if c.has("region") {
 		region, err := parseRegion(c.str("region"))
@@ -233,31 +288,114 @@ func scanImage(c *call, id int) error {
 		q.Set("region", region)
 		file += "-region-" + region
 	}
-	if c.has("rotate") {
-		file += "-rotate-" + c.str("rotate")
-	}
-	file += ".jpg"
+	file += c.rotationSuffix() + ".jpg"
 	if c.has("output") {
-		if file = c.str("output"); file == "" {
-			return usageError("--output needs a file name, or - for stdout")
-		}
+		file = c.str("output")
 	}
-	res, err := c.client.do(request{method: "GET", path: withQuery(path("/scans/%d/image", id), q)})
+	res, err := c.fetchImage(id, q)
 	if err != nil {
 		return err
-	}
-	if !strings.HasPrefix(res.contentType, "image/") {
-		return serverError("unexpected_answer", "the server did not send an image")
 	}
 	if file == "-" {
 		_, err := c.stdout.Write(res.body)
 		return err
 	}
-	if err := os.WriteFile(file, res.body, 0o644); err != nil {
-		return usageError("cannot write the image: %v", err)
+	if err := saveImage(file, res); err != nil {
+		return err
 	}
 	return c.showLocal(map[string]any{"file": file, "bytes": len(res.body), "content_type": res.contentType},
-		fmt.Sprintf("Saved %s (%d bytes).", file, len(res.body)))
+		lineView("Saved {file} ({bytes} bytes)."))
+}
+
+func (c *call) rotationSuffix() string {
+	if !c.has("rotate") {
+		return ""
+	}
+	return "-rotate-" + c.str("rotate")
+}
+
+func (c *call) fetchImage(id int, q url.Values) (*response, error) {
+	res, err := c.client.do(request{method: "GET", path: withQuery(path("/scans/%d/image", id), q)})
+	if err != nil {
+		return nil, err
+	}
+	if !strings.HasPrefix(res.contentType, "image/") {
+		return nil, serverError("unexpected_answer", "the server did not send an image")
+	}
+	return res, nil
+}
+
+func saveImage(file string, image *response) error {
+	if err := os.WriteFile(file, image.body, 0o644); err != nil {
+		return usageError("cannot write the image: %v", err)
+	}
+	return nil
+}
+
+// scanTiles saves the whole photo in overlapping parts, so that a label cut in two by one is whole in the next.
+func scanTiles(c *call, id int) error {
+	if c.has("region") {
+		return usageError("--tiles excludes --region: the tiles cover the whole photo")
+	}
+	columns, rows, err := parseTiles(c.str("tiles"))
+	if err != nil {
+		return err
+	}
+	dir := c.str("output")
+	if dir == "-" {
+		return usageError("--tiles writes several files: give a directory with --output")
+	}
+	if dir != "" {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return usageError("cannot create the directory: %v", err)
+		}
+	}
+
+	q := c.query()
+	saved := []any{}
+	for row := range rows {
+		top, height := tileSpan(row, rows)
+		for column := range columns {
+			left, width := tileSpan(column, columns)
+			region := strings.Join([]string{left, top, width, height}, ",")
+			q.Set("region", region)
+			res, err := c.fetchImage(id, q)
+			if err != nil {
+				return err
+			}
+			name := fmt.Sprintf("scan-%d-%dx%d-col%d-row%d%s.jpg", id, columns, rows, column+1, row+1, c.rotationSuffix())
+			file := filepath.Join(dir, name)
+			if err := saveImage(file, res); err != nil {
+				return err
+			}
+			saved = append(saved, map[string]any{"file": file, "column": column + 1, "row": row + 1, "region": region, "bytes": len(res.body)})
+		}
+	}
+	return c.showLocal(saved, listView("", "COLUMN", "column", "ROW", "row", "REGION", "region", "FILE", "file"))
+}
+
+const maxTiles = 4 // in each direction
+
+func parseTiles(value string) (columns, rows int, err error) {
+	before, after, _ := strings.Cut(strings.ToLower(value), "x")
+	columns, errColumns := strconv.Atoi(before)
+	rows, errRows := strconv.Atoi(after)
+	if errColumns != nil || errRows != nil || min(columns, rows) < 1 || max(columns, rows) > maxTiles {
+		return 0, 0, usageError("--tiles needs columns and rows from 1 to %d, like 3x2", maxTiles)
+	}
+	return columns, rows, nil
+}
+
+// tileSpan is where part number i of count begins and how long it is, as fractions of the side. Each part shares about
+// a tenth of its length with the next one. It counts in thousandths, rounded up, so that no gap is left between them.
+func tileSpan(i, count int) (start, size string) {
+	length := int(math.Ceil(1000 / (1 + 0.9*float64(count-1))))
+	offset := 0
+	if count > 1 {
+		offset = i * (1000 - length) / (count - 1)
+	}
+	fraction := func(thousandths int) string { return strconv.FormatFloat(float64(thousandths)/1000, 'f', -1, 64) }
+	return fraction(offset), fraction(length)
 }
 
 // parseRegion checks for four numbers and writes them as plain decimals; their range is the server's business.
@@ -276,135 +414,181 @@ func parseRegion(value string) (string, error) {
 }
 
 func scanUpload(c *call) error {
-	external := c.bool("no-llm") || c.has("items")
-	if external && c.bool("wait") {
-		return usageError("--wait waits for the app's vision model, which --no-llm and --items leave out")
-	}
-	if err := c.checkWait(); err != nil {
-		return err
-	}
-	var items map[string]any
+	var items []byte
 	if c.has("items") {
-		var err error
-		if items, err = c.readItems(c.str("items")); err != nil {
+		if len(c.args) > 1 {
+			return usageError("--items lists the tubes of one photo: upload the photos one at a time, or add the items later with `remedium scans add-items`")
+		}
+		body, err := c.readItems(c.str("items"))
+		if err != nil {
+			return err
+		}
+		if items, err = json.Marshal(body["items"]); err != nil {
 			return err
 		}
 	}
-	body, contentType, err := photoForm(c.args[0], external)
-	if err != nil {
-		return err
-	}
-	res, err := c.client.do(request{method: "POST", path: "/scans", body: body, contentType: contentType, timeout: uploadTimeout, key: c.str("idempotency-key")})
-	if err != nil {
-		return err
-	}
-	if items == nil {
-		return c.showScan(res)
+	// All are checked before the first is sent: a mistyped name uploads nothing.
+	contentTypes := make([]string, len(c.args))
+	for i, name := range c.args {
+		var err error
+		if contentTypes[i], err = photoType(name); err != nil {
+			return err
+		}
 	}
 
-	var scan struct{ ID int }
-	if err := res.decode(&scan); err != nil {
-		return err
+	key := c.str("idempotency-key")
+	if key == "" {
+		key = rand.Text()
 	}
-	res, err = c.sendFor("POST", path("/scans/%d/items", scan.ID), items, 0)
-	if err != nil {
-		var failure *cliError
-		if errors.As(err, &failure) {
-			failure.Message = fmt.Sprintf("the photo is stored as scan %d, but not its items: %s. Do not upload it again: use `remedium scans add-items %d FILE`", scan.ID, strings.TrimSuffix(failure.Message, "."), scan.ID)
+	if len(c.args) == 1 {
+		photo, digest, err := readPhoto(c.args[0])
+		if err != nil {
+			return err
 		}
-		return err
+		res, err := c.uploadPhoto(photo, digest, contentTypes[0], items, key)
+		if err != nil {
+			return err
+		}
+		return c.show(res, scanView)
 	}
-	return c.show(res, scanView)
+	return c.uploadPhotos(contentTypes, key)
 }
 
-// photoForm is the multipart body, built once so that a retry sends the same bytes.
-func photoForm(name string, external bool) ([]byte, string, error) {
-	photo, err := os.ReadFile(name)
+// uploadPhotos prints one entry per scan with the files it came from. A photo given twice is one scan: as two entries
+// its tubes would be listed, and counted, twice.
+func (c *call) uploadPhotos(contentTypes []string, key string) error {
+	type upload struct {
+		id    int
+		scan  map[string]any
+		files []string
+	}
+	uploads := []*upload{}
+	byDigest := map[string]*upload{}
+	stored := []any{}
+	for i, name := range c.args {
+		photo, digest, err := readPhoto(name)
+		if err != nil {
+			return uploadStopped(err, stored, name, c.args[i+1:])
+		}
+		current := byDigest[digest]
+		if current == nil {
+			current = &upload{}
+			res, err := c.uploadPhoto(photo, digest, contentTypes[i], nil, key)
+			var identity struct{ ID int }
+			if err == nil {
+				err = errors.Join(res.decode(&current.scan), res.decode(&identity))
+			}
+			if err != nil {
+				return uploadStopped(err, stored, name, c.args[i+1:])
+			}
+			current.id = identity.ID
+			byDigest[digest] = current
+			uploads = append(uploads, current)
+		}
+		current.files = append(current.files, name)
+		stored = append(stored, map[string]any{"file": name, "scan_id": current.id})
+	}
+
+	list := []any{}
+	for _, u := range uploads {
+		entry := map[string]any{"files": u.files}
+		maps.Copy(entry, u.scan)
+		list = append(list, entry)
+	}
+	body, err := json.Marshal(map[string]any{"data": list})
+	if err != nil {
+		return err
+	}
+	return c.show(&response{body: body}, listView("", "SCAN", "id", "STATUS", "status", "FILES", "files"))
+}
+
+// uploadStopped adds to the failure of one photo what became of the others.
+func uploadStopped(err error, stored []any, failed string, notSent []string) error {
+	var failure *cliError
+	if !errors.As(err, &failure) {
+		failure = serverError("internal", "%v", err)
+	}
+	message := failed + " failed: " + strings.TrimSuffix(failure.Message, ".") + "."
+	if len(stored) > 0 {
+		var names []string
+		for _, photo := range stored {
+			names = append(names, fill("{file} as scan {scan_id}", photo))
+		}
+		message += " Stored, do not upload again: " + strings.Join(names, ", ") + "."
+	}
+	if len(notSent) > 0 {
+		message += " Not sent: " + strings.Join(notSent, ", ") + "."
+	}
+	details := map[string]any{"stored": stored, "failed": failed, "not_sent": notSent}
+	if reasons, ok := failure.Details.(map[string]any); ok {
+		maps.Copy(details, reasons)
+	}
+	failure.Message, failure.Details = message, details
+	return failure
+}
+
+// photoType is the photo's content type, from its first bytes.
+func photoType(name string) (string, error) {
+	file, err := os.Open(name)
+	if err != nil {
+		return "", usageError("cannot read the photo: %v", err)
+	}
+	defer file.Close()
+	head, err := io.ReadAll(io.LimitReader(file, 512))
+	if err != nil {
+		return "", usageError("cannot read the photo: %v", err)
+	}
+	if contentType := http.DetectContentType(head); strings.HasPrefix(contentType, "image/") {
+		return contentType, nil
+	}
+	if ext := strings.ToLower(filepath.Ext(name)); ext == ".heic" || ext == ".heif" {
+		// The format of iPhone photos is not among the types Go detects.
+		return "image/" + ext[1:], nil
+	}
+	return "", usageError("%s is not an image", name)
+}
+
+// readPhoto also returns what tells the photo from any other, whatever the file is called.
+func readPhoto(name string) (photo []byte, digest string, err error) {
+	photo, err = os.ReadFile(name)
 	if err != nil {
 		return nil, "", usageError("cannot read the photo: %v", err)
 	}
-	contentType := http.DetectContentType(photo)
-	if ext := strings.ToLower(filepath.Ext(name)); ext == ".heic" || ext == ".heif" {
-		// The format of iPhone photos is not among the types Go detects.
-		contentType = "image/" + ext[1:]
+	sum := sha256.Sum256(photo)
+	return photo, fmt.Sprintf("%x", sum[:8]), nil
+}
+
+// uploadPhoto sends one photo, with its items if there are any. The server compares only the size of the form when a
+// key comes back, so the content goes into the key: one key given by the caller serves for every photo of the command,
+// and for those that are left when it is repeated. The photo is named after its content too, because another file name
+// would change the size.
+func (c *call) uploadPhoto(photo []byte, digest, contentType string, items []byte, key string) (*response, error) {
+	name := digest + "." + strings.TrimPrefix(contentType, "image/")
+	body, formType, err := photoForm(name, contentType, photo, items)
+	if err != nil {
+		return nil, err
 	}
-	if !strings.HasPrefix(contentType, "image/") {
-		return nil, "", usageError("%s is not an image", name)
-	}
-	analyze := "internal"
-	if external {
-		analyze = "none"
-	}
+	return c.client.do(request{method: "POST", path: "/scans", body: body, contentType: formType, timeout: uploadTimeout, key: key + "-" + digest})
+}
+
+// photoForm is the multipart body, built once so that a retry sends the same bytes.
+func photoForm(name, contentType string, photo, items []byte) ([]byte, string, error) {
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	part, err := form.CreatePart(textproto.MIMEHeader{
-		"Content-Disposition": {multipart.FileContentDisposition("image", filepath.Base(name))},
+		"Content-Disposition": {multipart.FileContentDisposition("image", name)},
 		"Content-Type":        {contentType},
 	})
 	if err == nil {
 		_, err = part.Write(photo)
 	}
-	if err = errors.Join(err, form.WriteField("analyze", analyze), form.Close()); err != nil {
+	if err == nil && items != nil {
+		err = form.WriteField("items", string(items))
+	}
+	if err = errors.Join(err, form.Close()); err != nil {
 		return nil, "", err
 	}
 	return body.Bytes(), form.FormDataContentType(), nil
-}
-
-const pollInterval = 2 * time.Second
-
-func (c *call) checkWait() error {
-	if c.has("timeout") && !c.bool("wait") {
-		return usageError("--timeout only makes sense with --wait")
-	}
-	if c.int("timeout", 1) <= 0 {
-		return usageError("--timeout must be positive")
-	}
-	return nil
-}
-
-// showScan prints a scan, after waiting for the vision model when --wait asks for it.
-func (c *call) showScan(res *response) error {
-	if !c.bool("wait") {
-		return c.show(res, scanView)
-	}
-	var scan struct {
-		ID        int
-		Status    string
-		Retryable bool
-	}
-	if err := res.decode(&scan); err != nil {
-		return err
-	}
-	timeout := time.Duration(c.int("timeout", 180)) * time.Second
-	deadline := c.now().Add(timeout)
-	for scan.Status == "processing" {
-		left := deadline.Sub(c.now())
-		if left <= 0 {
-			e := serverError("wait_timeout", "scan %d is still processing after %s: look again with `remedium scans show %d`", scan.ID, timeout, scan.ID)
-			e.Details = map[string]any{"scan_id": scan.ID, "status": scan.Status}
-			return e
-		}
-		c.sleep(min(pollInterval, left))
-		next, err := c.client.do(request{method: "GET", path: path("/scans/%d", scan.ID), timeout: min(requestTimeout, max(left, time.Second))})
-		if err != nil {
-			// The server restarting or limiting us for a moment does not end the analysis.
-			var failure *cliError
-			if errors.As(err, &failure) && (failure.exit == exitServer || failure.exit == exitUnavailable) {
-				continue
-			}
-			return err
-		}
-		res = next
-		if err := res.decode(&scan); err != nil {
-			return err
-		}
-	}
-	if scan.Status == "failed" {
-		e := serverError("scan_failed", "the app's vision model could not read scan %d: `remedium scans retry %d`, or read the photo yourself and use `remedium scans import`", scan.ID, scan.ID)
-		e.Details = map[string]any{"scan_id": scan.ID, "status": scan.Status, "retryable": scan.Retryable}
-		return e
-	}
-	return c.show(res, scanView)
 }
 
 func scanConfirm(c *call, id int) error {
@@ -422,26 +606,7 @@ func scanConfirm(c *call, id int) error {
 		}))
 }
 
-// The app's LLM, and everything else
-
-func (c *call) askLLM(path string, body map[string]any) error {
-	res, err := c.sendFor("POST", path, body, askTimeout)
-	if err != nil {
-		return err
-	}
-	return c.show(res, func(w io.Writer, data any) {
-		replies, _ := dig(data, "replies").([]any)
-		for _, reply := range replies {
-			if message, _ := dig(reply, "text").(string); message != "" {
-				fmt.Fprintln(w, cleanLines(message))
-			}
-			choices, _ := dig(reply, "choices").([]any)
-			for _, choice := range choices {
-				fmt.Fprintf(w, "  %s: remedium choose %s\n", cell(choice, "label"), cell(choice, "choice"))
-			}
-		}
-	})
-}
+// Everything else
 
 func rawAPI(c *call) error {
 	method := strings.ToUpper(c.args[0])
@@ -456,9 +621,6 @@ func rawAPI(c *call) error {
 	}
 	r := request{method: method, path: "/" + strings.TrimLeft(c.args[1], "/"), key: c.str("idempotency-key")}
 	r.path = strings.TrimPrefix(r.path, "/api/v1")
-	if strings.HasPrefix(r.path, "/ask") {
-		r.timeout = askTimeout
-	}
 	if c.has("data") {
 		if method == "GET" {
 			return usageError("GET takes no --data: put the filters in the path, like /remedies?q=bell")

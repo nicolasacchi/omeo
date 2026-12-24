@@ -11,10 +11,9 @@ en:
     remedies:
       updated: "Remedy updated."
     scan_sessions:
-      processing: "Processing your scan..."
       confirmed: "%{added} remedies added to inventory."
       already_processed: "This scan has already been processed."
-      cancelled: "Scan cancelled."
+      cancelled: "Scan discarded."
     inventory_adjustments:
       adjusted: "Stock adjusted: %{delta} granules (%{type})."
     settings:
@@ -159,15 +158,15 @@ en:
   scan_sessions:
     new:
       title: "Scan Remedy Tubes"
-      intro: "Take a photo of your remedy tubes and we'll extract the details automatically."
+      intro: "The photo is stored here and your agent reads the labels. Nothing enters the inventory until you or your agent confirm it."
       photo_label: "Photo of tubes"
-      submit: "Upload & Scan"
+      submit: "Save photo"
     show:
-      title: "Scan Results"
-      analyzing: "Analyzing your photo..."
+      title: "Scan %{number}"
+      arriving: "Your photo is on its way from Telegram. This page updates by itself."
       elapsed: "Elapsed:"
       photo_alt: "Uploaded remedy tubes"
-      photo_hint: "Cross-check the extracted rows against the photo before confirming."
+      photo_hint: "Compare the rows with the photo before confirming."
       col_remedy: "Remedy"
       col_potency: "Potency"
       col_scale: "Scale"
@@ -176,13 +175,10 @@ en:
       col_granules: "Granules"
       col_confidence: "Conf."
       confirm_all: "Confirm All"
-      cancel: "Cancel"
-      cancel_confirm: "Cancel this scan?"
-      empty: "No remedies detected in this image."
       view_inventory: "View Inventory"
-      failed_title: "Something went wrong analyzing this photo."
-      failed_hint: "The Vision API may be unavailable or the image was unreadable. Please try again with a clear, well-lit photo."
-      cancelled: "This scan was cancelled."
+      failed_title: "This photo never arrived from Telegram."
+      failed_hint: "Send it to the bot again, or upload it here."
+      cancelled: "This scan was discarded."
       start_new: "Start a new scan"
   settings:
     show:

@@ -1,18 +1,13 @@
 class ReapStuckScanSessionsJob < ApplicationJob
   queue_as :default
 
-  STUCK_AFTER = 20.minutes
+  # FetchTelegramPhotoJob needs about 5 minutes at worst: three attempts that run
+  # into every timeout, and the waits between them.
+  STUCK_AFTER = 10.minutes
 
-  # A scan can get wedged in `processing` forever if the worker process died
-  # mid-flight (deploy restart, OOM-kill from a decompression bomb, etc.)
-  # before either perform's terminal rescue or retry_on's exhaustion block ran
-  # to mark it failed — leaving the user staring at a spinner with no recourse.
-  # Sweep periodically and flip anything that has been processing too long to
-  # :failed, the same terminal, user-facing state the job's own error paths
-  # use. STUCK_AFTER (20 minutes) is well beyond the vision call's own
-  # timeouts and retry_on's backoff, so this only ever catches genuinely dead
-  # jobs, not slow-but-alive ones. Measured from updated_at because retrying an
-  # old scan puts it back in `processing` long after it was created.
+  # A scan waits forever for its photo when the job that fetches it was lost: the
+  # worker died (deploy restart, OOM kill) or the job hit a bug. Give those up, so
+  # that the sender hears about it and can send the photo again.
   def perform
     ScanSession.processing.where(updated_at: ...STUCK_AFTER.ago).find_each do |session|
       reap(session)
@@ -21,12 +16,10 @@ class ReapStuckScanSessionsJob < ApplicationJob
 
   private
 
-  # Rescue per-record so one row failing validation/DB error doesn't abort the
-  # rest of the sweep.
+  # Rescue per-record so one failing row doesn't abort the rest of the sweep.
   def reap(session)
-    session.update!(status: :failed)
-    Rails.logger.warn("ReapStuckScanSessionsJob: reaped stuck scan_session #{session.id} (processing since #{session.updated_at})")
-    ProcessScanJob.new.notify_telegram_failed(session) if session.telegram?
+    Telegram::PhotoInbox.new(session).give_up
+    Rails.logger.warn("ReapStuckScanSessionsJob: gave up on scan_session #{session.id} (processing since #{session.updated_at})")
   rescue => e
     Rails.logger.error("ReapStuckScanSessionsJob: failed to reap scan_session #{session.id}: #{e.class} #{e.message}")
   end

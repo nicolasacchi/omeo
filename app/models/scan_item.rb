@@ -3,15 +3,15 @@ class ScanItem < ApplicationRecord
     def initialize(message = "The tube is not unclear.") = super
   end
 
-  READING_FIELDS = [ *Vision::Tube::FIELDS, "unclear", "note" ].freeze
-  IDENTIFYING_FIELDS = (Vision::Tube::FIELDS - [ "confidence" ]).freeze
+  READING_FIELDS = [ *TubeReading::FIELDS, "unclear", "note" ].freeze
+  IDENTIFYING_FIELDS = (TubeReading::FIELDS - [ "confidence" ]).freeze
 
   belongs_to :scan_session
 
   normalizes :potency, :scale, :note, with: ->(value) { value.strip.presence }
 
   validates :remedy_name, presence: true
-  validates :note, length: { maximum: Vision::Tube::MAX_NOTE_LENGTH }
+  validates :note, length: { maximum: TubeReading::MAX_NOTE_LENGTH }
 
   before_save :settle_unclear
 
@@ -21,9 +21,8 @@ class ScanItem < ApplicationRecord
       .merge(ScanSession.for_family(family).where(status: ScanSession::IDENTIFIABLE_STATUSES))
   }
 
-  # An unsaved item for a normalized reading (Vision::Tube#to_h), whoever read
-  # the label: our vision model or an API caller. An unclear name stays as
-  # written: matching a fragment would turn it into some other remedy.
+  # An unsaved item for a normalized reading (TubeReading#to_h). An unclear name
+  # stays as written: matching a fragment would turn it into some other remedy.
   def self.from_reading(reading, estimated_granules: nil)
     name = reading[:remedy_name]
     new(
@@ -55,22 +54,22 @@ class ScanItem < ApplicationRecord
     # Unless told otherwise, only what is still missing keeps it unclear.
     reading["unclear"] = false if incomplete? && !changes.key?("unclear")
 
-    tube = Vision::Tube.new(reading)
+    tube = TubeReading.new(reading)
     save_reading!(tube, fields, tube.errors(partial: true).slice(*fields))
   end
 
   # Completes an unclear tube. In a confirmed scan it is merged right away and
   # the remedy returned; before that the confirm will merge it. Claimed by
   # compare-and-swap like ScanSession#confirm_and_merge!: of two concurrent
-  # calls only one adds the tube.
-  def identify!(changes)
+  # calls only one adds the tube. `user` is who identified it.
+  def identify!(changes, user:)
     remedy = nil
     scan_session.while_reviewable!(or_confirmed: true) do
       reload
       raise NotUnclear unless self.class.where(id: id, unclear: true).update_all(unclear: false) == 1
 
       fields = given_fields(changes, IDENTIFYING_FIELDS)
-      tube = Vision::Tube.new(attributes.slice(*READING_FIELDS).merge(changes.slice(*fields), "unclear" => false))
+      tube = TubeReading.new(attributes.slice(*READING_FIELDS).merge(changes.slice(*fields), "unclear" => false))
       problems = tube.errors
       # The stock must not depend on what a fragment like "Natrum" happens to match.
       unless fields.include?("remedy_name") || RemedyDictionary.identifies?(remedy_name)
@@ -78,7 +77,7 @@ class ScanItem < ApplicationRecord
       end
       save_reading!(tube, fields, problems)
       if scan_session.confirmed?
-        remedy = InventoryMerger.new(scan_session.family, user: scan_session.user).merge_scan_items([ self ]).first
+        remedy = InventoryMerger.new(scan_session.family, user: user).merge_scan_items([ self ]).first
       end
     end
     remedy
@@ -110,7 +109,7 @@ class ScanItem < ApplicationRecord
 
   def given_fields(changes, allowed)
     fields = changes.keys & allowed
-    fields.intersect?(Vision::Tube::DILUTION_FIELDS) ? fields | Vision::Tube::DILUTION_FIELDS : fields
+    fields.intersect?(TubeReading::DILUTION_FIELDS) ? fields | TubeReading::DILUTION_FIELDS : fields
   end
 
   def save_reading!(tube, fields, problems)
@@ -138,6 +137,6 @@ class ScanItem < ApplicationRecord
     name, potency, scale = %w[remedy_name potency scale].map do |field|
       in_database ? attribute_in_database(field) : self[field]
     end
-    Vision::Tube.missing?(name, potency, scale)
+    TubeReading.missing?(name, potency, scale)
   end
 end

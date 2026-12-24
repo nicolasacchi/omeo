@@ -10,6 +10,17 @@
 
 # Make sure RUBY_VERSION matches the Ruby version in .ruby-version
 ARG RUBY_VERSION=4.0.10
+# Make sure GO_VERSION matches the Go version in cli/go.mod
+ARG GO_VERSION=1.27
+
+# Builds the `remedium` CLI for every platform the app offers for download. Go
+# cross-compiles, so this runs on the machine that builds, whatever the image is for.
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:$GO_VERSION-alpine AS cli
+WORKDIR /src
+COPY bin/build-cli bin/
+COPY cli cli
+RUN bin/build-cli --release /release
+
 FROM docker.io/library/ruby:$RUBY_VERSION-slim AS base
 
 # Rails app lives here
@@ -47,8 +58,8 @@ RUN gem install bundler --version "$(tail -n 1 Gemfile.lock)" && \
     # -j 1 disable parallel compilation to avoid a QEMU bug: https://github.com/rails/bootsnap/issues/495
     bundle exec bootsnap precompile -j 1 --gemfile
 
-# Copy application code
-COPY . .
+# Copy application code. Without the CLI, or a change to it would repeat the steps below.
+COPY --exclude=cli --exclude=bin/build-cli . .
 
 # Precompile bootsnap code for faster boot times.
 # -j 1 disable parallel compilation to avoid a QEMU bug: https://github.com/rails/bootsnap/issues/495
@@ -69,6 +80,7 @@ RUN groupadd --system --gid 1000 rails && \
 # Copy built artifacts: gems, application
 COPY --chown=rails:rails --from=build "${BUNDLE_PATH}" "${BUNDLE_PATH}"
 COPY --chown=rails:rails --from=build /rails /rails
+COPY --from=cli /release /rails/public/cli
 
 RUN mkdir -p /rails/storage && chown -R rails:rails /rails/storage
 

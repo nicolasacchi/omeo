@@ -12,6 +12,12 @@ en:
     api_access:
       title: "API access"
       intro: "Tokens let an external agent or the remedium command-line tool work with your family's data as you."
+      connect:
+        title: "Connect an agent"
+        token: "Create a token below, with \"Read and write\" access if the agent should also change things."
+        install: "Install the command-line tool where the agent works:"
+        login: "Log in there and paste the token when asked:"
+        guide: "Tell your agent to run this command and follow what it says:"
       issued: "Token \"%{name}\" created. Copy it now: it will not be shown again."
       login_hint: "To use it with the command-line tool, run this command and paste the token when asked:"
       access:

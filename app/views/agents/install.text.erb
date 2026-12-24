@@ -1,0 +1,74 @@
+#!/bin/sh
+# Installs the `remedium` command into ~/.local/bin, or into REMEDIUM_BIN_DIR.
+
+fail() {
+  printf 'remedium was not installed: %s\n' "$1" >&2
+  exit 1
+}
+
+# Called on the last line, so that a download that was cut off runs nothing.
+main() {
+  set -eu
+
+  base_url=<%= @base_url %>
+  version=<%= @release.version %>
+  bin_dir=${REMEDIUM_BIN_DIR:-$HOME/.local/bin}
+  target=$bin_dir/remedium
+
+  case $(uname -s) in
+    Linux) os=linux ;;
+    Darwin) os=darwin ;;
+    *) fail "it runs on Linux and macOS, not on $(uname -s)" ;;
+  esac
+  case $(uname -m) in
+    x86_64 | amd64) arch=amd64 ;;
+    aarch64 | arm64) arch=arm64 ;;
+    *) fail "there is no build for the processor $(uname -m)" ;;
+  esac
+  case $os-$arch in
+<% @release.checksums.each do |platform, checksum| -%>
+    <%= platform %>) expected=<%= checksum %> ;;
+<% end -%>
+    *) fail "there is no build for $os-$arch" ;;
+  esac
+
+  mkdir -p "$bin_dir" || fail "cannot create $bin_dir"
+  [ ! -d "$target" ] || fail "$target is a directory"
+  # In the same directory, so that the rename below replaces the old program at once.
+  tmp=$(mktemp "$bin_dir/.remedium.XXXXXX") || fail "cannot write to $bin_dir"
+  trap 'rm -f "$tmp"' EXIT
+  trap 'exit 1' HUP INT TERM
+
+  # The checksum keeps a cache from answering with another build of the same version.
+  url="$base_url/cli/remedium-$version-$os-$arch?$expected"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL -o "$tmp" "$url" || fail "cannot download $url"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q -O "$tmp" "$url" || fail "cannot download $url"
+  else
+    fail "curl or wget is needed"
+  fi
+
+  if command -v sha256sum >/dev/null 2>&1; then
+    actual=$(sha256sum <"$tmp")
+  elif command -v shasum >/dev/null 2>&1; then
+    actual=$(shasum -a 256 <"$tmp")
+  else
+    fail "sha256sum or shasum is needed to check the download"
+  fi
+  [ "${actual%% *}" = "$expected" ] || fail "the download of $url is damaged (wrong SHA-256)"
+
+  chmod 755 "$tmp"
+  mv -f "$tmp" "$target" || fail "cannot write $target"
+
+  printf 'Installed remedium %s: %s\n' "$version" "$target"
+  case ":$PATH:" in
+    *":$bin_dir:"*) ;;
+    *) printf '\n%s is not in your PATH. Add it:\n  export PATH="%s:$PATH"\n' "$bin_dir" "$bin_dir" ;;
+  esac
+  printf '\nNext steps:\n'
+  printf '  remedium login --url %s   # asks for a token: Settings, API access\n' "$base_url"
+  printf '  remedium guide   # how to work with the data\n'
+}
+
+main "$@"

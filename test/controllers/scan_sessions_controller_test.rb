@@ -96,6 +96,13 @@ class ScanSessionsControllerTest < ActionDispatch::IntegrationTest
     assert_select "span", text: /unclear tube/, count: 2
   end
 
+  test "index tells a photo to read from a scan to review" do
+    unread = unread_photo
+    get scan_sessions_url
+    assert_select "a[href=?] span", scan_session_path(unread), text: "To read"
+    assert_select "a[href=?] span", scan_session_path(scan_sessions(:pending_scan)), text: "To review"
+  end
+
   test "index is paginated" do
     now = Time.current
     ScanSession.insert_all!(Array.new(Pagy::OPTIONS[:limit] + 1) {
@@ -140,48 +147,6 @@ class ScanSessionsControllerTest < ActionDispatch::IntegrationTest
     assert_select "main a[href=?]", new_scan_session_path
   end
 
-  test "retry restarts a failed scan and enqueues the job once, even on a double click" do
-    session = failed_scan_with_photo
-
-    assert_enqueued_jobs 1, only: ProcessScanJob do
-      2.times { patch retry_scan_session_url(session) }
-    end
-    assert session.reload.processing?
-    assert_equal I18n.t("flash.scan_sessions.not_retryable"), flash[:alert]
-  end
-
-  test "retry refuses a scan that has items to review" do
-    session = scan_sessions(:pending_scan)
-    attach_photo(session)
-
-    assert_no_enqueued_jobs only: ProcessScanJob do
-      patch retry_scan_session_url(session)
-    end
-    assert session.reload.pending_review?
-    assert_equal I18n.t("flash.scan_sessions.not_retryable"), flash[:alert]
-  end
-
-  test "tenant isolation: cannot retry another family's scan session" do
-    foreign = failed_scan_with_photo(family: families(:bianchi), user: users(:luigi))
-
-    assert_no_enqueued_jobs only: ProcessScanJob do
-      patch retry_scan_session_url(foreign)
-    end
-    assert_response :not_found
-    assert foreign.reload.failed?
-  end
-
-  test "retry shares the upload rate limit" do
-    session = failed_scan_with_photo
-    ScanSessionsController::SCAN_RATE_LIMIT_PER_MINUTE.times { post scan_sessions_url }
-
-    assert_no_enqueued_jobs only: ProcessScanJob do
-      patch retry_scan_session_url(session)
-    end
-    assert_equal I18n.t("flash.scan_sessions.rate_limited"), flash[:alert]
-    assert session.reload.failed?
-  end
-
   test "confirm only_new adds the new remedies and leaves existing stock untouched" do
     session = scan_with_known_and_new_items
 
@@ -222,6 +187,27 @@ class ScanSessionsControllerTest < ActionDispatch::IntegrationTest
     assert_select "form input[name=only_new][value='1']", count: 1
     assert_select "button", text: "Add only the new ones (1)"
     assert_select "button", text: "Add all (2)"
+  end
+
+  test "show says before the buttons how a confirm changes the stock of the known remedies" do
+    session = scan_with_known_and_new_items
+    session.scan_items.create!(remedy_name: "Belladonna", potency: "30", scale: "CH", estimated_granules: 40)
+
+    get scan_session_url(session)
+    assert_select "#stock_changes li", count: 1 do
+      assert_select "span", text: "Belladonna 30CH × 2"
+      assert_select "span", text: "65 → 185"
+    end
+    assert_operator response.body.index("stock_changes"), :<, response.body.index("Add all (3)")
+
+    patch confirm_scan_session_url(session)
+    assert_equal 185, remedies(:belladonna).reload.remaining_granules
+  end
+
+  test "show of only new remedies says so instead of listing stock" do
+    get scan_session_url(scan_sessions(:pending_scan))
+    assert_select "#stock_changes", count: 0
+    assert_select "#review_actions p", text: I18n.t("scan_sessions.review_actions.all_new", count: 2)
   end
 
   test "show offers no only-new button when every item is already in inventory" do
@@ -301,7 +287,7 @@ class ScanSessionsControllerTest < ActionDispatch::IntegrationTest
     assert_select "p", text: I18n.t("scan_sessions.show.confirmed_unclear", count: 1)
   end
 
-  test "show puts the tubes to check first and keeps the numbers used on Telegram" do
+  test "show puts the tubes to check first" do
     clear, low_confidence = scan_items(:item_one), scan_items(:item_low_conf)
     items = [ clear, low_confidence, unclear_tube(scan_sessions(:pending_scan)) ].sort_by(&:id)
 
@@ -309,18 +295,8 @@ class ScanSessionsControllerTest < ActionDispatch::IntegrationTest
 
     expected = (items - [ clear ]) + [ clear ]
     assert_equal expected.map { |item| "scan_item_#{item.id}" }, css_select("tr[id^=scan_item_]").map { |row| row["id"] }
-    items.each.with_index(1) do |item, number|
-      assert_select "#number_scan_item_#{item.id}", text: number.to_s
+    items.each do |item|
       assert_select "#scan_item_#{item.id} [data-inline-edit-target=field]", count: 6
-    end
-  end
-
-  test "show mentions corrections by number only for a scan sent through Telegram" do
-    session = scan_sessions(:pending_scan)
-    { web: 0, api: 0, telegram: 1 }.each do |source, count|
-      session.update!(source: source)
-      get scan_session_url(session)
-      assert_select "p", { text: I18n.t("scan_sessions.show.telegram_numbers"), count: count }, source.to_s
     end
   end
 
@@ -332,21 +308,103 @@ class ScanSessionsControllerTest < ActionDispatch::IntegrationTest
     assert_select "a[target=_blank][href*='/rails/active_storage/'] img"
   end
 
-  test "a photo too large to decode is never shown and can't be analyzed again" do
-    session = failed_scan_with_photo
+  test "a photo too large to decode is never shown" do
+    session = unread_photo
     session.image.blob.update!(metadata: { too_large: true })
 
-    get scan_session_url(session)
-    assert_match I18n.t("scan_sessions.show.failed_too_large"), response.body
-    assert_select "form[action=?]", retry_scan_session_path(session), count: 0
-    assert_no_enqueued_jobs(only: ProcessScanJob) { patch retry_scan_session_url(session) }
-
-    session.update!(status: :pending_review)
     [ scan_session_url(session), scan_sessions_url ].each do |url|
       get url
       assert_response :success
       assert_select "main img", count: 0
     end
+  end
+
+  test "an uploaded photo waits to be read at once, without a job of ours" do
+    assert_no_enqueued_jobs(except: ActiveStorage::AnalyzeJob) do
+      assert_difference(-> { families(:rossi).scan_sessions.to_read.count }, 1) { upload jpeg }
+    end
+
+    scan = families(:rossi).scan_sessions.order(:id).last
+    assert_redirected_to scan_session_path(scan)
+    assert_equal [ "web", users(:marco), nil ], [ scan.source, scan.user, scan.via ]
+    follow_redirect!
+    assert_select "main img[alt=?]", I18n.t("scan_sessions.show.photo_alt")
+    assert_select "p", text: "Read photo #{scan.id} in Remedium"
+    assert_select "main a[href=?]", new_remedy_path
+    assert_select "form[action=?]", cancel_scan_session_path(scan)
+    assert_select "form[action=?]", confirm_scan_session_path(scan), count: 0
+  end
+
+  test "the phrase for the agent follows the person's language" do
+    users(:marco).update!(locale: "it")
+    scan = unread_photo
+    get scan_session_url(scan)
+    assert_select "p", text: "Leggi la foto #{scan.id} di Remedium"
+  end
+
+  test "the form says why a photo is refused" do
+    users(:marco).update!(locale: "it")
+    huge = Vips::Image.black(15_000, 15_000).jpegsave_buffer(Q: 20)
+
+    { "<html>not a photo</html>" => /JPEG, PNG, WEBP o HEIC/, huge => /troppi pixel/, nil => /La foto manca/ }.each do |bytes, reason|
+      assert_no_difference("ScanSession.count") { upload bytes }
+      assert_response :unprocessable_entity
+      assert_select "#image_error", text: reason
+      assert_select "input[type=file][aria-describedby=image_error]"
+    end
+
+    post scan_sessions_url, params: { image: "tray.jpg" }
+    assert_response :unprocessable_entity
+  end
+
+  test "an album of photos goes through, a flood of them does not" do
+    limit = ScanSessionsController::SCAN_RATE_LIMIT_PER_MINUTE
+    Rails.cache.write("web_scan_rate:#{users(:marco).id}", limit - 1, raw: true)
+
+    assert_difference("ScanSession.count", 1) { 2.times { upload jpeg } }
+    assert_redirected_to new_scan_session_path
+    assert_equal I18n.t("flash.scan_sessions.rate_limited"), flash[:alert]
+  end
+
+  test "a photo on its way from Telegram keeps the page polling until it is there" do
+    scan = families(:rossi).scan_sessions.create!(user: users(:marco), source: :telegram, status: :processing)
+    get scan_session_url(scan)
+    # What poll_controller.js looks for.
+    assert_select "[data-controller=poll] .animate-spin"
+
+    scan.update!(status: :pending_review)
+    attach_photo(scan)
+    get scan_session_url(scan)
+    refute_match(/animate-spin/, response.body)
+
+    scan.update!(status: :failed)
+    get scan_session_url(scan)
+    refute_match(/animate-spin/, response.body)
+  end
+
+  test "a photo that never arrived can be uploaded instead" do
+    scan = families(:rossi).scan_sessions.create!(user: users(:marco), source: :telegram, status: :failed)
+    get scan_session_url(scan)
+    assert_select "main p", text: I18n.t("scan_sessions.show.failed_title")
+    assert_select "main a[href=?]", new_scan_session_path
+  end
+
+  test "a scan with neither photo nor tubes can only be discarded" do
+    scan = families(:rossi).scan_sessions.create!(user: users(:marco), source: :api, status: :pending_review)
+    get scan_session_url(scan)
+    assert_select "#scan_review p", text: I18n.t("scan_sessions.empty_review.empty")
+
+    patch cancel_scan_session_url(scan)
+    assert scan.reload.cancelled?
+  end
+
+  test "a confirmed scan can't be discarded any more" do
+    scan = scan_sessions(:pending_scan)
+    scan.confirm_and_merge!(user: users(:marco))
+
+    patch cancel_scan_session_url(scan)
+    assert_redirected_to scan_session_path(scan)
+    assert scan.reload.confirmed?
   end
 
   test "the new scan page lets the person choose between camera and gallery" do
@@ -357,7 +415,7 @@ class ScanSessionsControllerTest < ActionDispatch::IntegrationTest
   test "a confirmed scan lists only its unclear tubes, each with a form" do
     session = scan_sessions(:pending_scan)
     unclear = unclear_tube(session, note: "green <cap>", potency: "30")
-    session.confirm_and_merge!
+    session.confirm_and_merge!(user: users(:marco))
 
     get scan_session_url(session)
     assert_select "form[action=?]", identify_scan_item_path(unclear), count: 1 do
@@ -389,29 +447,8 @@ class ScanSessionsControllerTest < ActionDispatch::IntegrationTest
     scan_items(:item_one).update_column(:confidence, nil)
     get scan_session_url(scan_sessions(:pending_scan))
     assert_response :success
-    assert_select "#scan_item_#{scan_items(:item_one).id} span", text: "—"
-  end
-
-  test "show offers a retry for failed and empty scans that still have their photo" do
-    failed = failed_scan_with_photo
-    empty = families(:rossi).scan_sessions.create!(user: users(:marco), source: :web, status: :pending_review)
-    attach_photo(empty)
-
-    [ failed, empty ].each do |session|
-      get scan_session_url(session)
-      assert_response :success
-      assert_select "form[action=?]", retry_scan_session_path(session), count: 1
-    end
-  end
-
-  test "show of a failed scan without a photo offers only a new upload" do
-    session = families(:rossi).scan_sessions.create!(user: users(:marco), source: :web, status: :failed)
-    get scan_session_url(session)
-    assert_response :success
-    assert_match(/went wrong/i, response.body)
-    assert_select "main a[href=?]", new_scan_session_path
-    assert_select "form[action=?]", retry_scan_session_path(session), count: 0
-    refute_match(/animate-spin/, response.body) # poller must stop on the failed page
+    assert_select "#scan_item_#{scan_items(:item_one).id}:not(.bg-amber-50)"
+    assert_select "#scan_item_#{scan_items(:item_one).id} span", text: /%|Conf/, count: 0
   end
 
   test "tenant isolation: cannot view another family's scan session" do
@@ -433,23 +470,6 @@ class ScanSessionsControllerTest < ActionDispatch::IntegrationTest
     assert_response :not_found
   end
 
-  test "6th scan upload within a minute is rate limited and does not create a session or enqueue a job" do
-    5.times do
-      post scan_sessions_url
-      assert_response :redirect
-    end
-
-    assert_no_difference "ScanSession.count" do
-      assert_no_enqueued_jobs only: ProcessScanJob do
-        post scan_sessions_url
-      end
-    end
-
-    assert_redirected_to new_scan_session_path
-    follow_redirect!
-    assert_match I18n.t("flash.scan_sessions.rate_limited"), response.body
-  end
-
   private
 
   def unclear_tube(session, **attributes)
@@ -460,8 +480,17 @@ class ScanSessionsControllerTest < ActionDispatch::IntegrationTest
     session.image.attach(io: StringIO.new("fake-jpeg"), filename: "t.jpg", content_type: "image/jpeg")
   end
 
-  def failed_scan_with_photo(family: families(:rossi), user: users(:marco))
-    family.scan_sessions.create!(user: user, source: :web, status: :failed).tap { |session| attach_photo(session) }
+  def unread_photo
+    families(:rossi).scan_sessions.create!(user: users(:marco), source: :web, status: :pending_review)
+      .tap { |session| attach_photo(session) }
+  end
+
+  # Lazy: libvips must not start before the parallel workers fork.
+  def jpeg = @jpeg ||= Vips::Image.black(40, 20).jpegsave_buffer
+
+  def upload(bytes)
+    photo = Rack::Test::UploadedFile.new(StringIO.new(bytes), "image/jpeg", original_filename: "tray.jpg") if bytes
+    post scan_sessions_url, params: { image: photo }.compact
   end
 
   # Belladonna 30CH is already in the rossi inventory, Pulsatilla 30CH is not.

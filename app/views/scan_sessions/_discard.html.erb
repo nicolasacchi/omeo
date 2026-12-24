@@ -1,0 +1,2 @@
+<%# locals: (scan:) %>
+<%= button_to cancel_scan_session_path(scan), method: :patch, class: "px-4 py-2 border border-stone-300 rounded-lg hover:bg-stone-50 text-sm inline-flex items-center gap-1", data: { turbo_confirm: t(".confirm") } do %><%= icon(:x_mark) %><%= t(".button") %><% end %>

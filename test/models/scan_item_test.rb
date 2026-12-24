@@ -79,13 +79,13 @@ class ScanItemTest < ActiveSupport::TestCase
     item.scan_session.update!(status: :confirmed)
     racer = ScanItem.find(item.id)
 
-    remedy = item.identify!("potency" => "30CH", "estimated_granules" => 40)
+    remedy = item.identify!({ "potency" => "30CH", "estimated_granules" => 40 }, user: users(:marco))
     assert_equal [ "Sulphur 30CH", 40 ], [ remedy.display_name, remedy.remaining_granules ]
     refute item.reload.unclear?
     assert item.corrected?
 
     assert racer.unclear?, "racer's copy is intentionally stale to simulate the race"
-    assert_raises(ScanItem::NotUnclear) { racer.identify!("potency" => "30CH") }
+    assert_raises(ScanItem::NotUnclear) { racer.identify!({ "potency" => "30CH" }, user: users(:marco)) }
     assert_equal 40, remedy.reload.remaining_granules
   end
 
@@ -93,23 +93,23 @@ class ScanItemTest < ActiveSupport::TestCase
     item = unclear_item
     item.scan_session.update!(status: :confirmed)
 
-    error = assert_raises(ActiveRecord::RecordInvalid) { item.identify!("remedy_name" => "Sulphur", "scale" => "CH") }
+    error = assert_raises(ActiveRecord::RecordInvalid) { item.identify!({ "remedy_name" => "Sulphur", "scale" => "CH" }, user: users(:marco)) }
     assert_equal [ :potency ], error.record.errors.attribute_names
     assert_equal [ "Vomica", nil, true ], item.reload.values_at(:remedy_name, :scale, :unclear)
 
-    assert item.identify!("remedy_name" => "Sulphur", "scale" => "CH", "potency" => "30")
+    assert item.identify!({ "remedy_name" => "Sulphur", "scale" => "CH", "potency" => "30" }, user: users(:marco))
   end
 
   test "identify! asks for the full name when the recorded one could be several remedies or none" do
     %w[Natrum Vomica ?].each do |fragment|
       item = unclear_item(remedy_name: fragment)
-      error = assert_raises(ActiveRecord::RecordInvalid) { item.identify!("potency" => "30", "scale" => "CH") }
+      error = assert_raises(ActiveRecord::RecordInvalid) { item.identify!({ "potency" => "30", "scale" => "CH" }, user: users(:marco)) }
       assert_equal [ :remedy_name ], error.record.errors.attribute_names, fragment
       assert item.reload.unclear?
     end
 
     item = unclear_item(remedy_name: "Lachesis")
-    item.identify!("potency" => "30", "scale" => "CH")
+    item.identify!({ "potency" => "30", "scale" => "CH" }, user: users(:marco))
     assert_equal "Lachesis Mutus", item.reload.remedy_name
   end
 
@@ -117,7 +117,7 @@ class ScanItemTest < ActiveSupport::TestCase
     item = unclear_item
     (ScanSession.statuses.keys - %w[pending_review confirmed]).each do |status|
       item.scan_session.update_column(:status, status)
-      assert_raises(ScanSession::NotReviewable, status) { ScanItem.find(item.id).identify!("potency" => "30", "scale" => "CH") }
+      assert_raises(ScanSession::NotReviewable, status) { ScanItem.find(item.id).identify!({ "potency" => "30", "scale" => "CH" }, user: users(:marco)) }
       assert item.reload.unclear?
     end
   end

@@ -66,6 +66,19 @@ class DoseEventTest < ActiveSupport::TestCase
     assert_equal newest, @prescription.dose_events.recent.first
   end
 
+  test "a corrected answer belongs to whoever corrected it" do
+    reminder = @prescription.reminders.create!(scheduled_at: Time.current)
+    dose = Current.set(via: "Muse") { reminder.record_outcome!(status: :taken, user: @user, source: :api) }
+    assert_equal "Muse", dose.reload.via
+
+    reminder.record_outcome!(status: :skipped, user: @user, source: :web)
+    assert_nil dose.reload.via
+    assert dose.web?
+
+    Current.set(via: "Muse") { reminder.record_outcome!(status: :taken, user: @user, source: :api) }
+    assert_equal "Muse", dose.reload.via
+  end
+
   test "belongs to prescription and family" do
     event = @prescription.dose_events.create!(family: @family, user: @user, status: :taken, source: :web)
     assert_equal @prescription, event.prescription

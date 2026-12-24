@@ -14,12 +14,10 @@
   </div>
 
   <%
-    # Multi-member selection mirrors Telegram::AiRouter#dispatch_create_prescription:
-    # 0 selected -> family-less prescription (unchanged legacy behavior), 1 -> a
-    # single prescription for that member, >1 -> one prescription per member
-    # (PrescriptionsController#create). On a validation re-render, prefer the
-    # just-submitted selection (params) over the persisted prescription's single
-    # family_member_id so all originally-checked members stay checked.
+    # Creating makes one prescription per selected member, or one for nobody in
+    # particular. On a validation re-render, prefer the just-submitted selection
+    # (params) over the prescription's single family_member_id so all
+    # originally-checked members stay checked.
     selected_member_ids = Array(params.dig(:prescription, :family_member_ids)).presence&.map(&:to_i) ||
       (prescription.family_member_id ? [ prescription.family_member_id ] : [])
   %>

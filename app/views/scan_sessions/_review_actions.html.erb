@@ -1,19 +1,34 @@
-<%# locals: (scan:, known_count:) %>
-<% clear_count = scan.clear_items.size %>
+<%# locals: (scan:) %>
+<% known, fresh = scan.would_add.partition { |entry| entry[:remedy] } %>
+<% known_count = known.sum { |entry| entry[:tubes] } %>
+<% new_count = fresh.sum { |entry| entry[:tubes] } %>
+<% clear_count = known_count + new_count %>
 <% unclear_count = scan.unclear_items.size %>
-<% new_count = clear_count - known_count %>
 <div id="review_actions">
   <% if unclear_count.positive? %>
     <p class="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800"><%= t("scan_sessions.show.unclear_notice", count: unclear_count) %></p>
   <% end %>
-  <% if known_count.positive? %>
-    <p class="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800"><%= t("scan_sessions.show.known_notice", count: known_count) %></p>
+  <% if known.any? %>
+    <div id="stock_changes" class="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
+      <p><%= t(".known", count: known_count) %></p>
+      <ul class="my-2 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1">
+        <% known.each do |entry| %>
+          <li class="flex justify-between gap-3">
+            <span class="min-w-0 break-words"><%= entry[:display_name] %><%= " × #{entry[:tubes]}" if entry[:tubes] > 1 %></span>
+            <span class="flex-shrink-0 font-medium tabular-nums"><%= t(".stock_change", before: entry[:stock_now], after: entry[:stock_after]) %></span>
+          </li>
+        <% end %>
+      </ul>
+      <p><%= t(new_count.positive? ? ".effect_of_both" : ".effect_of_all") %></p>
+    </div>
+  <% elsif new_count.positive? %>
+    <p class="mb-4 text-sm text-stone-600"><%= t(".all_new", count: new_count) %></p>
   <% end %>
 
   <div class="flex flex-wrap gap-3">
     <% if clear_count.zero? %>
       <%= button_to confirm_scan_session_path(scan), method: :patch, class: "px-4 py-2 border border-stone-300 rounded-lg hover:bg-stone-50 text-sm inline-flex items-center gap-1" do %><%= icon(:check) %><%= t("scan_sessions.show.close_unclear") %><% end %>
-    <% elsif known_count.zero? %>
+    <% elsif known.empty? %>
       <%= button_to confirm_scan_session_path(scan), method: :patch, class: "px-6 py-2.5 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 font-medium text-sm inline-flex items-center gap-1.5" do %><%= icon(:check) %><%= unclear_count.zero? ? t("scan_sessions.show.confirm_all") : t("scan_sessions.show.add_all", count: clear_count) %><% end %>
     <% else %>
       <% if new_count.positive? %>
@@ -21,6 +36,6 @@
       <% end %>
       <%= button_to confirm_scan_session_path(scan), method: :patch, class: "px-4 py-2.5 border border-emerald-700 text-emerald-700 rounded-lg hover:bg-emerald-50 font-medium text-sm inline-flex items-center gap-1.5" do %><%= icon(:plus) %><%= t("scan_sessions.show.add_all", count: clear_count) %><% end %>
     <% end %>
-    <%= button_to cancel_scan_session_path(scan), method: :patch, class: "px-4 py-2 border border-stone-300 rounded-lg hover:bg-stone-50 text-sm inline-flex items-center gap-1", data: { turbo_confirm: t("scan_sessions.show.cancel_confirm") } do %><%= icon(:x_mark) %><%= t("scan_sessions.show.cancel") %><% end %>
+    <%= render "scan_sessions/discard", scan: scan %>
   </div>
 </div>

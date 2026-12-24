@@ -40,7 +40,7 @@
       </div>
       <div>
         <dt class="text-stone-500"><%= t(".created_by") %></dt>
-        <dd class="font-medium"><%= @prescription.user&.email || t("account.deleted_user_label") %></dd>
+        <dd class="font-medium break-words"><%= recorded_by(@prescription) %></dd>
       </div>
       <div>
         <dt class="text-stone-500"><%= t(".reminders") %></dt>
@@ -104,7 +104,7 @@
         <% @doses.each do |dose| %>
           <% time = l(dose.recorded_at, format: :dose) %>
           <li id="<%= dom_id(dose) %>" class="flex items-center justify-between gap-2 text-sm py-1.5 border-b border-stone-100 last:border-0">
-            <span class="text-stone-500"><%= time %></span>
+            <span class="text-stone-500 min-w-0 break-words"><%= [ time, (t("via.label", name: dose.via) if dose.via) ].compact.join(" ") %></span>
             <div class="flex items-center gap-2 flex-shrink-0">
               <span class="px-2 py-0.5 text-xs font-medium rounded-full <%= dose.taken? ? "bg-emerald-100 text-emerald-700" : "bg-stone-100 text-stone-600" %>"><%= t(dose.taken? ? ".log_taken" : ".log_skipped") %></span>
               <% unless @prescription.cancelled? %>

@@ -2,10 +2,14 @@
 it:
   dashboard:
     index:
-      scans_waiting:
+      photos_to_read:
+        one: "%{count} foto aspetta di essere letta dal tuo agente."
+        other: "%{count} foto aspettano di essere lette dal tuo agente."
+      photos_to_read_cta: "Apri"
+      scans_to_review:
         one: "%{count} scansione in attesa di revisione."
         other: "%{count} scansioni in attesa di revisione."
-      scans_waiting_cta: "Rivedi"
+      scans_to_review_cta: "Rivedi"
       expiring_title: "Scaduti o in scadenza"
       expired_on: "Scaduto il %{date}"
       expires_on: "Scade il %{date}"

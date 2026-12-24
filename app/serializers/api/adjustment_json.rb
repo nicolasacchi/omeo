@@ -12,6 +12,7 @@ module Api
         delta: adjustment.delta,
         reason: adjustment.reason,
         user: adjustment.user&.email,
+        via: adjustment.via,
         created_at: adjustment.created_at&.iso8601
       }
     end

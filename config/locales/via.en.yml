@@ -1,0 +1,4 @@
+en:
+  via:
+    # After who did something, or alone: the API token it was done with.
+    label: "via %{name}"

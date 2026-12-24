@@ -1,8 +1,9 @@
 module Api
   module V1
     class ScansController < BaseController
-      ANALYZE_MODES = %w[internal none].freeze
       CONFIRM_MODES = %w[new all].freeze
+      # Lets whole albums through, but not a client that fills the disk.
+      PHOTOS_PER_HOUR = 60
 
       rescue_from ScanSession::NotReviewable do |error|
         render_error :conflict, "scan_not_reviewable", error.message
@@ -22,6 +23,11 @@ module Api
 
           scope = scope.where(status: params[:status])
         end
+        if params[:to_read].present?
+          return render_invalid("to_read", "must be true or false") unless %w[true false].include?(params[:to_read])
+
+          scope = scope.to_read if params[:to_read] == "true"
+        end
 
         inventory = ScanSession.inventory_keys(current_family)
         render_page(scope) { |scan| Api::ScanJson.call(scan, inventory: inventory) }
@@ -34,36 +40,16 @@ module Api
       def create
         photo = params[:image].presence
         items = submitted_items.presence
-        analyze = params.fetch(:analyze, "internal")
-
-        return render_invalid("analyze", "must be internal or none") unless ANALYZE_MODES.include?(analyze)
         return render_invalid("items", "or a photo is required") unless photo || items
-        return render_invalid("image", "must be a JPEG, PNG, WEBP, or HEIC image") if photo && !accepted_photo?(photo)
+        return render_invalid("image", "must be an uploaded file") unless photo.nil? || photo.is_a?(ActionDispatch::Http::UploadedFile)
 
-        internal = photo.present? && analyze == "internal"
-        # The vision run replaces a scan's items, so it would discard these.
-        return render_invalid("analyze", "must be none when items are sent with the photo") if internal && items
-
-        @scan = current_family.scan_sessions.new(
-          user: current_user, source: :api, status: internal ? :processing : :pending_review
-        )
-        @scan.image.attach(photo) if photo
+        @scan = current_family.scan_sessions.new(user: current_user, source: :api, status: :pending_review)
         @scan.scan_items = @scan.read_items(items) if items
-        @scan.validate!
-        return render_rate_limited if internal && vision_rate_limited?
+        return render_too_many_photos if photo && too_many_photos?
 
+        @scan.image.attach(photo) if photo
         @scan.save!
-        ProcessScanJob.perform_later(@scan.id) if internal
         render_scan status: :created
-      end
-
-      def retry
-        return render_not_retryable unless @scan.retryable?
-        return render_rate_limited if vision_rate_limited?
-        return render_not_retryable unless @scan.restart_processing!
-
-        ProcessScanJob.perform_later(@scan.id)
-        render_scan
       end
 
       def confirm
@@ -71,7 +57,7 @@ module Api
         raise ScanSession::NotReviewable unless @scan.pending_review?
         return render_invalid("items", "are empty: there is nothing to confirm") if @scan.scan_items.none?
 
-        merged = @scan.confirm_and_merge!(only_new: params[:mode] == "new")
+        merged = @scan.confirm_and_merge!(user: current_user, only_new: params[:mode] == "new")
         raise ScanSession::NotReviewable unless merged
 
         render_data({
@@ -96,26 +82,18 @@ module Api
         render_data Api::ScanJson.call(@scan, items: true), status: status
       end
 
-      def render_not_retryable
-        render_error :conflict, "scan_not_retryable", "Only a failed or empty scan with a photo can be analysed again."
+      def too_many_photos?
+        rate_limited?("api_photos:#{current_user.id}", PHOTOS_PER_HOUR, within: 1.hour)
+      end
+
+      def render_too_many_photos
+        render_rate_limited "At most #{PHOTOS_PER_HOUR} photos an hour. Retry later.", retry_after: 1.hour
       end
 
       # A multipart upload carries its items as a JSON string.
       def submitted_items
         items = params.to_unsafe_h[:items]
         items.is_a?(String) && items.present? ? JSON.parse(items) : items
-      end
-
-      # ScanSession validates the attached type, which falls back to the client's
-      # claim when the bytes say nothing. Here the bytes alone decide.
-      def accepted_photo?(photo)
-        photo.is_a?(ActionDispatch::Http::UploadedFile) &&
-          ScanSession::ACCEPTED_CONTENT_TYPES.include?(Marcel::MimeType.for(Pathname(photo.path)))
-      end
-
-      # One budget with the web's uploads and retries: each costs a vision call.
-      def vision_rate_limited?
-        rate_limited?("web_scan_rate:#{current_user.id}", ScanSessionsController::SCAN_RATE_LIMIT_PER_MINUTE)
       end
     end
   end

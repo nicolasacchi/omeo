@@ -2,5 +2,3 @@ en:
   scan_sessions:
     index:
       source_api: "API"
-    show:
-      empty_api: "This scan has no tubes."

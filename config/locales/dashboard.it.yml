@@ -40,8 +40,8 @@ it:
         other: "%{remedy} modificato da %{user}: %{delta} granuli (%{type})"
       scan_session: "Scansione caricata da %{user} — %{status}"
     scan_statuses:
-      processing: "in elaborazione"
-      pending_review: "in attesa di revisione"
+      processing: "foto in arrivo"
+      pending_review: "non ancora confermata"
       confirmed: "confermata"
-      cancelled: "annullata"
-      failed: "non riuscita"
+      cancelled: "scartata"
+      failed: "foto mai arrivata"

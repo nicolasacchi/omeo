@@ -37,7 +37,7 @@ gem "bootsnap", require: false
 
 # Use Active Storage variants [https://guides.rubyonrails.org/active_storage_overview.html#transforming-images]
 gem "image_processing", "~> 2.0"
-# libvips bindings: ProcessScanJob calls Vips directly, Active Storage uses it for variants
+# libvips bindings: ScanPhoto calls Vips directly, Active Storage uses it for variants
 gem "ruby-vips", "~> 2.3"
 
 # Auth
@@ -46,7 +46,7 @@ gem "devise"
 # Telegram bot
 gem "telegram-bot-ruby"
 
-# HTTP client for vision APIs
+# HTTP client: downloads the photos sent to the Telegram bot
 gem "faraday"
 
 # Pagination (inventory, prescriptions, activity feed)

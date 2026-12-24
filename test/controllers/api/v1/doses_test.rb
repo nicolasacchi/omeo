@@ -23,7 +23,7 @@ class Api::V1::DosesTest < ActionDispatch::IntegrationTest
     assert_nil data.first["user"]
     assert_equal({
       "id" => old.id, "status" => "skipped", "recorded_at" => "2026-12-21T14:30:00+01:00",
-      "source" => "telegram", "reminder_id" => nil, "user" => "sofia@test.com"
+      "source" => "telegram", "reminder_id" => nil, "user" => "sofia@test.com", "via" => nil
     }, data.last)
     assert_equal 2, response.parsed_body["meta"]["total"]
   end
@@ -35,7 +35,8 @@ class Api::V1::DosesTest < ActionDispatch::IntegrationTest
 
     record(status: "taken")
     assert_response :created
-    assert_equal [ "taken", "api", lunch.id, "marco@test.com" ], data["dose"].values_at("status", "source", "reminder_id", "user")
+    assert_equal [ "taken", "api", lunch.id, "marco@test.com", "test" ],
+      data["dose"].values_at("status", "source", "reminder_id", "user", "via")
     assert_equal({ "taken" => 1, "skipped" => 0, "scheduled" => 9, "adherence_percent" => 11 }, data["progress"])
   end
 

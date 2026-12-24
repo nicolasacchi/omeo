@@ -153,7 +153,7 @@ module Api
         end
       end
 
-      def scales = Vision::BaseAdapter::CANONICAL_SCALES
+      def scales = TubeReading::SCALES
 
       def whole_number(value)
         Integer(value.to_s, 10, exception: false)

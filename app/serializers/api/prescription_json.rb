@@ -22,6 +22,7 @@ module Api
         reminders_scheduled: reminders_scheduled,
         progress: progress(prescription),
         created_by: prescription.user&.email,
+        via: prescription.via,
         created_at: prescription.created_at.iso8601
       }
     end

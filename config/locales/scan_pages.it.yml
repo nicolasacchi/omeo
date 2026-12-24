@@ -16,8 +16,6 @@ it:
       unclear_cta: "Apri l'ultima scansione con tubi da chiarire"
     show:
       doubtful_first: "I tubi da controllare sono in cima."
-      telegram_numbers: "I numeri sono quelli che puoi usare per le correzioni su Telegram."
-      failed_too_large: "Questa foto ha troppi pixel per essere letta. Caricala di nuovo a una risoluzione più bassa."
     photo:
       enlarge: "Tocca la foto per ingrandirla."
     review_row:
@@ -39,6 +37,3 @@ it:
         potency: "Inserisci la potenza, es. 30, 200 o MK."
         scale: "Scegli la scala scritta sull'etichetta."
         brand: "Inserisci una marca più breve."
-  telegram:
-    scan_results:
-      failed_too_large: "Questa foto ha troppi pixel per essere letta. Inviala di nuovo come foto anziché come file, oppure a una risoluzione più bassa."

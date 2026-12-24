@@ -3,13 +3,22 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
+	"math"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,7 +30,7 @@ type sent struct {
 	method, target, body, contentType, key, authorization string
 }
 
-// harness runs command lines against a fake server, with a clock that only sleeping moves.
+// harness runs command lines against a fake server, without really sleeping.
 type harness struct {
 	t        *testing.T
 	server   *httptest.Server
@@ -30,13 +39,13 @@ type harness struct {
 	env      map[string]string
 	stdin    string
 	terminal bool
-	clock    time.Time
 	sleeps   []time.Duration
 	secret   func(string) (string, error)
+	program  string // the path it runs from
 }
 
 func newHarness(t *testing.T, answer http.HandlerFunc) *harness {
-	h := &harness{t: t, answer: answer, clock: time.Unix(0, 0)}
+	h := &harness{t: t, answer: answer}
 	h.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		h.requests = append(h.requests, sent{r.Method, strings.TrimPrefix(r.URL.RequestURI(), "/api/v1"), string(body),
@@ -46,6 +55,7 @@ func newHarness(t *testing.T, answer http.HandlerFunc) *harness {
 	}))
 	t.Cleanup(h.server.Close)
 	h.env = map[string]string{"HOME": t.TempDir(), "REMEDIUM_URL": h.server.URL, "REMEDIUM_TOKEN": testToken}
+	h.program = filepath.Join(h.env["HOME"], ".local", "bin", "remedium")
 	return h
 }
 
@@ -56,8 +66,8 @@ func (h *harness) run(args ...string) (code int, stdout, stderr string) {
 	a := &app{
 		stdin: strings.NewReader(h.stdin), stdout: &out, stderr: &errs,
 		getenv: func(name string) string { return h.env[name] }, terminal: h.terminal, askSecret: h.secret,
-		sleep: func(d time.Duration) { h.sleeps = append(h.sleeps, d); h.clock = h.clock.Add(d) },
-		now:   func() time.Time { return h.clock },
+		sleep:      func(d time.Duration) { h.sleeps = append(h.sleeps, d) },
+		executable: func() (string, error) { return h.program, nil },
 	}
 	code = a.run(args)
 	if strings.Contains(out.String()+errs.String(), testToken) {
@@ -155,6 +165,7 @@ func TestEveryCommandSendsItsRequest(t *testing.T) {
 		{"reminders|snooze|31|--minutes|45", "POST", "/reminders/31/snooze", `{"minutes":45}`},
 		{"reminders|snooze|31", "POST", "/reminders/31/snooze", `{}`},
 		{"scans|list|--status|pending_review", "GET", "/scans?status=pending_review", ""},
+		{"scans|list|--to-read", "GET", "/scans?to_read=true", ""},
 		{"scans|show|9", "GET", "/scans/9", ""},
 		{"scans|unclear|--per-page|10", "GET", "/unclear-tubes?per_page=10", ""},
 		{"scans|image|9|-o|" + image, "GET", "/scans/9/image", ""},
@@ -170,9 +181,6 @@ func TestEveryCommandSendsItsRequest(t *testing.T) {
 		{"scans|confirm|9|--only-new", "POST", "/scans/9/confirm", `{"mode":"new"}`},
 		{"scans|confirm|9|--all", "POST", "/scans/9/confirm", `{"mode":"all"}`},
 		{"scans|cancel|9", "POST", "/scans/9/cancel", ""},
-		{"scans|retry|9", "POST", "/scans/9/retry", ""},
-		{"ask|how|much|belladonna?", "POST", "/ask", `{"text":"how much belladonna?"}`},
-		{"choose|confirm:1", "POST", "/ask/choice", `{"choice":"confirm:1"}`},
 		{"api|get|/remedies?q=bell", "GET", "/remedies?q=bell", ""},
 		{"api|POST|/api/v1/remedies/12/tubes|--data|{\"granules\":80}", "POST", "/remedies/12/tubes", `{"granules":80}`},
 		{"api|PATCH|family|--data|@" + writeFile(t, "body.json", `{"name":"R"}`), "PATCH", "/family", `{"name":"R"}`},
@@ -299,95 +307,207 @@ func TestUnclearTubesText(t *testing.T) {
 	}
 }
 
+// span is one part of a side, as offset and length.
+type span struct{ start, size float64 }
+
+func TestTilesCoverThePhotoAndOverlap(t *testing.T) {
+	t.Chdir(t.TempDir())
+	h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/jpeg")
+		io.WriteString(w, r.URL.RawQuery)
+	})
+	covers := func(what string, spans map[int]span, count int) {
+		t.Helper()
+		if len(spans) != count {
+			t.Errorf("%s: %d parts, want %d", what, len(spans), count)
+		}
+		if last := spans[count]; spans[1].start != 0 || math.Abs(last.start+last.size-1) > 1e-9 {
+			t.Errorf("%s: the edges are missing: %v", what, spans)
+		}
+		for i := 1; i < count; i++ {
+			shared := (spans[i].start + spans[i].size - spans[i+1].start) / spans[i].size
+			if shared < 0.08 || shared > 0.12 {
+				t.Errorf("%s: parts %d and %d share %.3f", what, i, i+1, shared)
+			}
+		}
+	}
+	for columns := 1; columns <= 4; columns++ {
+		for rows := 1; rows <= 4; rows++ {
+			h.requests = nil
+			grid := fmt.Sprintf("%dx%d", columns, rows)
+			code, stdout, stderr := h.run("scans", "image", "9", "--tiles", grid, "--rotate", "90", "-o", "parts/"+grid)
+			var answer struct {
+				Data []struct {
+					File, Region string
+					Column, Row  int
+				}
+			}
+			if err := json.Unmarshal([]byte(stdout), &answer); err != nil || code != 0 || len(answer.Data) != columns*rows || len(h.requests) != columns*rows {
+				t.Fatalf("%s: exit %d, %d requests, %s%s", grid, code, len(h.requests), stdout, stderr)
+			}
+			across, down := map[int]span{}, map[int]span{}
+			for _, part := range answer.Data {
+				var x, y span
+				if _, err := fmt.Sscanf(part.Region, "%g,%g,%g,%g", &x.start, &y.start, &x.size, &y.size); err != nil {
+					t.Fatalf("region %q: %v", part.Region, err)
+				}
+				across[part.Column], down[part.Row] = x, y
+				if name := fmt.Sprintf("scan-9-%s-col%d-row%d-rotate-90.jpg", grid, part.Column, part.Row); filepath.Base(part.File) != name {
+					t.Errorf("column %d, row %d is in %s", part.Column, part.Row, part.File)
+				}
+				want := url.Values{"region": {part.Region}, "rotate": {"90"}}.Encode()
+				if saved, err := os.ReadFile(part.File); err != nil || string(saved) != want {
+					t.Errorf("%s shows %q, want %q (%v)", part.File, saved, want, err)
+				}
+			}
+			covers(grid+" across", across, columns)
+			covers(grid+" down", down, rows)
+		}
+	}
+}
+
+// uploadedPhoto is what the server got in an upload.
+func uploadedPhoto(t *testing.T, r *http.Request) (content, items string) {
+	t.Helper()
+	file, header, err := r.FormFile("image")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(file)
+	if header.Header.Get("Content-Type") != "image/jpeg" {
+		t.Errorf("image %v", header)
+	}
+	return string(raw), r.FormValue("items")
+}
+
 func TestUpload(t *testing.T) {
 	photo := writeFile(t, "tray.jpg", jpeg)
-	upload := func(t *testing.T, args ...string) *harness {
-		h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/api/v1/scans" {
-				file, header, err := r.FormFile("image")
-				if err != nil {
-					t.Fatal(err)
-				}
-				content, _ := io.ReadAll(file)
-				if string(content) != jpeg || header.Filename != "tray.jpg" || header.Header.Get("Content-Type") != "image/jpeg" {
-					t.Errorf("image %q %v", content, header)
-				}
-				w.Header().Set("X-Analyze", r.FormValue("analyze"))
-			}
-			reply(201, `{"data":{"id":9,"status":"pending_review"}}`)(w, r)
-		})
-		if code, _, stderr := h.run(append([]string{"scans", "upload", photo}, args...)...); code != 0 {
-			t.Fatalf("exit %d, %s", code, stderr)
-		}
-		return h
-	}
-	analyze := func(h *harness) string {
-		_, after, _ := strings.Cut(h.requests[0].body, `name="analyze"`)
-		return strings.TrimSpace(strings.Split(after, "--")[0])
+	const scan = `{"data":{"id":9,"status":"pending_review"}}`
+	var content, items string
+	h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		content, items = uploadedPhoto(t, r)
+		reply(201, scan)(w, r)
+	})
+	code, stdout, stderr := h.run("scans", "upload", photo)
+	if code != 0 || stdout != scan+"\n" || content != jpeg || items != "" {
+		t.Errorf("exit %d, stdout %s, stderr %s; sent %q %q", code, stdout, stderr, content, items)
 	}
 
-	if got := analyze(upload(t)); got != "internal" {
-		t.Errorf("default analyze %q", got)
-	}
-	if got := analyze(upload(t, "--no-llm")); got != "none" {
-		t.Errorf("--no-llm analyze %q", got)
-	}
-	h := upload(t, "--items", writeFile(t, "items.json", `[{"remedy_name":"Bryonia"}]`))
-	if analyze(h) != "none" || len(h.requests) != 2 || h.requests[1].target != "/scans/9/items" || !sameJSON(h.requests[1].body, `{"items":[{"remedy_name":"Bryonia"}]}`) {
-		t.Errorf("--items sent %+v", h.requests)
+	h.requests = nil
+	h.stdin = `{"items":[{"remedy_name":"Bryonia"}]}`
+	code, _, stderr = h.run("scans", "upload", photo, "--items", "-")
+	if code != 0 || len(h.requests) != 1 || !sameJSON(items, `[{"remedy_name":"Bryonia"}]`) {
+		t.Errorf("--items: exit %d, %d requests, items %s, %s", code, len(h.requests), items, stderr)
 	}
 }
 
-func TestUploadNamesTheScanWhenItsItemsAreRefused(t *testing.T) {
+func TestUploadOfSeveralPhotos(t *testing.T) {
+	// Of one size, which is all the server compares when a key comes back.
+	photos := []string{writeFile(t, "a.jpg", jpeg+"1"), writeFile(t, "b.jpg", jpeg+"2"), writeFile(t, "c.jpg", jpeg+"3")}
+	ids := map[string]int{jpeg + "1": 9, jpeg + "2": 10, jpeg + "3": 11}
+	refused := jpeg + "2"
 	h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/items") {
-			reply(422, `{"error":{"code":"validation_failed","message":"Bad scale.","details":{"items[0].scale":["is invalid"]}}}`)(w, r)
+		content, _ := uploadedPhoto(t, r)
+		if content == refused {
+			reply(422, `{"error":{"code":"validation_failed","message":"Image is too large.","details":{"image":["is too large"]}}}`)(w, r)
 			return
 		}
-		reply(201, `{"data":{"id":9}}`)(w, r)
+		reply(201, fmt.Sprintf(`{"data":{"id":%d,"status":"pending_review"}}`, ids[content]))(w, r)
 	})
-	h.stdin = `[{"remedy_name":"Bryonia"}]`
-	code, stdout, stderr := h.run("scans", "upload", writeFile(t, "tray.jpg", jpeg), "--items", "-")
-	if code != exitValidation || stdout != "" || !strings.Contains(stderr, "scan 9") || !strings.Contains(stderr, "items[0].scale") {
-		t.Errorf("exit %d, stdout %q, stderr %s", code, stdout, stderr)
+	upload := append([]string{"scans", "upload", "--idempotency-key", "mine"}, photos...)
+
+	code, stdout, stderr := h.run(upload...)
+	if code != exitValidation || stdout != "" || len(h.requests) != 2 {
+		t.Fatalf("exit %d, stdout %q, %d requests", code, stdout, len(h.requests))
+	}
+	var failure struct {
+		Error struct {
+			Message string
+			Details struct {
+				Stored []struct {
+					File   string
+					ScanID int `json:"scan_id"`
+				}
+				Failed  string
+				NotSent []string `json:"not_sent"`
+				Image   []string
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(stderr), &failure); err != nil {
+		t.Fatal(err)
+	}
+	details := failure.Error.Details
+	if len(details.Stored) != 1 || details.Stored[0].File != photos[0] || details.Stored[0].ScanID != 9 || details.Failed != photos[1] ||
+		!reflect.DeepEqual(details.NotSent, photos[2:]) || len(details.Image) != 1 {
+		t.Errorf("details %+v", details)
+	}
+	if !strings.Contains(failure.Error.Message, "a.jpg as scan 9") || !strings.Contains(failure.Error.Message, "too large") {
+		t.Errorf("message %q", failure.Error.Message)
+	}
+
+	// Repeating the command must reuse the key of the stored photo, and no other photo may come with it.
+	first := h.requests
+	h.requests, refused = nil, ""
+	code, stdout, stderr = h.run(upload...)
+	want := fmt.Sprintf(`{"data":[{"id":9,"status":"pending_review","files":[%q]},{"id":10,"status":"pending_review","files":[%q]},{"id":11,"status":"pending_review","files":[%q]}]}`,
+		photos[0], photos[1], photos[2])
+	if code != 0 || !sameJSON(stdout, want) {
+		t.Errorf("repeated: exit %d, stdout %s, stderr %s", code, stdout, stderr)
+	}
+	keys := map[string]bool{}
+	for _, r := range h.requests {
+		keys[r.key] = true
+	}
+	if h.requests[0].key != first[0].key || len(keys) != 3 {
+		t.Errorf("keys %v, the first photo had %q", keys, first[0].key)
+	}
+	// Alone it is still the same photo.
+	h.run("scans", "upload", "--idempotency-key", "mine", photos[1])
+	if last := h.requests[len(h.requests)-1]; last.key != first[1].key {
+		t.Errorf("key %q alone, %q among others", last.key, first[1].key)
 	}
 }
 
-func TestWait(t *testing.T) {
-	photo := writeFile(t, "tray.jpg", jpeg)
-	scan := func(status string) http.HandlerFunc { return reply(200, `{"data":{"id":9,"status":"`+status+`"}}`) }
-	// The answers in turn; the last one repeats.
-	wait := func(t *testing.T, answers []http.HandlerFunc, args ...string) (*harness, int, string, string) {
-		h := newHarness(t, nil)
-		h.answer = func(w http.ResponseWriter, r *http.Request) { answers[min(len(h.requests), len(answers))-1](w, r) }
-		code, stdout, stderr := h.run(append([]string{"scans", "upload", photo, "--wait"}, args...)...)
-		return h, code, stdout, stderr
+func TestTheSamePhotoUnderTwoNames(t *testing.T) {
+	a, b, other := writeFile(t, "a.jpg", jpeg), writeFile(t, "a copy.jpeg", jpeg), writeFile(t, "c.jpg", jpeg+"3")
+	h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		id := 9
+		if content, _ := uploadedPhoto(t, r); content != jpeg {
+			id = 10
+		}
+		reply(201, fmt.Sprintf(`{"data":{"id":%d}}`, id))(w, r)
+	})
+	code, stdout, stderr := h.run("scans", "upload", a, other, b)
+	if want := fmt.Sprintf(`{"data":[{"id":9,"files":[%q,%q]},{"id":10,"files":[%q]}]}`, a, b, other); code != 0 || !sameJSON(stdout, want) {
+		t.Errorf("exit %d, stdout %s, stderr %s", code, stdout, stderr)
 	}
+	if len(h.requests) != 2 {
+		t.Errorf("%d uploads", len(h.requests))
+	}
+}
 
-	t.Run("success, over a hiccup", func(t *testing.T) {
-		h, code, stdout, stderr := wait(t, []http.HandlerFunc{scan("processing"), scan("processing"), reply(502, "bad gateway"), scan("pending_review")})
-		if code != 0 || !strings.Contains(stdout, "pending_review") || strings.Contains(stdout, "processing") {
-			t.Errorf("exit %d, stdout %s, stderr %s", code, stdout, stderr)
+// The server refuses a key that comes back with a form of another size.
+func TestARenamedPhotoIsTheSameUpload(t *testing.T) {
+	h := newHarness(t, reply(201, `{"data":{"id":9}}`))
+	for _, name := range []string{"a.jpg", "the kitchen drawer.jpeg", "wrong.heic"} {
+		if code, _, stderr := h.run("scans", "upload", writeFile(t, name, jpeg), "--idempotency-key", "mine"); code != 0 {
+			t.Fatalf("%s: exit %d, %s", name, code, stderr)
 		}
-		if h.requests[1].target != "/scans/9" || !reflect.DeepEqual(h.sleeps, []time.Duration{2 * time.Second, 2 * time.Second, 2 * time.Second}) {
-			t.Errorf("polled %+v, slept %v", h.requests[1:], h.sleeps)
+	}
+	for _, r := range h.requests[1:] {
+		if first := h.requests[0]; r.key != first.key || len(r.body) != len(first.body) {
+			t.Errorf("key %q with %d bytes, then %q with %d", first.key, len(first.body), r.key, len(r.body))
 		}
-	})
-	t.Run("failure", func(t *testing.T) {
-		_, code, stdout, stderr := wait(t, []http.HandlerFunc{scan("processing"), scan("failed")})
-		if code != exitServer || stdout != "" || errorCode(t, stderr) != "scan_failed" {
-			t.Errorf("exit %d, stdout %q, stderr %s", code, stdout, stderr)
-		}
-	})
-	t.Run("timeout", func(t *testing.T) {
-		h, code, stdout, stderr := wait(t, []http.HandlerFunc{scan("processing")}, "--timeout", "5")
-		if code != exitServer || stdout != "" || errorCode(t, stderr) != "wait_timeout" || !strings.Contains(stderr, `"scan_id":9`) {
-			t.Errorf("exit %d, stdout %q, stderr %s", code, stdout, stderr)
-		}
-		if waited := h.clock.Sub(time.Unix(0, 0)); waited != 5*time.Second {
-			t.Errorf("waited %s", waited)
-		}
-	})
+	}
+}
+
+func TestNoPhotoIsSentWhenOneCannotBeRead(t *testing.T) {
+	h := newHarness(t, reply(201, `{"data":{"id":9}}`))
+	code, _, stderr := h.run("scans", "upload", writeFile(t, "a.jpg", jpeg), "missing.jpg")
+	if code != exitUsage || len(h.requests) != 0 || !strings.Contains(stderr, "missing.jpg") {
+		t.Errorf("exit %d, %d requests, %s", code, len(h.requests), stderr)
+	}
 }
 
 func TestExitCodes(t *testing.T) {
@@ -402,9 +522,8 @@ func TestExitCodes(t *testing.T) {
 		{404, "not_found", exitNotFound},
 		{409, "insufficient_stock", exitConflict},
 		{422, "validation_failed", exitValidation},
-		{429, "rate_limited", exitUnavailable},
+		{429, "rate_limited", exitRateLimited},
 		{500, "internal", exitServer},
-		{503, "llm_unavailable", exitUnavailable},
 	}
 	for _, test := range tests {
 		h := newHarness(t, reply(test.status, `{"error":{"code":"`+test.code+`","message":"No.","details":{"available":[3]}}}`))
@@ -450,8 +569,8 @@ func TestPostRetriesWithTheSameKey(t *testing.T) {
 		{"lost connections, then done", []http.HandlerFunc{dropped, dropped, ok}, exitOK, seconds(1, 2)},
 		{"gives up after two retries", []http.HandlerFunc{reply(500, ""), reply(500, ""), reply(500, ""), ok}, exitServer, seconds(1, 2)},
 		{"honours Retry-After", []http.HandlerFunc{limited("7"), ok}, exitOK, seconds(7)},
-		{"waits 60 seconds in total", []http.HandlerFunc{limited("60"), limited("60"), ok}, exitUnavailable, seconds(60)},
-		{"does not wait longer", []http.HandlerFunc{limited("61"), ok}, exitUnavailable, nil},
+		{"waits 60 seconds in total", []http.HandlerFunc{limited("60"), limited("60"), ok}, exitRateLimited, seconds(60)},
+		{"does not wait longer", []http.HandlerFunc{limited("61"), ok}, exitRateLimited, nil},
 		{"a real conflict is final", []http.HandlerFunc{reply(409, `{"error":{"code":"insufficient_stock","message":"No."}}`), ok}, exitConflict, nil},
 	}
 	for _, test := range tests {
@@ -468,6 +587,17 @@ func TestPostRetriesWithTheSameKey(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestRateLimitTellsHowLongToWait(t *testing.T) {
+	h := newHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "3600")
+		reply(429, `{"error":{"code":"rate_limited","message":"At most 60 photos an hour. Retry later."}}`)(w, r)
+	})
+	code, _, stderr := h.run("scans", "upload", writeFile(t, "tray.jpg", jpeg))
+	if code != exitRateLimited || !strings.Contains(stderr, "60 photos an hour") || !strings.Contains(stderr, "3600 seconds") {
+		t.Errorf("exit %d, %s", code, stderr)
 	}
 }
 
@@ -618,6 +748,187 @@ func TestLoginRefusals(t *testing.T) {
 	}
 }
 
+// Agent platforms hand out a surrogate and put the real token in on the way: how it looks is none of our business.
+func TestSurrogateToken(t *testing.T) {
+	const surrogate = "{{vault:remedium/token}}"
+	h := newHarness(t, reply(200, `{"data":{}}`))
+	h.env["REMEDIUM_TOKEN"] = ""
+	h.stdin = surrogate + "\n"
+	if code, _, stderr := h.run("login"); code != 0 {
+		t.Fatalf("login: exit %d, %s", code, stderr)
+	}
+	h.run("status")
+	h.env["REMEDIUM_TOKEN"] = "surrogate-from-the-environment"
+	h.run("status")
+	for i, want := range []string{surrogate, surrogate, "surrogate-from-the-environment"} {
+		if got := h.requests[i].authorization; got != "Bearer "+want {
+			t.Errorf("request %d carries %q", i, got)
+		}
+	}
+
+	// It is as secret as a real one.
+	h.env["REMEDIUM_TOKEN"] = ""
+	h.answer = reply(401, `{"error":{"code":"unauthorized","message":"Invalid token `+surrogate+`"}}`)
+	for _, command := range []string{"login", "status"} {
+		if code, _, stderr := h.run(command, "--verbose"); code != exitAuth || strings.Contains(stderr, surrogate) {
+			t.Errorf("%s refused: exit %d, %s", command, code, stderr)
+		}
+	}
+	h.env["REMEDIUM_TOKEN"] = "surrogate-from-the-environment"
+	if _, _, stderr := h.run("surrogate-from-the-environment"); strings.Contains(stderr, "surrogate-from") {
+		t.Errorf("as a command: %s", stderr)
+	}
+
+	h.requests = nil
+	for _, bad := range []string{"two words", "line\nbreak", "t\u00f6ken"} {
+		h.env["REMEDIUM_TOKEN"] = bad
+		if code, _, stderr := h.run("status"); code != exitAuth || errorCode(t, stderr) != "invalid_token" {
+			t.Errorf("%q in the environment: exit %d, %s", bad, code, stderr)
+		}
+		h.stdin = bad
+		if code, _, _ := h.run("login"); code != exitUsage {
+			t.Errorf("%q at login: exit %d", bad, code)
+		}
+	}
+	h.stdin = "\n"
+	if code, _, _ := h.run("login"); code != exitUsage || len(h.requests) != 0 {
+		t.Errorf("an empty token: exit %d, %d requests", code, len(h.requests))
+	}
+}
+
+func TestNoteAboutAnotherVersion(t *testing.T) {
+	built := version
+	t.Cleanup(func() { version = built })
+	const install = "curl -fsSL https://homeo.scc.im/cli/install.sh | sh"
+	offers := func(v string) string { return `{"data":{"cli":{"version":"` + v + `","install":"` + install + `"}}}` }
+	tests := []struct {
+		own, answer string
+		noted       bool
+	}{
+		{"0123456789ab", offers("ba9876543210"), true},
+		{"0123456789ab", offers("0123456789ab"), false},
+		{"dev", offers("ba9876543210"), false},
+		{"0123456789ab", `{"data":{"cli":null}}`, false},
+		{"0123456789ab", `{"data":{}}`, false},
+	}
+	for _, test := range tests {
+		version = test.own
+		h := newHarness(t, reply(200, test.answer))
+		code, stdout, stderr := h.run("status")
+		if code != 0 || stdout != test.answer+"\n" || len(h.requests) != 1 {
+			t.Errorf("%+v: exit %d, stdout %s", test, code, stdout)
+		}
+		if noted := strings.Contains(stderr, install) && strings.Count(stderr, "\n") == 1; noted != test.noted || !noted && stderr != "" {
+			t.Errorf("%+v: stderr %q", test, stderr)
+		}
+	}
+}
+
+func TestUpdateReplacesTheProgramThatRuns(t *testing.T) {
+	built := version
+	t.Cleanup(func() { version = built })
+	version = "0123456789ab"
+	// Instead of installing, this installer tells where it would.
+	const install = `echo 'printf %s "$REMEDIUM_BIN_DIR"' | sh`
+	offer, err := json.Marshal(map[string]any{"data": map[string]any{"cli": map[string]any{"version": "ba9876543210", "install": install}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := func(h *harness) string {
+		_, _, stderr := h.run("status")
+		_, command, _ := strings.Cut(stderr, "To update it run: ")
+		return strings.TrimSuffix(command, "\n")
+	}
+	makeDir := func(dir string) string {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "remedium"), nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		resolved, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resolved
+	}
+	link := func(target, name string) {
+		if err := errors.Join(os.MkdirAll(filepath.Dir(name), 0o755), os.Symlink(target, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Linked into the usual directory, the program itself is elsewhere.
+	h := newHarness(t, reply(200, string(offer)))
+	dir := makeDir(filepath.Join(t.TempDir(), `it's $HOME here`))
+	link(filepath.Join(dir, "remedium"), h.program)
+	got := command(h)
+	if out, err := exec.Command("sh", "-c", got).CombinedOutput(); err != nil || string(out) != dir {
+		t.Errorf("%s installs into %q, want %q (%v)", got, out, dir, err)
+	}
+
+	// The usual directory may be a link itself.
+	h = newHarness(t, reply(200, string(offer)))
+	link(makeDir(filepath.Join(t.TempDir(), "bin")), filepath.Dir(h.program))
+	if got := command(h); got != install {
+		t.Errorf("in the usual directory: %s", got)
+	}
+}
+
+// TestMain also lets a test run the program in a process of its own, for what Go reads from the environment only once.
+func TestMain(m *testing.M) {
+	if os.Getenv("REMEDIUM_TEST_RUN_PROGRAM") != "" {
+		main()
+	}
+	os.Exit(m.Run())
+}
+
+// An agent's machine often reaches the network only through a proxy that signs with its own certificate.
+func TestProxyAndSystemCertificates(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("SSL_CERT_FILE replaces the system's certificates on Linux only")
+	}
+	server := httptest.NewTLSServer(reply(200, `{"data":{"user":{"email":"a@b.c"}}}`))
+	defer server.Close()
+	tunnels := make(chan string, 10)
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tunnels <- r.Method + " " + r.Host
+		upstream, err := net.Dial("tcp", server.Listener.Addr().String())
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer upstream.Close()
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.Close()
+		io.WriteString(conn, "HTTP/1.1 200 Connection established\r\n\r\n")
+		go io.Copy(upstream, conn)
+		io.Copy(conn, upstream)
+	}))
+	defer proxy.Close()
+	certificate := writeFile(t, "ca.pem", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})))
+
+	program, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(program, "status")
+	// The certificate of httptest is for example.com.
+	cmd.Env = []string{"REMEDIUM_TEST_RUN_PROGRAM=1", "HOME=" + t.TempDir(), "REMEDIUM_URL=https://example.com", "REMEDIUM_TOKEN=" + testToken,
+		"HTTPS_PROXY=" + proxy.URL, "SSL_CERT_FILE=" + certificate}
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "a@b.c") {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if got := <-tunnels; got != "CONNECT example.com:443" {
+		t.Errorf("the proxy was asked for %q", got)
+	}
+}
+
 func TestTokenNeverPrinted(t *testing.T) {
 	h := newHarness(t, reply(500, `{"error":{"code":"internal","message":"header Bearer `+testToken+`","details":{"token":"`+testToken+`"}}}`))
 	for _, terminal := range []bool{false, true} {
@@ -662,11 +973,6 @@ func TestTerminalText(t *testing.T) {
 	if strings.Contains(stdout, "\x1b") || !strings.Contains(stdout, "30CH") || !strings.Contains(stdout, "41") ||
 		!strings.Contains(stdout, "1 unclear") || !strings.Contains(stdout, "label torn") {
 		t.Errorf("scan: %q", stdout)
-	}
-
-	h.answer = reply(200, `{"data":{"replies":[{"text":"Prescribe?\nBelladonna","choices":[{"label":"Yes","choice":"confirm:1"}]}]}}`)
-	if _, stdout, _ = h.run("ask", "x"); stdout != "Prescribe?\nBelladonna\n  Yes: remedium choose confirm:1\n" {
-		t.Errorf("ask: %q", stdout)
 	}
 
 	h.answer = reply(422, `{"error":{"code":"validation_failed","message":"Name can't be blank","details":{"name":["can't be blank"]}}}`)
@@ -892,6 +1198,15 @@ func TestStockText(t *testing.T) {
 		{"dose|take|7", `{"dose":{"id":52,"status":"taken"},"progress":{"taken":1,"skipped":0,"scheduled":14}}`, []string{"Dose 52 taken", "1 taken"}},
 		{"dose|remove|7|52", `{"deleted":true,"progress":{"taken":0,"skipped":0,"scheduled":14}}`, []string{"Dose removed", "0 taken"}},
 		{"status", `{"reminder_channels":["telegram","web_push"],"counts":{"reminders_undelivered":3}}`, []string{"telegram, web_push", "3"}},
+		{"status", `{"attention":{"photos_to_read":[{"scan_id":9,"source":"telegram"}],"scans_to_review":[],
+			"open_doses":[{"reminder_id":31,"prescription_id":7,"remedy":"Belladonna 30CH","member":"Anna","granules":5}],
+			"expiring":[{"remedy_id":12,"display_name":"Bryonia 9CH","expires_on":"2027-01-31"}]}}`,
+			[]string{"scans list --to-read", "telegram", "reminders list --open", "Belladonna 30CH  5         Anna", "Bryonia 9CH  2027-01-31"}},
+		{"scans|show|9", `{"id":9,"status":"pending_review","items":[{"id":41,"remedy_name":"Belladonna"}],"would_add":[
+			{"remedy_id":12,"display_name":"Belladonna 30CH","tubes":2,"granules":160,"stock_now":41,"stock_after":201},
+			{"remedy_id":null,"display_name":"Bryonia 9CH","tubes":1,"granules":80,"stock_now":0,"stock_after":80}]}`,
+			[]string{"Confirming would add", "Belladonna 30CH  2      160       41         201          12", "Bryonia 9CH      1      80        0          80           -"}},
+		{"members|remove|3", `{"deleted":true}`, []string{"Member removed."}},
 	}
 	for _, test := range tests {
 		h := newHarness(t, reply(200, `{"data":`+test.data+`}`))
@@ -990,8 +1305,12 @@ func TestUsageErrors(t *testing.T) {
 		{[]string{"scans", "edit-item", "9", "41", "--unclear", "maybe"}, "true, false"},
 		{[]string{"scans", "upload", "cli_test.go"}, "not an image"},
 		{[]string{"scans", "upload", "missing.jpg"}, "cannot read"},
-		{[]string{"scans", "upload", "x.jpg", "--no-llm", "--wait"}, "--wait"},
-		{[]string{"scans", "retry", "9", "--timeout", "5"}, "--wait"},
+		{[]string{"scans", "upload", "a.jpg", "b.jpg", "--items", "cli_test.go"}, "one photo"},
+		{[]string{"scans", "image", "9", "--tiles", "5x1"}, "from 1 to 4"},
+		{[]string{"scans", "image", "9", "--tiles", "0x2"}, "from 1 to 4"},
+		{[]string{"scans", "image", "9", "--tiles", "3"}, "like 3x2"},
+		{[]string{"scans", "image", "9", "--tiles", "2x2", "--region", "0,0,1,1"}, "excludes"},
+		{[]string{"scans", "image", "9", "--tiles", "2x2", "-o", "-"}, "directory"},
 		{[]string{"scans", "import", "cli_test.go"}, "JSON list"},
 		{[]string{"api", "TRACE", "/me"}, "method"},
 		{[]string{"api", "GET", "https://evil.example/me"}, "configured server"},
@@ -1009,12 +1328,26 @@ func TestUsageErrors(t *testing.T) {
 	}
 }
 
+// Of the program as it was: somebody may still have them in a script.
+func TestRemovedCommands(t *testing.T) {
+	photo := writeFile(t, "tray.jpg", jpeg)
+	for _, args := range [][]string{
+		{"ask", "how much belladonna?"}, {"choose", "confirm:1"}, {"scans", "retry", "9"},
+		{"scans", "upload", photo, "--no-llm"}, {"scans", "upload", photo, "--wait"}, {"scans", "upload", photo, "--timeout", "5"},
+	} {
+		h := newHarness(t, reply(200, `{"data":{}}`))
+		if code, stdout, stderr := h.run(args...); code != exitUsage || stdout != "" || len(h.requests) != 0 || !strings.Contains(stderr, "unknown") {
+			t.Errorf("%v: exit %d, stdout %q, %d requests, %s", args, code, stdout, len(h.requests), stderr)
+		}
+	}
+}
+
 func TestFlagsStandAnywhere(t *testing.T) {
 	h := newHarness(t, reply(200, `{"data":{}}`))
 	h.run("--json", "reminders", "snooze", "--minutes", "5", "31")
 	h.run("reminders", "--json", "snooze", "31", "--minutes=5")
-	h.run("ask", "--", "--why")
-	if h.requests[0].target != "/reminders/31/snooze" || h.requests[0].body != h.requests[1].body || h.requests[2].body != `{"text":"--why"}` {
+	h.run("dictionary", "--", "--why")
+	if h.requests[0].target != "/reminders/31/snooze" || h.requests[0].body != h.requests[1].body || h.requests[2].target != "/dictionary?q=--why" {
 		t.Errorf("sent %+v", h.requests)
 	}
 }
@@ -1067,6 +1400,61 @@ func TestExamplesParse(t *testing.T) {
 		if err != nil || c.cmd == nil || c.cmd.name != cmd.name {
 			t.Errorf("%s: example %q: %v", cmd.name, cmd.example, err)
 		}
+	}
+}
+
+// The guide and the README are what agents copy commands from.
+func TestDocumentsNameRealCommands(t *testing.T) {
+	readme, err := os.ReadFile("README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	flags := map[string]bool{}
+	for _, f := range globalFlags {
+		flags["--"+f.name] = true
+	}
+	for _, cmd := range commands() {
+		for _, f := range cmd.allFlags() {
+			flags["--"+f.name] = true
+		}
+	}
+	for name, text := range map[string]string{"guide": guide, "README.md": string(readme)} {
+		for _, flag := range regexp.MustCompile(`--[a-z][a-z-]*`).FindAllString(text, -1) {
+			if !flags[flag] {
+				t.Errorf("%s: there is no %s", name, flag)
+			}
+		}
+		for _, match := range regexp.MustCompile("(?:remedium |[\"`(])((?:"+strings.Join(groups(), "|")+") [a-z-]+)").FindAllStringSubmatch(text, -1) {
+			if findCommand(match[1]) == nil {
+				t.Errorf("%s: there is no command %q", name, match[1])
+			}
+		}
+	}
+}
+
+func groups() []string {
+	var names []string
+	for _, cmd := range commands() {
+		if group, _, ok := strings.Cut(cmd.name, " "); ok && !slices.Contains(names, group) {
+			names = append(names, group)
+		}
+	}
+	return names
+}
+
+func TestGuideAsSkill(t *testing.T) {
+	h := newHarness(t, nil)
+	h.env = map[string]string{}
+	_, plain, _ := h.run("guide")
+	code, skill, _ := h.run("guide", "--skill")
+	_, rest, _ := strings.Cut(skill, "---\nname: remedium\ndescription: ")
+	description, text, found := strings.Cut(rest, "\n---\n")
+	// A colon and a space would end the value for a YAML parser, a second line would begin another field.
+	if code != 0 || !strings.HasPrefix(skill, "---\n") || !found || description == "" || strings.ContainsAny(description, "\n#") || strings.Contains(description, ": ") {
+		t.Errorf("exit %d, header of %q", code, skill[:min(len(skill), 400)])
+	}
+	if strings.TrimSpace(text) != strings.TrimSpace(plain) {
+		t.Error("the skill is not the guide")
 	}
 }
 

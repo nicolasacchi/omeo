@@ -1,7 +1,7 @@
 <%# locals: (item:) %>
 <% form_id = dom_id(item, :identify) %>
 <% input_class = "w-full rounded-lg border-stone-300 text-base sm:text-sm" %>
-<% readable_name = item.remedy_name if Vision::Tube.readable?(item.remedy_name) %>
+<% readable_name = item.remedy_name if TubeReading.readable?(item.remedy_name) %>
 <li id="<%= dom_id(item) %>" class="p-4 bg-white rounded-xl border border-amber-200">
   <% if item.note.present? %>
     <p class="mb-3 text-sm text-stone-600"><%= item.note %></p>
@@ -10,10 +10,10 @@
     <%# The question about the name is on the page now, so saving it again answers it. %>
     <%= hidden_field_tag :name_checked, 1, id: nil if item.errors.any? %>
     <% [
-         [ :remedy_name, "col-span-2", t("scan_sessions.show.col_remedy"), readable_name, Vision::Tube::MAX_NAME_LENGTH ],
+         [ :remedy_name, "col-span-2", t("scan_sessions.show.col_remedy"), readable_name, TubeReading::MAX_NAME_LENGTH ],
          [ :potency, nil, t("scan_sessions.show.col_potency"), item.potency, nil ],
          [ :scale, nil, t("scan_sessions.show.col_scale"), item.scale, nil ],
-         [ :brand, "col-span-2", t("scan_sessions.show.col_brand"), item.brand, Vision::Tube::MAX_BRAND_LENGTH ]
+         [ :brand, "col-span-2", t("scan_sessions.show.col_brand"), item.brand, TubeReading::MAX_BRAND_LENGTH ]
        ].each do |field, cell_class, label, value, maxlength| %>
       <% invalid = item.errors.include?(field) %>
       <% error_id = dom_id(item, "#{field}_error") if invalid %>
@@ -21,7 +21,7 @@
       <div class="<%= cell_class %>">
         <%= f.label field, label, for: options[:id], class: "block mb-1 text-xs font-medium text-stone-500" %>
         <% if field == :scale %>
-          <%= f.select :scale, options_for_select(Vision::BaseAdapter::CANONICAL_SCALES, value), { include_blank: t("scan_sessions.show.scale_missing") }, options %>
+          <%= f.select :scale, options_for_select(TubeReading::SCALES, value), { include_blank: t("scan_sessions.show.scale_missing") }, options %>
         <% else %>
           <%= f.text_field field, value: value, maxlength: maxlength, **options %>
         <% end %>

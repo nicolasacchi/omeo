@@ -28,7 +28,7 @@ self.addEventListener("fetch", (event) => {
 
   // Only handle same-origin GETs. Non-GET requests (form posts, Turbo
   // patch/delete) must always hit the network untouched, and cross-origin
-  // requests (e.g. the vision/AI providers, CDNs) are never ours to cache or
+  // requests (CDNs, for example) are never ours to cache or
   // intercept.
   if (request.method !== "GET") return
   if (new URL(request.url).origin !== self.location.origin) return

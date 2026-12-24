@@ -71,9 +71,24 @@ class ScanItemsControllerTest < ActionDispatch::IntegrationTest
     assert_equal [ "Nux Vomica", false ], [ item.reload.remedy_name, item.unclear ]
   end
 
+  test "an edit that changes what a confirm does to the stock reloads the page, others don't" do
+    item = scan_sessions(:pending_scan).scan_items.create!(
+      remedy_name: "Belladonna", potency: "30", scale: "CH", tube_type: "granules", estimated_granules: 80
+    )
+
+    save_row(item, estimated_granules: 40)
+    assert_response :reset_content
+    save_row(item.reload, brand: "Boiron")
+    assert_response :ok
+    save_row(item.reload, potency: "200")
+    assert_response :reset_content
+    save_row(item.reload, estimated_granules: 60)
+    assert_response :ok
+  end
+
   test "a page left open cannot change a tube after the scan was confirmed" do
     item = unclear_item
-    item.scan_session.confirm_and_merge!
+    item.scan_session.confirm_and_merge!(user: users(:marco))
 
     save_row(item, potency: "30", scale: "CH")
     assert_response :conflict
@@ -136,19 +151,14 @@ class ScanItemsControllerTest < ActionDispatch::IntegrationTest
     assert_select "form[action=?] input[name=?][value=patch]", cancel_scan_session_path(session), "_method"
   end
 
-  test "skipping a tube in place removes its row, updates the counts and renumbers the rest" do
+  test "skipping a tube in place removes its row and updates the counts" do
     item = scan_items(:item_one)
-    last = unclear_item
+    unclear_item
 
     delete scan_item_url(item), as: :turbo_stream
     assert_turbo_stream action: :remove, target: item
     assert_turbo_stream action: :replace, target: "review_actions" do
       assert_select "button", text: "Add all (1)"
-    end
-    numbers = scan_sessions(:pending_scan).numbered_items.to_h { |other, number| [ other.id, number ] }
-    assert_equal 2, numbers[last.id]
-    assert_turbo_stream action: :update, target: "number_scan_item_#{last.id}" do
-      assert_select "template", text: "2"
     end
     assert_not ScanItem.exists?(item.id)
   end
@@ -161,9 +171,20 @@ class ScanItemsControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "skipping the last tube of a photo leaves the photo to read" do
+    scan = scan_sessions(:pending_scan)
+    scan.image.attach(io: StringIO.new("fake-jpeg"), filename: "t.jpg", content_type: "image/jpeg")
+    scan_items(:item_one).destroy!
+
+    delete scan_item_url(scan_items(:item_low_conf)), as: :turbo_stream
+    assert_turbo_stream action: :replace, target: "scan_review" do
+      assert_select "p", text: "Read photo #{scan.id} in Remedium"
+    end
+  end
+
   test "a tube that is already in the stock can't be removed from its confirmed scan" do
     item = scan_items(:item_one)
-    item.scan_session.confirm_and_merge!
+    item.scan_session.confirm_and_merge!(user: users(:marco))
 
     [ nil, :turbo_stream ].each do |format|
       delete scan_item_url(item), as: format
@@ -175,7 +196,7 @@ class ScanItemsControllerTest < ActionDispatch::IntegrationTest
 
   test "an unclear tube of a confirmed scan can be removed" do
     item = unclear_item
-    item.scan_session.confirm_and_merge!
+    item.scan_session.confirm_and_merge!(user: users(:marco))
 
     delete scan_item_url(item), as: :turbo_stream
     assert_turbo_stream action: :remove, target: item
@@ -293,7 +314,7 @@ class ScanItemsControllerTest < ActionDispatch::IntegrationTest
 
   # An unclear tube of a scan that was confirmed without it.
   def left_out_item(**attributes)
-    unclear_item(estimated_granules: 80, **attributes).tap { |item| item.scan_session.confirm_and_merge! }
+    unclear_item(estimated_granules: 80, **attributes).tap { |item| item.scan_session.confirm_and_merge!(user: users(:marco)) }
   end
 
   def unclear_item(**attributes)

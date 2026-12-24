@@ -1,24 +1,21 @@
 # Remedium
 
-Multi-tenant homeopathy remedy inventory & prescription tracker with AI-powered photo scanning, a natural language Telegram bot, a JSON API with a CLI for external agents, and PWA support.
+Keeps a family's homeopathic remedies: what is in stock, who takes what, when the next dose is due, and photos of the tubes. People use the web app and a Telegram bot; their own AI agent does the rest through a command line program or the JSON API.
+
+The app holds the data, the rules and the reminders. Reading labels and understanding requests is the agent's work; without one, everything can be done by hand on the web.
 
 ## Features
 
-- **AI Photo Scanning** -- Upload photos of remedy tubes, on the web or in Telegram; a vision model extracts names, potencies, scales, and brands. Review and correct the result, then add everything or only the remedies you do not have yet. Failed scans can be retried.
-- **Inventory** -- Grid view with fill bars (green/amber/red), search, sort, low stock alerts, where each remedy is kept, and expiry dates.
+- **Inventory** -- Every remedy with its fill level, search, sort, low stock alerts, where it is kept, and expiry dates. Corrections (lost, spilled, recounted) leave an audit log.
 - **Shopping List** -- Remedies running low or requested; "Bought" adds the new tube to the stock.
-- **Dashboard and Member Pages** -- Today's doses with Taken/Skip buttons, scans to review, expiring remedies; courses and adherence per family member.
-- **Prescriptions** -- Create prescriptions that deduct granules from inventory. Server-side stock validation, max 500 granules per prescription.
-- **Dose Reminders** -- Telegram (with Taken / Skipped / Later buttons) and web push.
-- **AI Telegram Bot** -- Talk to it in plain Italian or English: "quanta belladonna ho?", "prescrivi arnica a Marco, 3 granuli due volte al giorno per 5 giorni, ricordamelo alle 8 e alle 20", "ho comprato un tubo di arnica 30ch", "dov'è la mia arnica?".
-- **API and CLI** -- External agents read and write everything through `/api/v1` or the `remedium` command, without going through the app's own LLM. See [API and CLI](#api-and-cli).
-- **Remedy Dictionary** -- 500+ homeopathic remedy names with their abbreviations and spelling variants; corrects misread labels without guessing between two remedies.
-- **Multi-Tenant** -- Families as tenants. All data scoped via `current_user.family`. No cross-family data leaks.
-- **Inventory Adjustments** -- Track lost, spilled, or damaged tubes with a full audit log. Adjust stock from the web UI or via natural language in Telegram.
-- **Prescription Management** -- Edit, duplicate (represcribe), and cancel prescriptions with automatic inventory reconciliation.
-- **Visual Tube Display** -- SVG homeopathic tube visualization with hex-packed globules showing fill levels at a glance.
-- **Icon-rich UI** -- Heroicon SVG icons across all buttons and navigation for a polished, consistent interface.
-- **PWA** -- Installable on mobile/desktop with manifest and service worker.
+- **Prescriptions** -- A course takes its granules out of the stock when it is created; editing or cancelling it gives back what was not used. One course can be created for several family members at once.
+- **Dose Reminders** -- Telegram (with Taken / Skipped / Later buttons) and web push, with adherence per course.
+- **Photos of Tubes** -- Upload them on the web, send them to the bot, or let the agent upload them. See [How photos get read](#how-photos-get-read).
+- **Dashboard and Member Pages** -- Today's doses, photos to read, scans to review, expiring remedies; courses and adherence per family member.
+- **API and CLI** -- An agent reads and writes everything through the `remedium` command or `/api/v1`. What it wrote carries the name of its token. See [Connecting an agent](#connecting-an-agent).
+- **Remedy Dictionary** -- 500+ homeopathic remedy names with their abbreviations and spelling variants; corrects misspelled names without guessing between two remedies.
+- **Multi-Tenant** -- Every family sees only its own data.
+- **English and Italian**, installable as a PWA, CSV export.
 
 ## Stack
 
@@ -27,11 +24,10 @@ Multi-tenant homeopathy remedy inventory & prescription tracker with AI-powered 
 - Solid Queue, Solid Cache, Solid Cable
 - Tailwind CSS v4, Hotwire (Turbo + Stimulus)
 - Devise authentication
+- libvips for photos
 - telegram-bot-ruby gem
-- OpenRouter (`nvidia/nemotron-3.5-super-vl:free`) for vision and text, Proton Lumo as fallback
 - Go (standard library only) for the CLI
-- Faraday for API HTTP calls
-- Docker, Traefik reverse proxy
+- Docker, behind a reverse proxy with HTTPS
 
 ## Documentation
 
@@ -40,8 +36,41 @@ Multi-tenant homeopathy remedy inventory & prescription tracker with AI-powered 
 | [cli/README.md](cli/README.md) | The `remedium` command: install, log in, commands |
 | [doc/api.md](doc/api.md) | The JSON API: authentication, every endpoint, error codes, limits |
 | [CLAUDE.md](CLAUDE.md) | Architecture, conventions, testing and deployment, for developers and coding agents |
-| [doc/eval-harness.md](doc/eval-harness.md) | Measuring a prompt, model or provider change |
-| [doc/prompt-testing-results.md](doc/prompt-testing-results.md), [doc/reviews/](doc/reviews) | Past tests and reviews, kept as history |
+| [doc/reviews/](doc/reviews) | Past reviews, kept as history |
+
+## How photos get read
+
+1. A photo arrives from the web, from Telegram or through the API, and waits as "to read".
+2. The person tells their agent, for example, "Read photo 12 in Remedium". The agent looks at the photo, zooms into the labels, and adds one entry per tube. What it cannot read it records as unclear instead of guessing.
+3. The scan is now ready for review and shows what confirming it would do: which remedies are new, and for those already in stock the granules now and after.
+4. The person confirms on the web, or tells the agent to. Confirming adds granules, so for a second photo of the same tubes add only the remedies that are new.
+
+Unclear tubes stay on a list until somebody completes them. Without an agent, remedies are added by hand on the web.
+
+## Connecting an agent
+
+The agent needs a shell on Linux or macOS, network access to the app's own address, and nothing else:
+
+```bash
+curl -fsSL https://<your app>/cli/install.sh | sh   # into ~/.local/bin
+remedium login --url https://<your app>             # asks for a token from Settings -> API access
+remedium guide                                      # how an agent should work with the data
+```
+
+The script checks the download against its SHA-256; `... | REMEDIUM_BIN_DIR=/some/dir sh` installs it elsewhere. Instead of logging in, the agent can set `REMEDIUM_URL` and `REMEDIUM_TOKEN`. `https://<your app>/llms.txt` tells it the same, so its address is enough to begin.
+
+Give every agent its own token: it can be revoked alone, and its name shows who wrote what. A read-only token is enough for questions.
+
+```bash
+remedium status                        # what needs attention
+remedium remedies list --low-stock
+remedium scans list --to-read
+remedium scans show 12                 # with what confirming it would change
+```
+
+An agent without a shell can call the [API](doc/api.md) directly. Every `GET` is a read and changes nothing.
+
+The app offers the CLI it was built with. In development, where there is none, build it with Go 1.27 or newer: `bin/build-cli` creates `cli/bin/remedium` for this machine, `bin/build-cli --release public/cli` what the app offers for download.
 
 ## Development Setup
 
@@ -67,11 +96,6 @@ Visit http://localhost:3000. Demo account: `demo@remedium.test` / `password123`
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `LLM_PROVIDERS` | LLM providers in failover order | `openrouter,lumo` |
-| `OPENROUTER_API_KEY` | OpenRouter key; the provider is skipped without it | -- |
-| `LUMO_API_KEY` | Proton Lumo key; the provider is skipped without it | -- |
-| `OPENROUTER_TEXT_MODEL`, `OPENROUTER_VISION_MODEL` | Model overrides | `nvidia/nemotron-3.5-super-vl:free` |
-| `LUMO_TEXT_MODEL`, `LUMO_VISION_MODEL` | Model overrides | `lumo-max` |
 | `TELEGRAM_BOT_TOKEN` | Telegram bot token from @BotFather | required for bot |
 | `TELEGRAM_BOT_USERNAME` | Name of the bot, linked in Settings | -- |
 | `TELEGRAM_WEBHOOK_SECRET` | Secret for webhook verification | required in production |
@@ -81,7 +105,7 @@ Visit http://localhost:3000. Demo account: `demo@remedium.test` / `password123`
 | `SMTP_PORT`, `SMTP_AUTHENTICATION` | Mail server settings | `587`, `plain` |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | Mail server login | -- |
 | `MAILER_FROM` | Sender of the mails | `Remedium <noreply@homeo.scc.im>` |
-| `APP_DOMAIN` | Production domain | `homeo.scc.im` |
+| `APP_DOMAIN` | Host name of the app in production. Requests to any other host are refused | `homeo.scc.im` |
 | `APP_TIME_ZONE` | Time zone of reminders and dates | `Europe/Rome` |
 | `SECRET_KEY_BASE` | Rails secret | required in production |
 | `RAILS_MASTER_KEY` | Master key for credentials | from `config/master.key` |
@@ -95,32 +119,11 @@ Visit http://localhost:3000. Demo account: `demo@remedium.test` / `password123`
 bin/rails test                # Rails tests
 npx playwright test           # Browser tests
 (cd cli && go test ./...)     # CLI tests
-bin/rails eval:router         # Scores the bot's understanding with the real LLM
-```
-
-## API and CLI
-
-An external agent only needs the CLI and a token, not the Rails app. From a clone of this repository, with Go 1.27 or newer:
-
-```bash
-bin/build-cli                                 # builds cli/bin/remedium
-mkdir -p ~/.local/bin && install -m 755 cli/bin/remedium ~/.local/bin/
-remedium login                                # asks for a token from Settings -> API access, or set REMEDIUM_TOKEN
-remedium guide                                # how an LLM agent should work with the data
-```
-
-An agent without a shell can call the API directly. Give every agent its own token, so that it can be revoked alone.
-
-```bash
-remedium status
-remedium remedies list --low-stock
-remedium scans upload tray.jpg --no-llm       # the calling agent reads the photo itself
-remedium ask "cosa sta finendo?"              # uses the app's LLM
 ```
 
 ## Docker Deployment
 
-The app runs as the `remedium` service of a Docker Compose file, behind a Traefik reverse proxy.
+The app runs as the `remedium` service of a Docker Compose file, behind a Traefik reverse proxy. The image also contains the CLI for Linux and macOS (amd64 and arm64), built in a stage of its own.
 
 ```bash
 # Build
@@ -154,19 +157,15 @@ docker compose exec remedium sqlite3 storage/production.sqlite3 ".backup storage
 
 ## Telegram Bot
 
-The bot uses AI-powered natural language understanding. Just talk to it:
+The bot does three things:
 
-| Example | What happens |
+| You | The bot |
 |---------|-------------|
-| "show my inventory" | Lists all remedies with stock levels |
-| "how much belladonna do I have?" | Shows specific remedy details |
-| "prescribe arnica for Marco, 3 granules twice a day for 5 days" | Creates prescription (with confirmation) |
-| "what's running low?" | Shows low stock alerts |
-| "show recent prescriptions" | Prescription history |
-| "I lost half of my Belladonna" | Adjusts inventory with reason logged |
-| (send a photo) | Scans remedy tubes via Vision AI |
+| get a dose reminder | records Taken or Skipped, or reminds you again later |
+| send a photo of tubes, or several | stores each one as a scan and gives you its number and link |
+| write the name of a remedy, such as `belladonna 30ch` | answers with its stock |
 
-`/help` shows examples. Confirmations come with buttons.
+It never changes the stock: that goes through the web app or your agent. `/help` explains it in the chat.
 
 ### Account Linking
 
@@ -178,11 +177,9 @@ The bot uses AI-powered natural language understanding. Just talk to it:
 ## Security
 
 - Sign-up by invitation: only the first account of a new installation can be created without one
-- Webhook secret verification (rejects unauthorized requests)
-- AI prompt injection defense (no data in system prompt, sandwich reinforcement)
-- Rate limiting (10 AI calls per user per minute)
-- Input sanitization (500 char limit, control chars stripped)
-- Action whitelist on LLM responses
-- Prescription confirmation with nonce and expiry
 - Tenant isolation on all data queries
 - API tokens are stored as digests, are read-only by default, and can be revoked in Settings
+- Rate limits on the API, on photos and on the bot
+- Accounts are locked for 15 minutes after 10 wrong passwords
+- Telegram webhook requests need a secret
+- Photos too large to decode safely are refused

@@ -21,7 +21,7 @@ module Api
       end
 
       def identify
-        remedy = find_item.identify!(params.to_unsafe_h)
+        remedy = find_item.identify!(params.to_unsafe_h, user: current_user)
         render_data({
           scan: Api::ScanJson.call(@scan.reload, items: true),
           remedy: remedy && Api::RemedyJson.brief(remedy)

@@ -42,12 +42,6 @@ class TelegramNotifierTest < ActiveSupport::TestCase
     TelegramNotifier.instance_variable_set(:@api, previous)
   end
 
-  test "send_chat_action swallows API errors instead of raising" do
-    with_failing_api(:send_chat_action) do
-      assert_nothing_raised { TelegramNotifier.send_chat_action(chat_id: "1") }
-    end
-  end
-
   test "a text of exactly the maximum length is sent as one message" do
     sent = capture_messages { assert TelegramNotifier.send_message(chat_id: "1", text: "a" * 4000) }
     assert_equal [ 4000 ], sent.map { |m| m[:text].length }

@@ -1,9 +1,10 @@
 # Audit trail of individual doses a family member actually took (or skipped)
 # against a Prescription's schedule -- the source data behind adherence
-# tracking (Prescription#adherence_percent etc). Created from the web
-# ("Log dose" buttons on the prescription show page) or from the Telegram
-# bot (Telegram::AiRouter#dispatch_record_dose).
+# tracking (Prescription#adherence_percent etc). Recorded on the web, with the
+# buttons under a Telegram reminder, or through the API.
 class DoseEvent < ApplicationRecord
+  include RecordedVia
+
   belongs_to :prescription
   belongs_to :family
   belongs_to :reminder, optional: true
@@ -15,6 +16,9 @@ class DoseEvent < ApplicationRecord
   validates :recorded_at, presence: true
 
   before_validation :set_recorded_at
+  # An answer that is corrected belongs to whoever corrected it, like its user
+  # and source.
+  before_update { self.via = Current.via }
   # The dose of the plan may change later; this one was taken as it was then.
   before_validation(on: :create) { self.granules ||= prescription&.granules_per_dose }
 

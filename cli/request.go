@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
-	"time"
 )
 
 type pageMeta struct {
@@ -79,15 +78,15 @@ func (c *call) fetchAll(path string, q url.Values) (*response, error) {
 
 // send makes a request with a JSON body (nil for none) and prints the answer.
 func (c *call) send(method, path string, body any, v view) error {
-	res, err := c.sendFor(method, path, body, 0)
+	res, err := c.sendJSON(method, path, body)
 	if err != nil {
 		return err
 	}
 	return c.show(res, v)
 }
 
-func (c *call) sendFor(method, path string, body any, timeout time.Duration) (*response, error) {
-	r := request{method: method, path: path, timeout: timeout, key: c.str("idempotency-key")}
+func (c *call) sendJSON(method, path string, body any) (*response, error) {
+	r := request{method: method, path: path, key: c.str("idempotency-key")}
 	if body != nil {
 		raw, err := json.Marshal(body)
 		if err != nil {

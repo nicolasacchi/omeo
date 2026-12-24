@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"io"
 	"math"
 	"net/url"
 	"slices"
@@ -105,7 +104,7 @@ type call struct {
 	flags  map[string][]string
 	json   bool
 	client *client
-	stderr io.Writer
+	stderr *redactor
 }
 
 func (c *call) has(name string) bool  { return len(c.flags[name]) > 0 }

@@ -1,1 +1,0 @@
-[{"remedy_name":"Belladonna","potency":"30","scale":"CH","brand":"Boiron","tube_type":"granules","confidence":0.9},{"remedy_name":"Arnica Montana","potency":"9","scale":"CH","brand":"Boiron","tube_type":"granules","confidence":0.85}]

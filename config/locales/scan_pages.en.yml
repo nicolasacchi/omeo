@@ -16,8 +16,6 @@ en:
       unclear_cta: "Open the latest scan with unclear tubes"
     show:
       doubtful_first: "The tubes to check are at the top."
-      telegram_numbers: "The numbers are the ones you can use for corrections on Telegram."
-      failed_too_large: "This photo has too many pixels to be read. Upload it again at a lower resolution."
     photo:
       enlarge: "Tap the photo to enlarge it."
     review_row:
@@ -39,6 +37,3 @@ en:
         potency: "Enter the potency, e.g. 30, 200 or MK."
         scale: "Choose the scale written on the label."
         brand: "Enter a shorter brand name."
-  telegram:
-    scan_results:
-      failed_too_large: "This photo has too many pixels to be read. Send it again as a photo instead of a file, or at a lower resolution."

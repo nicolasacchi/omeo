@@ -14,8 +14,10 @@
   <div class="bg-white rounded-xl border border-stone-200 divide-y divide-stone-100 overflow-hidden">
     <% @scan_sessions.each do |scan| %>
       <% date = scan.created_at.strftime(t(".date_format")) %>
-      <% status_class = case scan.status
-                        when "processing" then "bg-sky-100 text-sky-700"
+      <% status = @to_read_ids.include?(scan.id) ? "to_read" : scan.status %>
+      <% status_class = case status
+                        when "to_read" then "bg-sky-100 text-sky-700"
+                        when "processing" then "bg-stone-100 text-stone-600"
                         when "pending_review" then "bg-amber-100 text-amber-800"
                         when "confirmed" then "bg-emerald-100 text-emerald-700"
                         when "cancelled" then "bg-stone-100 text-stone-600"
@@ -36,7 +38,7 @@
             <span class="inline-block mt-1 px-1.5 py-0.5 text-[10px] font-medium bg-amber-200 text-amber-900 rounded-full leading-none"><%= t(".unclear", count: unclear_count) %></span>
           <% end %>
         </div>
-        <span class="px-2 py-0.5 text-xs font-medium rounded-full flex-shrink-0 <%= status_class %>"><%= t("dashboard.scan_statuses.#{scan.status}") %></span>
+        <span class="px-2 py-0.5 text-xs font-medium rounded-full flex-shrink-0 <%= status_class %>"><%= t(".statuses.#{status}") %></span>
       <% end %>
     <% end %>
   </div>

@@ -2,9 +2,6 @@ production:
   check_reminders:
     class: CheckRemindersJob
     schedule: every 1 minute
-  clear_expired_conversations:
-    class: ClearExpiredConversationsJob
-    schedule: every 10 minutes
   reap_stuck_scan_sessions:
     class: ReapStuckScanSessionsJob
     schedule: every 5 minutes
@@ -22,9 +19,6 @@ development:
   check_reminders:
     class: CheckRemindersJob
     schedule: every 1 minute
-  clear_expired_conversations:
-    class: ClearExpiredConversationsJob
-    schedule: every 10 minutes
   reap_stuck_scan_sessions:
     class: ReapStuckScanSessionsJob
     schedule: every 5 minutes

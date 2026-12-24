@@ -54,5 +54,9 @@
 /.dockerignore
 /Dockerfile*
 
-# The CLI is a separate Go program.
-/cli
+# The CLI is a separate Go program with a build stage of its own, which takes only its sources.
+/cli/bin
+/cli/.gitignore
+/cli/README.md
+/cli/**/*_test.go
+/public/cli

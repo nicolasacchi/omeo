@@ -1,0 +1,27 @@
+# Remedium
+
+> Keeps a family's homeopathic remedies: stock, prescriptions, dose reminders and photos of tubes. Agents work with it through a command line program or a JSON API.
+
+There is nothing to see without an account. An agent acts for a person who has one, with an API token that this person creates under Settings, API access. A token that can only read is enough for questions.
+
+## Command line
+<% if CliRelease.version %>
+Install it on Linux or macOS; no other host is needed:
+
+    <%= CliRelease.install_command(request.base_url) %>
+
+Log in with the token, or set REMEDIUM_URL and REMEDIUM_TOKEN:
+
+    remedium login --url <%= request.base_url %>
+
+Then read `remedium guide`: how to work with the data, and what to ask the person before changing it.
+<% else %>
+This server offers no build of it. Use the API, or build the program from the source code: https://github.com/nicolasacchi/omeo
+<% end %>
+## API
+
+- Base URL: <%= request.base_url %>/api/v1
+- Every request carries the header `Authorization: Bearer <token>`.
+- Every GET is a read and changes nothing. Changes are always POST, PUT, PATCH or DELETE.
+- Start with `GET /me`: who the token acts for, and what needs attention.
+- [Reference](https://github.com/nicolasacchi/omeo/blob/main/doc/api.md): every endpoint, its fields and its error codes. `GET /` lists the endpoints.

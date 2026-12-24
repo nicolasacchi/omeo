@@ -111,6 +111,12 @@ func (a *app) settings() (config, error) {
 	return cfg, err
 }
 
+// validToken says whether the token can go into a request. How it looks is not checked: agent platforms hand out
+// surrogates and put the real token in on the way.
+func validToken(token string) bool {
+	return token != "" && !strings.ContainsFunc(token, func(r rune) bool { return r <= ' ' || r > '~' })
+}
+
 // normalizeURL accepts the address of the app, with or without /api/v1, and refuses one that would send the token in clear.
 func normalizeURL(raw string) (string, error) {
 	u, err := url.Parse(raw)

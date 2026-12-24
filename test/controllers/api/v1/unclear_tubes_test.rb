@@ -10,7 +10,7 @@ class Api::V1::UnclearTubesTest < ActionDispatch::IntegrationTest
 
   test "lists the unclear tubes with their scan, newest scan first" do
     older = unclear_tube(@scan, note: "green cap", scale: "CH")
-    @scan.confirm_and_merge!
+    @scan.confirm_and_merge!(user: users(:marco))
     newer = new_scan(:pending_review)
     newer.image.attach(io: StringIO.new("fake-jpeg"), filename: "tray.jpg", content_type: "image/jpeg")
     tubes = [ unclear_tube(newer), unclear_tube(newer) ]

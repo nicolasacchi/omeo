@@ -15,6 +15,7 @@ class Api::V1::ScanItemsTest < ActionDispatch::IntegrationTest
     api :post, "/scans/#{@scan.id}/items", params: { items: [ BELLADONNA ] }
     assert_response :success
     assert_equal [ 3, 1 ], data.values_at("item_count", "known_count")
+    assert_equal [ 65, 65 + 80 ], data["would_add"].last.values_at("stock_now", "stock_after")
     assert_equal [ "Belladonna", 80, true ], data["items"].last.values_at("remedy_name", "estimated_granules", "known")
   end
 
@@ -84,36 +85,9 @@ class Api::V1::ScanItemsTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "adding items to a failed scan with a photo opens it for review" do
-    failed = failed_scan_with_photo
-
-    api :post, "/scans/#{failed.id}/items", params: { items: [ BELLADONNA.merge(scale: "Q") ] }
-    assert_response :unprocessable_entity
-    assert failed.reload.failed?
-
-    api :post, "/scans/#{failed.id}/items", params: { items: [ BELLADONNA ] }
-    assert_response :success
-    assert_equal [ "pending_review", 1 ], data.values_at("status", "item_count")
-
-    api :post, "/scans/#{failed.id}/confirm", params: { mode: "all" }
-    assert_response :success
-    assert_equal 65 + 80, remedies(:belladonna).reload.remaining_granules
-  end
-
-  test "a failed scan that is being analysed again takes no items" do
-    failed = failed_scan_with_photo
-    stale = ScanSession.find(failed.id)
-    assert failed.restart_processing!
-
-    assert_no_difference "ScanItem.count" do
-      assert_raises(ScanSession::NotReviewable) { stale.add_items!([ BELLADONNA.stringify_keys ]) }
-    end
-    assert failed.reload.processing?
-  end
-
   test "a change that raced a confirm is refused" do
     stale = ScanSession.find(@scan.id)
-    @scan.confirm_and_merge!
+    @scan.confirm_and_merge!(user: users(:marco))
 
     assert stale.pending_review?
     assert_no_difference "ScanItem.count" do
@@ -178,7 +152,7 @@ class Api::V1::ScanItemsTest < ActionDispatch::IntegrationTest
   end
 
   test "a confirmed scan takes further unclear tubes, but no clear ones" do
-    @scan.confirm_and_merge!
+    @scan.confirm_and_merge!(user: users(:marco))
     unclear = { remedy_name: "Vomica", unclear: true, note: "green cap" }
 
     assert_no_difference "ScanItem.count" do
@@ -193,7 +167,7 @@ class Api::V1::ScanItemsTest < ActionDispatch::IntegrationTest
   end
 
   test "the 100 items include the unclear ones of a confirmed scan" do
-    @scan.confirm_and_merge!
+    @scan.confirm_and_merge!(user: users(:marco))
     assert_no_difference "ScanItem.count" do
       api :post, "/scans/#{@scan.id}/items", params: { items: [ { remedy_name: "?", unclear: true } ] * 99 }
     end
@@ -203,7 +177,7 @@ class Api::V1::ScanItemsTest < ActionDispatch::IntegrationTest
 
   test "only the unclear tubes of a confirmed scan can be removed" do
     unclear = unclear_item
-    @scan.confirm_and_merge!
+    @scan.confirm_and_merge!(user: users(:marco))
 
     api :delete, item_path
     assert_not_reviewable
@@ -216,7 +190,7 @@ class Api::V1::ScanItemsTest < ActionDispatch::IntegrationTest
 
   test "identifying a tube of a confirmed scan adds it to the stock once" do
     unclear = unclear_item(remedy_name: "Bella")
-    @scan.confirm_and_merge!
+    @scan.confirm_and_merge!(user: users(:marco))
 
     identify unclear, remedy_name: "Belladona", potency: "30CH", brand: "Unda", estimated_granules: 40
     assert_response :success
@@ -249,7 +223,7 @@ class Api::V1::ScanItemsTest < ActionDispatch::IntegrationTest
 
   test "identify names what is still missing or invalid" do
     unclear = unclear_item(remedy_name: "?")
-    @scan.confirm_and_merge!
+    @scan.confirm_and_merge!(user: users(:marco))
 
     {
       { remedy_name: "Sulphur", scale: "CH" } => [ "potency" ],
@@ -273,12 +247,6 @@ class Api::V1::ScanItemsTest < ActionDispatch::IntegrationTest
   end
 
   private
-
-  def failed_scan_with_photo
-    families(:rossi).scan_sessions.create!(user: users(:marco), status: :failed).tap do |scan|
-      scan.image.attach(io: StringIO.new("fake-jpeg"), filename: "tray.jpg", content_type: "image/jpeg")
-    end
-  end
 
   def item_path(item = @item) = "/scans/#{@scan.id}/items/#{item.id}"
 

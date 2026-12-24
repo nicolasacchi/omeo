@@ -1,6 +1,8 @@
 # What happened in a family lately: prescriptions (created + cancelled
 # transitions), inventory adjustments and scan sessions merged into one
-# reverse-chronological list of { kind:, record:, at: }.
+# reverse-chronological list of { kind:, record:, at:, via: }. `via` is the API
+# token that did it; for a cancellation nobody knows, since a prescription
+# remembers only how it was created.
 module ActivityFeed
   # Each source is independently ordered and pre-limited to `limit` records
   # before merging -- any event that would land in the merged top-`limit`
@@ -19,11 +21,11 @@ module ActivityFeed
 
     events = []
     prescriptions.each do |rx|
-      events << { kind: :prescription_created, record: rx, at: rx.created_at }
-      events << { kind: :prescription_cancelled, record: rx, at: rx.updated_at } if rx.cancelled?
+      events << { kind: :prescription_created, record: rx, at: rx.created_at, via: rx.via }
+      events << { kind: :prescription_cancelled, record: rx, at: rx.updated_at, via: nil } if rx.cancelled?
     end
-    adjustments.each { |adj| events << { kind: :inventory_adjustment, record: adj, at: adj.created_at } }
-    scans.each { |scan| events << { kind: :scan_session, record: scan, at: scan.created_at } }
+    adjustments.each { |adj| events << { kind: :inventory_adjustment, record: adj, at: adj.created_at, via: adj.via } }
+    scans.each { |scan| events << { kind: :scan_session, record: scan, at: scan.created_at, via: scan.via } }
 
     events.sort_by { |event| event[:at] }.reverse.first(limit)
   end

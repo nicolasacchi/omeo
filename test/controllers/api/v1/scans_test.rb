@@ -3,7 +3,6 @@ require "api_test_helper"
 
 class Api::V1::ScansTest < ActionDispatch::IntegrationTest
   include ApiTestHelper
-  include ActiveJob::TestHelper
   include Devise::Test::IntegrationHelpers
 
   PULSATILLA = { remedy_name: "Pulsatilla", potency: "30", scale: "CH" }.freeze
@@ -17,33 +16,27 @@ class Api::V1::ScansTest < ActionDispatch::IntegrationTest
   setup do
     @original_cache = Rails.cache
     Rails.cache = ActiveSupport::Cache::MemoryStore.new
-    @original_instance = Vision::Adapter.method(:instance)
-    Vision::Adapter.define_singleton_method(:instance) { raise "the vision model must not be called" }
     @scan = scan_sessions(:pending_scan)
   end
 
-  teardown do
-    Rails.cache = @original_cache
-    Vision::Adapter.define_singleton_method(:instance, @original_instance)
-  end
+  teardown { Rails.cache = @original_cache }
 
-  test "an agent reads the photo itself: upload, add items, confirm the new ones, no vision call" do
-    perform_enqueued_jobs do
-      upload analyze: "none"
-      assert_response :created
-      assert_equal [ "pending_review", "api", true, 0, [] ], data.values_at("status", "source", "has_image", "item_count", "items")
-      id = data["id"]
+  test "an agent reads a photo: upload, add items, confirm the new ones" do
+    upload
+    assert_response :created
+    assert_equal [ "pending_review", "api", "test", true, true, 0, [] ],
+      data.values_at("status", "source", "via", "has_image", "to_read", "item_count", "items")
+    id = data["id"]
 
-      api :post, "/scans/#{id}/items", params: { items: [ BELLADONNA, PULSATILLA ] }
-      assert_response :success
-      assert_equal [ 2, 1, false ], data.values_at("item_count", "known_count", "retryable")
-      assert_equal [ true, false ], data["items"].map { |item| item["known"] }
+    api :post, "/scans/#{id}/items", params: { items: [ BELLADONNA, PULSATILLA ] }
+    assert_response :success
+    assert_equal [ 2, 1, false ], data.values_at("item_count", "known_count", "to_read")
+    assert_equal [ true, false ], data["items"].map { |item| item["known"] }
 
-      assert_difference -> { families(:rossi).remedies.count }, 1 do
-        api :post, "/scans/#{id}/confirm", params: { mode: "new" }
-      end
-      assert_response :success
+    assert_difference -> { families(:rossi).remedies.count }, 1 do
+      api :post, "/scans/#{id}/confirm", params: { mode: "new" }
     end
+    assert_response :success
 
     added = families(:rossi).remedies.find_by!(name: "Pulsatilla Nigricans", potency: "30", scale: "CH")
     assert_equal(
@@ -56,30 +49,27 @@ class Api::V1::ScansTest < ActionDispatch::IntegrationTest
   end
 
   test "a photo can come with its reading" do
-    upload analyze: "none", items: [ PULSATILLA ].to_json
+    upload items: [ PULSATILLA ].to_json
     assert_response :created
-    assert_equal [ true, 1, "pending_review" ], data.values_at("has_image", "item_count", "status")
-    assert_no_enqueued_jobs only: ProcessScanJob
+    assert_equal [ true, false, 1, "pending_review" ], data.values_at("has_image", "to_read", "item_count", "status")
   end
 
-  test "internal analysis is the default for a photo and runs in the background" do
-    assert_enqueued_with(job: ProcessScanJob, queue: "scans") { upload }
-    assert_response :created
-    assert_equal "processing", data["status"]
-  end
+  test "the analyze parameter of an older client changes nothing" do
+    [ "internal", "none", "gpt" ].each do |mode|
+      upload analyze: mode
+      assert_response :created
+      assert_equal [ "pending_review", true ], data.values_at("status", "to_read")
 
-  test "refuses items together with an internal analysis, which would replace them" do
-    assert_no_difference("ScanSession.count") { upload items: [ PULSATILLA ].to_json }
-    assert_response :unprocessable_entity
-    assert_equal [ "analyze" ], error["details"].keys
+      upload analyze: mode, items: [ PULSATILLA ].to_json
+      assert_response :created
+      assert_equal [ "pending_review", 1 ], data.values_at("status", "item_count")
+    end
   end
 
   test "items-only scan" do
-    assert_no_enqueued_jobs only: ProcessScanJob do
-      api :post, "/scans", params: { items: [ PULSATILLA.merge(brand: "Boiron", tube_type: "globuli", confidence: 0.7), BELLADONNA.merge(estimated_granules: 40) ] }
-    end
+    api :post, "/scans", params: { items: [ PULSATILLA.merge(brand: "Boiron", tube_type: "globuli", confidence: 0.7), BELLADONNA.merge(estimated_granules: 40) ] }
     assert_response :created
-    assert_equal [ false, "pending_review", 2, 1 ], data.values_at("has_image", "status", "item_count", "known_count")
+    assert_equal [ false, false, "pending_review", 2, 1 ], data.values_at("has_image", "to_read", "status", "item_count", "known_count")
 
     first, second = data["items"]
     assert_equal(
@@ -91,26 +81,47 @@ class Api::V1::ScansTest < ActionDispatch::IntegrationTest
     assert_equal [ 40, true ], second.values_at("estimated_granules", "known")
   end
 
-  test "items end up identical to the same tubes read from a photo" do
-    readings = [
-      { remedy_name: "pulsatilla", potency: "10", scale: "MK", brand: "Boiron", tube_type: "globuli", confidence: 0.9 },
+  test "items are stored in the inventory's notation" do
+    api :post, "/scans", params: { items: [
+      { remedy_name: "pulsatilla", potency: "10", scale: "MK" },
       { remedy_name: "Belladona", potency: "30CH", scale: nil, brand: nil }
-    ]
-    api :post, "/scans", params: { items: readings }
+    ] }
     assert_response :created
-    assert_equal [ %w[XMK K], %w[30 CH] ], data["items"].map { |item| item.values_at("potency", "scale") }
+    assert_equal [ [ "Pulsatilla Nigricans", "XMK", "K" ], [ "Belladonna", "30", "CH" ] ],
+      data["items"].map { |item| item.values_at("remedy_name", "potency", "scale") }
+  end
 
-    photo_scan = families(:rossi).scan_sessions.create!(user: users(:marco), status: :processing)
-    attach_photo(photo_scan)
-    parsed = Vision::BaseAdapter.new.send(:parse_response, readings.to_json)
-    vision = Object.new
-    vision.define_singleton_method(:analyze) { |_image| parsed }
-    Vision::Adapter.define_singleton_method(:instance) { vision }
-    ProcessScanJob.perform_now(photo_scan.id)
+  test "a scan under review shows what confirming it would add, before anything is written" do
+    api :post, "/scans", params: { items: [
+      BELLADONNA, PULSATILLA, BELLADONNA.merge(estimated_granules: 40), { remedy_name: "Natrum", unclear: true }
+    ] }
+    id = data["id"]
+    expected = [
+      { "remedy_id" => remedies(:belladonna).id, "display_name" => "Belladonna 30CH", "tubes" => 2, "granules" => 120,
+        "stock_now" => 65, "stock_after" => 185 },
+      { "remedy_id" => nil, "display_name" => "Pulsatilla Nigricans 30CH", "tubes" => 1, "granules" => 80,
+        "stock_now" => 0, "stock_after" => 80 }
+    ]
+    assert_equal expected, data["would_add"]
+    api :get, "/scans/#{id}"
+    assert_equal expected, data["would_add"]
+    assert_equal 65, remedies(:belladonna).reload.remaining_granules
 
-    ignored = %w[id scan_session_id created_at updated_at]
-    assert_equal photo_scan.reload.scan_items.order(:id).map { |item| item.attributes.except(*ignored) },
-      ScanSession.find(data["id"]).scan_items.order(:id).map { |item| item.attributes.except(*ignored) }
+    api :post, "/scans/#{id}/confirm", params: { mode: "all" }
+    assert_equal expected.map { |row| row.values_at("display_name", "tubes", "stock_after") },
+      data["added"].map { |remedy| remedy.values_at("display_name", "tubes", "remaining_granules") }
+    refute data["scan"].key?("would_add")
+    api :get, "/scans/#{id}"
+    refute data.key?("would_add")
+  end
+
+  test "would_add is left out of lists, of photos to read and of cancelled scans" do
+    api :get, "/scans"
+    refute data.first.key?("would_add")
+    upload
+    refute data.key?("would_add")
+    api :post, "/scans/#{@scan.id}/cancel"
+    refute data.key?("would_add")
   end
 
   test "invalid items are reported per item and field, and nothing is stored" do
@@ -138,23 +149,30 @@ class Api::V1::ScansTest < ActionDispatch::IntegrationTest
     assert_equal 100, data["item_count"]
   end
 
-  test "create needs a photo or items, and a known analyze mode" do
-    [ {}, { items: [] }, { items: "Belladonna" }, { items: 5 }, { image: "photo.jpg" }, { items: [ BELLADONNA ], analyze: "gpt" } ].each do |params|
+  test "create needs a photo or items" do
+    [ {}, { items: [] }, { items: "Belladonna" }, { items: 5 }, { image: "photo.jpg" } ].each do |params|
       assert_no_difference("ScanSession.count") { api :post, "/scans", params: params }
       assert_includes [ 400, 422 ], response.status, params.inspect
     end
   end
 
   test "multipart items must be valid JSON" do
-    upload analyze: "none", items: "[{"
+    upload items: "[{"
     assert_response :bad_request
     assert_equal "invalid_json", error["code"]
   end
 
   test "the photo type is judged from its bytes, not from the client's claim" do
     assert_no_difference "ScanSession.count" do
-      upload bytes: "<html>not a photo</html>", analyze: "none"
+      upload bytes: "<html>not a photo</html>"
     end
+    assert_response :unprocessable_entity
+    assert_equal [ "image" ], error["details"].keys
+  end
+
+  test "refuses a photo that would decode to hundreds of megabytes" do
+    huge = Vips::Image.black(15_000, 15_000).jpegsave_buffer(Q: 20)
+    assert_no_difference("ScanSession.count") { upload bytes: huge }
     assert_response :unprocessable_entity
     assert_equal [ "image" ], error["details"].keys
   end
@@ -163,7 +181,7 @@ class Api::V1::ScansTest < ActionDispatch::IntegrationTest
     original = ScanSession::MAX_IMAGE_BYTES
     ScanSession.send(:remove_const, :MAX_IMAGE_BYTES)
     ScanSession.const_set(:MAX_IMAGE_BYTES, 10)
-    assert_no_difference("ScanSession.count") { upload analyze: "none" }
+    assert_no_difference("ScanSession.count") { upload }
     assert_response :unprocessable_entity
     assert_equal [ "image" ], error["details"].keys
   ensure
@@ -171,50 +189,62 @@ class Api::V1::ScansTest < ActionDispatch::IntegrationTest
     ScanSession.const_set(:MAX_IMAGE_BYTES, original)
   end
 
-  test "the photo limiter counts internal analyses and retries only" do
-    6.times do
-      upload analyze: "none"
-      assert_response :created
-      api :post, "/scans", params: { items: [ BELLADONNA ] }
+  test "an album of photos passes, a client that never stops doesn't" do
+    20.times do
+      upload
       assert_response :created
     end
-
-    4.times { upload }
+    (Api::V1::ScansController::PHOTOS_PER_HOUR - 20).times { upload }
     assert_response :created
-    failed = scan_with_photo(:failed)
-    api :post, "/scans/#{failed.id}/retry"
-    assert_response :success
 
     assert_no_difference("ScanSession.count") { upload }
     assert_response :too_many_requests
-    again = scan_with_photo(:failed)
-    api :post, "/scans/#{again.id}/retry"
-    assert_response :too_many_requests
-    assert again.reload.failed?
-  end
+    assert_equal "rate_limited", error["code"]
+    assert_equal "3600", response.headers["Retry-After"]
+    api :post, "/scans", params: { items: [ BELLADONNA ] }
+    assert_response :created
 
-  test "the photo limiter shares the web's budget" do
-    Rails.cache.write("web_scan_rate:#{users(:marco).id}", ScanSessionsController::SCAN_RATE_LIMIT_PER_MINUTE, raw: true)
+    travel 61.minutes
     upload
-    assert_response :too_many_requests
-    assert_equal "60", response.headers["Retry-After"]
+    assert_response :created
   end
 
   test "index lists the family's scans newest first, filtered by status" do
-    newer = scan_with_photo(:failed)
+    newer = scan_with_photo(:cancelled)
 
     api :get, "/scans"
     assert_response :success
     assert_equal [ newer.id, @scan.id ], data.map { |scan| scan["id"] }
-    assert_equal [ 0, true, true ], data.first.values_at("item_count", "has_image", "retryable")
+    assert_equal [ 0, true, false, nil ], data.first.values_at("item_count", "has_image", "to_read", "via")
     assert_equal 2, data.last["item_count"]
     refute data.first.key?("items")
     assert_equal 2, response.parsed_body["meta"]["total"]
 
-    api :get, "/scans", params: { status: "failed" }
+    api :get, "/scans", params: { status: "cancelled" }
     assert_equal [ newer.id ], data.map { |scan| scan["id"] }
     api :get, "/scans", params: { status: "lost" }
     assert_response :unprocessable_entity
+  end
+
+  test "to_read finds the photos nobody has read yet" do
+    unread = scan_with_photo(:pending_review)
+    attach_photo(@scan) # has items
+    scan_with_photo(:cancelled)
+    attach_photo(families(:bianchi).scan_sessions.create!(user: users(:luigi), status: :pending_review))
+    families(:rossi).scan_sessions.create!(user: users(:marco), status: :pending_review) # no photo
+
+    api :get, "/scans", params: { to_read: true }
+    assert_response :success
+    assert_equal [ [ unread.id, true ] ], data.map { |scan| scan.values_at("id", "to_read") }
+    assert_equal 1, response.parsed_body["meta"]["total"]
+
+    api :get, "/scans", params: { to_read: false }
+    assert_equal 4, data.size
+    assert_equal [ unread.id ], data.select { |scan| scan["to_read"] }.map { |scan| scan["id"] }
+
+    api :get, "/scans", params: { to_read: "maybe" }
+    assert_response :unprocessable_entity
+    assert_equal [ "to_read" ], error["details"].keys
   end
 
   test "index needs no extra queries per scan or item" do
@@ -225,9 +255,8 @@ class Api::V1::ScansTest < ActionDispatch::IntegrationTest
     3.times do
       api :post, "/scans", params: { items: [ BELLADONNA, PULSATILLA, { remedy_name: "?", unclear: true } ] }
       attach_photo(ScanSession.find(data["id"]))
-      scan_with_photo(:failed)
+      scan_with_photo(:pending_review)
     end
-    api :get, "/scans" # looks into the new photos once
     assert_equal before, count_queries { api :get, "/scans" }
     assert_equal [ 0, 1, 0, 1, 0, 1, 0 ], data.map { |scan| scan["known_count"] }
   end
@@ -278,7 +307,7 @@ class Api::V1::ScansTest < ActionDispatch::IntegrationTest
     assert_equal [ 3, 1, 2 ], data.values_at("item_count", "known_count", "unclear_count")
     assert_equal(
       { "remedy_name" => "Natrum", "potency" => nil, "scale" => "CH", "brand" => nil, "tube_type" => "granules",
-        "estimated_granules" => 80, "confidence" => 0.5, "known" => false, "unclear" => true,
+        "estimated_granules" => 80, "confidence" => nil, "known" => false, "unclear" => true,
         "note" => "30 or 200, sticker over the number" },
       data["items"].second.except("id")
     )
@@ -349,28 +378,11 @@ class Api::V1::ScansTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "retry runs the vision model again on a failed or empty scan with a photo" do
-    %i[failed pending_review].each do |status|
-      scan = scan_with_photo(status)
-      assert_enqueued_with(job: ProcessScanJob, args: [ scan.id ]) { api :post, "/scans/#{scan.id}/retry" }
-      assert_response :success
-      assert_equal "processing", data["status"]
-    end
-
-    attach_photo(@scan)
-    without_photo = families(:rossi).scan_sessions.create!(user: users(:marco), status: :failed)
-    [ @scan, without_photo ].each do |scan|
-      assert_no_enqueued_jobs(only: ProcessScanJob) { api :post, "/scans/#{scan.id}/retry" }
-      assert_response :conflict
-      assert_equal "scan_not_retryable", error["code"]
-    end
-  end
-
   test "another family's scan is not found on any route" do
     foreign = scan_sessions(:bianchi_scan)
     attach_photo(foreign)
 
-    [ [ :get, "" ], [ :post, "/retry" ], [ :post, "/confirm" ], [ :post, "/cancel" ] ].each do |method, action|
+    [ [ :get, "" ], [ :post, "/confirm" ], [ :post, "/cancel" ] ].each do |method, action|
       api method, "/scans/#{foreign.id}#{action}", params: { mode: "all" }
       assert_response :not_found, action
     end
@@ -389,9 +401,9 @@ class Api::V1::ScansTest < ActionDispatch::IntegrationTest
   end
 
   test "the web pages render API scans with and without a photo" do
-    upload analyze: "none"
-    empty = data["id"]
-    upload analyze: "none", items: [ PULSATILLA ].to_json
+    upload
+    unread = data["id"]
+    upload items: [ PULSATILLA ].to_json
     with_photo = data["id"]
     api :post, "/scans", params: { items: [ PULSATILLA ] }
     without_photo = data["id"]
@@ -399,11 +411,11 @@ class Api::V1::ScansTest < ActionDispatch::IntegrationTest
     sign_in users(:marco)
     get scan_sessions_url
     assert_response :success
-    [ empty, with_photo, without_photo ].each { |id| assert_select "a[href=?]", scan_session_path(id), text: /API/ }
+    [ unread, with_photo, without_photo ].each { |id| assert_select "a[href=?]", scan_session_path(id), text: /API/ }
 
-    get scan_session_url(empty)
+    get scan_session_url(unread)
     assert_response :success
-    assert_match I18n.t("scan_sessions.show.empty_api"), response.body
+    assert_select "main", text: /#{Regexp.escape(I18n.t("scan_sessions.empty_review.phrase", number: unread))}/
     get scan_session_url(with_photo)
     assert_select "img[alt=?]", I18n.t("scan_sessions.show.photo_alt")
     assert_select "input[name=remedy_name][value=?]", "Pulsatilla Nigricans"

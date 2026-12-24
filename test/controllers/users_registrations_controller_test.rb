@@ -92,7 +92,6 @@ class UsersRegistrationsControllerTest < ActionDispatch::IntegrationTest
     scan = families(:rossi).scan_sessions.create!(user: marco, status: :pending_review)
     scan.image.attach(io: StringIO.new("photo"), filename: "tray.jpg", content_type: "image/jpeg")
     unclear = scan.scan_items.create!(remedy_name: "Natr", unclear: true)
-    marco.telegram_conversations.create!(chat_id: "1", flow: "scan_correction", scan_session: scan, expires_at: 1.hour.from_now)
 
     sign_in marco
     delete user_registration_path

@@ -19,7 +19,7 @@ const (
 	exitNotFound    = 4
 	exitConflict    = 5
 	exitValidation  = 6
-	exitUnavailable = 7
+	exitRateLimited = 7
 )
 
 var exitCodes = []struct {
@@ -27,13 +27,13 @@ var exitCodes = []struct {
 	Meaning string `json:"meaning"`
 }{
 	{exitOK, "done"},
-	{exitServer, "server or network error, failed scan, or --wait timed out"},
+	{exitServer, "server or network error"},
 	{exitUsage, "wrong command, flag or argument, or an ambiguous name; nothing was changed"},
 	{exitAuth, "no token, invalid token, or a read-only token used to write"},
 	{exitNotFound, "not found"},
 	{exitConflict, "conflict with the current state (already exists, insufficient stock, not active, in use)"},
 	{exitValidation, "the server refused the values"},
-	{exitUnavailable, "rate limited, or no LLM available"},
+	{exitRateLimited, "rate limited: wait a minute (120 requests a minute per token); for photos up to an hour (60 photos an hour)"},
 }
 
 // cliError is every failure the program reports: the API's own error, or a local one in the same shape.
@@ -81,10 +81,7 @@ func errorFromResponse(status int, body []byte) *cliError {
 	case http.StatusBadRequest, http.StatusUnprocessableEntity:
 		e.exit = exitValidation
 	case http.StatusTooManyRequests:
-		e.exit = exitUnavailable
-	}
-	if e.Code == "llm_unavailable" {
-		e.exit = exitUnavailable
+		e.exit = exitRateLimited
 	}
 	return e
 }

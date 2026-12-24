@@ -114,6 +114,9 @@ jobs:
       - name: Vet and test
         run: go vet ./... && go test ./...
 
+      - name: Build for every platform the app offers
+        run: ../bin/build-cli --release "$RUNNER_TEMP/cli"
+
   e2e:
     runs-on: ubuntu-latest
 

@@ -8,7 +8,6 @@ module Telegram
       TelegramNotifier.singleton_class.define_method(:send_message) { |**args| sent << args; true }
 
       @sofia = users(:sofia)
-      @scan = scan_sessions(:pending_scan) # two items, neither in inventory
       @rx = Prescription.create!(
         family: families(:rossi), remedy: remedies(:belladonna), user: @sofia,
         granules_per_dose: 3, doses_per_day: 3, days: 3, reminders_enabled: true
@@ -20,104 +19,17 @@ module Telegram
       TelegramNotifier.singleton_class.define_method(:send_message, TelegramNotifier.method(:_orig_send_message))
     end
 
-    test "scan:new merges only what the inventory does not have yet" do
-      add_belladonna_item(@scan)
+    test "any other button says that it no longer works, and changes nothing" do
+      scan = scan_sessions(:pending_scan)
 
-      assert_no_difference -> { remedies(:belladonna).reload.remaining_granules } do
-        assert_difference -> { families(:rossi).remedies.count }, 2 do
-          assert press("scan:new:#{@scan.id}")
+      [ "scan:add:#{scan.id}", "scan:cancel:#{scan.id}", "confirm_adjustment:1f2e3d4c", "pick:1f2e3d4c:1", "" ].each do |data|
+        @sent.clear
+        assert_no_difference -> { families(:rossi).remedies.sum(:remaining_granules) } do
+          assert press(data), data
         end
+        assert_match(/no longer works/, @sent.sole[:text])
       end
-
-      assert @scan.reload.confirmed?
-      assert_match(/2 tubes added/, last_text)
-    end
-
-    test "scan:new with nothing new confirms the scan and says nothing was added" do
-      @scan.scan_items.destroy_all
-      add_belladonna_item(@scan)
-
-      assert_no_difference -> { remedies(:belladonna).reload.remaining_granules } do
-        press("scan:new:#{@scan.id}")
-      end
-
-      assert @scan.reload.confirmed?
-      assert_match(/Nothing was added/, last_text)
-    end
-
-    test "scan:add merges everything, and a double press does not add it twice" do
-      add_belladonna_item(@scan)
-
-      assert_difference -> { remedies(:belladonna).reload.remaining_granules }, 80 do
-        2.times { press("scan:add:#{@scan.id}") }
-      end
-
-      assert_match(/3 tubes added/, @sent.first[:text])
-      assert_match(/already added/, last_text)
-    end
-
-    test "confirming says how many unclear tubes stayed out, and keeps them on the scan" do
-      unclear = @scan.scan_items.create!(remedy_name: "Sulphur", scale: "CH", unclear: true)
-
-      assert_difference -> { families(:rossi).remedies.count }, 2 do
-        press("scan:add:#{@scan.id}")
-      end
-
-      assert_match(/2 tubes added/, last_text)
-      assert_match(/1 unclear tube was not added/, last_text)
-      assert_equal [ unclear ], @scan.reload.unclear_items
-    end
-
-    test "confirming a scan with only unclear tubes says nothing was added" do
-      @scan.scan_items.destroy_all
-      2.times { @scan.scan_items.create!(remedy_name: "?", unclear: true) }
-
-      assert_no_difference -> { families(:rossi).remedies.count } do
-        press("scan:add:#{@scan.id}")
-      end
-
-      assert @scan.reload.confirmed?
-      assert_match(/Nothing was added.*2 unclear tubes were not added/m, last_text)
-    end
-
-    test "scan:cancel discards a pending scan and a later add changes nothing" do
-      press("scan:cancel:#{@scan.id}")
-      assert @scan.reload.cancelled?
-
-      assert_no_difference -> { families(:rossi).remedies.count } do
-        press("scan:add:#{@scan.id}")
-      end
-      assert @scan.reload.cancelled?
-      assert_match(/already discarded/, last_text)
-    end
-
-    test "scan:cancel cannot undo a confirmed scan" do
-      @scan.update!(status: :confirmed)
-      press("scan:cancel:#{@scan.id}")
-
-      assert @scan.reload.confirmed?
-      assert_match(/already added/, last_text)
-    end
-
-    test "a processed scan drops its own correction conversation and no other" do
-      other_scan = families(:rossi).scan_sessions.create!(user: @sofia, source: :telegram, status: :processing)
-      own = scan_conversation(@scan)
-      other = scan_conversation(other_scan)
-
-      press("scan:add:#{@scan.id}")
-
-      refute TelegramConversation.exists?(own.id)
-      assert TelegramConversation.exists?(other.id)
-    end
-
-    test "a scan that is being analyzed again keeps its status and conversation" do
-      @scan.update!(status: :processing)
-      conversation = scan_conversation(@scan)
-
-      %w[add cancel].each { |action| press("scan:#{action}:#{@scan.id}") }
-
-      assert @scan.reload.processing?
-      assert TelegramConversation.exists?(conversation.id)
+      assert scan.reload.pending_review?
     end
 
     test "dose:taken records one dose for the reminder and replies with the progress" do
@@ -198,31 +110,27 @@ module Telegram
       assert_match(/cancelled/, last_text)
     end
 
-    test "records of another family are ignored without a reply" do
-      foreign_scan = scan_sessions(:bianchi_scan)
+    test "doses of another family are ignored without a reply" do
       foreign_rx = Prescription.create!(
         family: families(:bianchi), remedy: remedies(:bianchi_arnica), user: users(:luigi),
         granules_per_dose: 3, doses_per_day: 1, days: 3
       )
       foreign_reminder = foreign_rx.reminders.create!(scheduled_at: 5.minutes.ago, delivered_at: 5.minutes.ago)
 
-      %w[new add cancel].each { |action| refute press("scan:#{action}:#{foreign_scan.id}") }
       %w[taken skipped snooze].each { |action| refute press("dose:#{action}:#{foreign_reminder.id}") }
 
       assert_empty @sent
-      assert foreign_scan.reload.pending_review?
       assert_nil foreign_reminder.reload.dose_event
       assert foreign_reminder.delivered?
     end
 
-    test "malformed or unknown data is ignored without a reply" do
-      [ "", "scan", "scan:add:", "scan:add:#{@scan.id}x", "scan:add:#{@scan.id}\n", "scan:delete:#{@scan.id}",
+    test "malformed dose data is ignored without a reply" do
+      [ "dose:", "dose:taken:", "dose:taken:#{@reminder.id}x", "dose:taken:#{@reminder.id}\n",
         "dose:eaten:#{@reminder.id}", "dose:taken:0", "dose:taken:#{"9" * 40}" ].each do |data|
         refute press(data), "#{data.inspect} must not be handled"
       end
 
       assert_empty @sent
-      assert @scan.reload.pending_review?
       assert_nil @reminder.reload.dose_event
     end
 
@@ -234,17 +142,6 @@ module Telegram
 
     def last_text
       @sent.last[:text]
-    end
-
-    def add_belladonna_item(scan)
-      scan.scan_items.create!(remedy_name: "Belladonna", potency: "30", scale: "CH", confidence: 0.9, estimated_granules: 80)
-    end
-
-    def scan_conversation(scan)
-      @sofia.telegram_conversations.create!(
-        chat_id: @sofia.telegram_chat_id, flow: "scan_correction", scan_session_id: scan.id,
-        state: { "scan_session_id" => scan.id }, expires_at: 30.minutes.from_now
-      )
     end
   end
 end

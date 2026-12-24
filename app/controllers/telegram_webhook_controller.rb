@@ -5,6 +5,7 @@ class TelegramWebhookController < ApplicationController
   MAX_BODY_BYTES = 1.megabyte
   # A whole album: Telegram sends its up to ten photos as single messages.
   SCAN_RATE_LIMIT_PER_MINUTE = 10
+  TEXT_RATE_LIMIT_PER_MINUTE = 10
   LINK_RATE_LIMIT_PER_MINUTE = 10
   UNLINKED_RATE_LIMIT_PER_MINUTE = 10
   HINT_RATE_LIMIT_PER_MINUTE = 5
@@ -46,8 +47,8 @@ class TelegramWebhookController < ApplicationController
     nil
   end
 
-  # Telegram re-sends an update when our answer is slow (an LLM reply can take
-  # 25 s), often while the first copy is still running: claim the id up front.
+  # Telegram re-sends an update when our answer is slow or gets lost, possibly
+  # while the first copy is still running: claim the id up front.
   # Stores also return false when the write itself failed, so only an entry that
   # is really there marks a duplicate; dropping a genuine message is worse than
   # answering twice.
@@ -93,35 +94,25 @@ class TelegramWebhookController < ApplicationController
     end
 
     Current.set(family: user.family) do
-      if (image = image_in(message))
-        handle_photo(user, chat_id, image)
-        return
-      end
-
-      if text.blank?
-        return if rate_limited?("telegram_hint_rate:#{user.id}", HINT_RATE_LIMIT_PER_MINUTE)
+      if (file_id = photo_in(message))
+        handle_photo(user, chat_id, file_id)
+      elsif text.present?
+        handle_text(user, chat_id, text)
+      elsif !rate_limited?("telegram_hint_rate:#{user.id}", HINT_RATE_LIMIT_PER_MINUTE)
         reply(chat_id, t("telegram.delivery.unsupported_message", locale: locale_for(user)))
-        return
       end
-
-      if text == "/help"
-        handle_help(user, chat_id)
-        return
-      end
-
-      Telegram::AiRouter.new(user, chat_id).process(text)
     end
   end
 
-  # The largest size of a photo, or an image sent as a file (uncompressed, so it
-  # reads better). nil when the message carries no image we can scan.
-  def image_in(message)
+  # The file id of a photo in its largest size, or of an image sent as a file
+  # (uncompressed, so it reads better). nil when there is none we can keep.
+  def photo_in(message)
     photos = message["photo"]
-    return photos.last if photos.is_a?(Array) && photos.any?
+    return photos.last["file_id"] if photos.is_a?(Array) && photos.any?
 
     document = message["document"]
-    return unless document.is_a?(Hash) && document["mime_type"].to_s.start_with?("image/")
-    document if document["file_size"].to_i <= ScanSession::MAX_IMAGE_BYTES
+    return unless document.is_a?(Hash) && ScanSession::ACCEPTED_CONTENT_TYPES.include?(document["mime_type"])
+    document["file_id"] if document["file_size"].to_i <= ScanSession::MAX_IMAGE_BYTES
   end
 
   def handle_callback(callback)
@@ -185,47 +176,28 @@ class TelegramWebhookController < ApplicationController
     reply(chat_id, t("telegram.webhook.link_conflict", locale: locale_for(user)))
   end
 
-  def handle_photo(user, chat_id, image)
+  # The job answers, once the photo is stored or lost for good.
+  def handle_photo(user, chat_id, file_id)
     if rate_limited?("telegram_scan_rate:#{user.id}", SCAN_RATE_LIMIT_PER_MINUTE)
       reply(chat_id, t("telegram.webhook.photo_rate_limited", locale: locale_for(user)))
       return
     end
 
-    file_id = image["file_id"] if image.is_a?(Hash)
-    unless file_id.is_a?(String)
-      reply(chat_id, t("telegram.webhook.photo_unreadable", locale: locale_for(user)))
-      return
-    end
-
-    # Typed corrections are for the new photo. Scans whose results did not go out
-    # yet keep theirs, as the other photos of an album do: ProcessScanJob answers
-    # through it.
-    user.telegram_conversations.where(flow: "scan_correction")
-      .select { |conversation| conversation.state_data["step"] == "review" }.each(&:destroy)
-
-    scan_session = user.family.scan_sessions.create!(
-      user: user,
-      source: :telegram,
-      status: :processing
-    )
-
-    user.telegram_conversations.create!(
-      chat_id: chat_id,
-      flow: "scan_correction",
-      scan_session_id: scan_session.id,
-      state: { "scan_session_id" => scan_session.id, "step" => "waiting", "messages" => [] },
-      expires_at: 30.minutes.from_now
-    )
-
-    reply(chat_id, t("telegram.webhook.photo_analyzing", locale: locale_for(user)))
-    ProcessScanJob.perform_later(scan_session.id, telegram_file_id: file_id)
-  rescue ActiveRecord::RecordInvalid => e
-    Rails.logger.error("Photo scan session create failed: #{e.message}")
-    reply(chat_id, t("telegram.webhook.photo_start_failed", locale: locale_for(user)))
+    scan_session = user.family.scan_sessions.create!(user: user, source: :telegram, status: :processing)
+    FetchTelegramPhotoJob.perform_later(scan_session.id, file_id)
   end
 
-  def handle_help(user, chat_id)
-    reply(chat_id, t("telegram.webhook.help", locale: locale_for(user)))
+  def handle_text(user, chat_id, text)
+    locale = locale_for(user)
+    answer =
+      if rate_limited?("telegram_text_rate:#{user.id}", TEXT_RATE_LIMIT_PER_MINUTE)
+        t("telegram.webhook.text_rate_limited", locale: locale)
+      elsif text.start_with?("/")
+        t("telegram.webhook.help", locale: locale)
+      else
+        Telegram::StockLookup.new(user.family, text, locale: locale).answer
+      end
+    reply(chat_id, answer)
   end
 
   def reply(chat_id, text)
@@ -247,13 +219,13 @@ class TelegramWebhookController < ApplicationController
     ActiveSupport::SecurityUtils.secure_compare(secret, request.headers["X-Telegram-Bot-Api-Secret-Token"].to_s)
   end
 
-  # Per-key sliding-window throttle (reuses the AiRouter#rate_limited? pattern).
-  # Guards the expensive photo->ProcessScanJob path and /link attempts, which
-  # otherwise bypass the AI router's 10/min limiter entirely.
+  # Fails open when the cache can't count (as null_store) or is down: a throttle
+  # must never drop a genuine message for that.
   def rate_limited?(key, limit)
     count = Rails.cache.increment(key, 1, expires_in: 1.minute, initial: 0)
-    # Fail open if the cache store can't count (e.g. null_store): a throttle
-    # should never drop a legitimate request just because caching is disabled.
     count.present? && count > limit
+  rescue => e
+    Rails.logger.warn("Telegram webhook: rate limit check failed (#{e.class} #{e.message})")
+    false
   end
 end

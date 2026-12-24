@@ -75,7 +75,7 @@ class Api::V1::PrescriptionsTest < ActionDispatch::IntegrationTest
       "started_at" => "2026-12-22T12:00:00+01:00", "ends_at" => "2026-12-25T12:00:00+01:00",
       "reminders_enabled" => false, "reminder_times" => [], "reminders_scheduled" => 1,
       "progress" => { "taken" => 0, "skipped" => 0, "scheduled" => 9, "adherence_percent" => 0 },
-      "created_by" => "marco@test.com"
+      "created_by" => "marco@test.com", "via" => nil
     }, data.except("created_at", "reminders"))
     assert_equal [ reminder.id ], data["reminders"].pluck("id")
   end
@@ -86,6 +86,7 @@ class Api::V1::PrescriptionsTest < ActionDispatch::IntegrationTest
     end
     assert_response :created
     assert_nil data.sole["member"]
+    assert_equal "test", data.sole["via"]
     assert_equal 30, data.sole["total_granules"]
     assert_equal false, data.sole["reminders_enabled"]
     assert_equal 35, @remedy.reload.remaining_granules

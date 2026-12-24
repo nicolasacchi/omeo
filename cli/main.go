@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -21,15 +22,17 @@ type app struct {
 	// askSecret prompts without echo; nil when stdin is not a terminal.
 	askSecret func(prompt string) (string, error)
 	sleep     func(time.Duration)
-	now       func() time.Time
+	// executable is the path of the running program.
+	executable func() (string, error)
 }
 
 func main() {
 	a := &app{
 		stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr,
-		getenv:   os.Getenv,
-		terminal: isTerminal(os.Stdout),
-		sleep:    time.Sleep, now: time.Now,
+		getenv:     os.Getenv,
+		terminal:   isTerminal(os.Stdout),
+		sleep:      time.Sleep,
+		executable: os.Executable,
 	}
 	if isTerminal(os.Stdin) {
 		a.askSecret = func(prompt string) (string, error) { return readHidden(os.Stdin, prompt) }
@@ -39,7 +42,8 @@ func main() {
 
 // run executes one command line and returns the exit code.
 func (a *app) run(args []string) int {
-	stderr := &redactor{w: a.stderr}
+	// Set before the arguments are read, because a message may repeat one of them.
+	stderr := &redactor{w: a.stderr, token: strings.TrimSpace(a.getenv("REMEDIUM_TOKEN"))}
 	err := a.dispatch(args, stderr)
 	if err == nil {
 		return exitOK

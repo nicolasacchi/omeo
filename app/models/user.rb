@@ -10,7 +10,6 @@ class User < ApplicationRecord
   has_many :prescriptions, dependent: :nullify
   has_many :dose_events, dependent: :nullify
   has_many :inventory_adjustments, dependent: :nullify
-  has_many :telegram_conversations, dependent: :destroy
   # Browser push subscriptions are device-specific credentials with no shared
   # family data at stake -- destroy them outright on account deletion rather
   # than nullifying (there's nothing useful to keep a subscription around for
@@ -59,10 +58,6 @@ class User < ApplicationRecord
   end
 
   def unlink_telegram!
-    transaction do
-      update!(telegram_chat_id: nil, telegram_link_token: nil)
-      # The conversations of POST /api/v1/ask have no chat and stay.
-      telegram_conversations.where.not(chat_id: nil).destroy_all
-    end
+    update!(telegram_chat_id: nil, telegram_link_token: nil)
   end
 end

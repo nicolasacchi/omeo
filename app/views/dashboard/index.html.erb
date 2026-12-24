@@ -4,10 +4,11 @@
     <p class="text-sm text-stone-500"><%= t(".welcome", name: current_family.name) %></p>
   </div>
 
-  <% if @scans_to_review.any? %>
-    <div id="scans_to_review" class="mb-6 p-4 bg-sky-50 border border-sky-200 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-      <p class="text-sm font-medium text-sky-800"><%= t(".scans_waiting", count: @scans_to_review.size) %></p>
-      <%= link_to t(".scans_waiting_cta"), (@scans_to_review.many? ? scan_sessions_path : scan_session_path(@scans_to_review.first)), class: "px-3 py-1.5 text-sm font-medium bg-white border border-sky-300 text-sky-800 rounded-lg hover:bg-sky-100 flex-shrink-0" %>
+  <% { "photos_to_read" => @photos_to_read, "scans_to_review" => @scans_to_review }.each do |kind, ids| %>
+    <% next if ids.empty? %>
+    <div id="<%= kind %>" class="mb-6 p-4 bg-sky-50 border border-sky-200 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <p class="text-sm font-medium text-sky-800"><%= t(".#{kind}", count: ids.size) %></p>
+      <%= link_to t(".#{kind}_cta"), (ids.many? ? scan_sessions_path : scan_session_path(ids.first)), class: "px-3 py-1.5 text-sm font-medium bg-white border border-sky-300 text-sky-800 rounded-lg hover:bg-sky-100 flex-shrink-0" %>
     </div>
   <% end %>
 

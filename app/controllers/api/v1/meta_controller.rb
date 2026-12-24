@@ -10,7 +10,7 @@ module Api
       # One line per action; methods and paths come from the routes.
       DESCRIPTIONS = {
         "meta#index" => "API name, version and this list of endpoints",
-        "meta#me" => "The token's user and family, with counts of what needs attention",
+        "meta#me" => "Read this first: the token's user and family, and everything that waits for somebody",
         "meta#activity" => "Recent family activity, newest first (?limit=)",
         "families#show" => "The family and its low-stock threshold",
         "families#update" => "Change the family's name or low-stock threshold",
@@ -43,20 +43,17 @@ module Api
         "reminders#index" => "Reminders of a day (?date=, ?open=true)",
         "reminders#outcome" => "Answer a reminder: taken or skipped",
         "reminders#snooze" => "Deliver a reminder again later",
-        "scans#index" => "List scans, newest first",
-        "scans#show" => "Show a scan with its items",
-        "scans#create" => "Create a scan from a photo or a list of tubes",
+        "scans#index" => "List scans, newest first (?status=, ?to_read=true)",
+        "scans#show" => "Show a scan with its items and what confirming it would add to the stock",
+        "scans#create" => "Store a photo to be read, a list of tubes, or both",
         "scan_images#show" => "The scan's photo as JPEG; zoom in with ?region=X,Y,W,H, turn it with ?rotate=",
-        "scans#retry" => "Run the app's vision model again on a failed or empty scan",
         "scans#confirm" => "Merge a reviewed scan's clear items into the inventory (adds granules)",
         "scans#cancel" => "Discard a scan",
         "scan_items#create" => "Add items to a scan under review, or unclear tubes to a confirmed one",
         "scan_items#update" => "Correct an item of a scan under review",
         "scan_items#destroy" => "Remove an item from a scan under review, or an unclear tube from a confirmed one",
         "scan_items#identify" => "Complete an unclear tube; in a confirmed scan this adds it to the inventory",
-        "unclear_tubes#index" => "Tubes whose label could not be read, waiting to be identified",
-        "ask#create" => "Let the app's own LLM interpret plain language",
-        "ask#choice" => "Execute a choice offered by /ask"
+        "unclear_tubes#index" => "Tubes whose label could not be read, waiting to be identified"
       }.freeze
 
       ACTIVITY_RECORD_TYPES = {
@@ -71,12 +68,15 @@ module Api
       end
 
       def me
+        overview = FamilyOverview.new(current_family)
         render_data({
           user: { id: current_user.id, email: current_user.email, locale: current_user.locale },
           family: family_json,
           token: { name: current_token.name, access: current_token.access },
           reminder_channels: Reminder.channels_for(current_user),
-          counts: counts
+          counts: overview.counts,
+          attention: overview.attention,
+          cli: cli_json
         })
       end
 
@@ -110,28 +110,10 @@ module Api
         action == "restocks#update" ? "PATCH" : "PUT"
       end
 
-      def counts
-        remedies = current_family.remedies
-        threshold = current_family.low_stock_threshold_percent
-        {
-          remedies: remedies.count,
-          low_stock: remedies.low_stock(threshold).count,
-          to_restock: remedies.to_restock(threshold).count,
-          expiring: remedies.expiring_within(Remedy::EXPIRY_WARNING).count,
-          active_prescriptions: current_family.prescriptions.active.count,
-          scans_to_review: current_family.scan_sessions.pending_review.count,
-          unclear_tubes: ScanItem.to_identify(current_family).count,
-          doses_open_today: doses_open_today,
-          reminders_undelivered: Reminder.undelivered.where(prescriptions: { family_id: current_family.id }).count
-        }
-      end
-
-      def doses_open_today
-        Reminder.joins(:prescription).where.missing(:dose_event)
-          .where(prescriptions: { family_id: current_family.id })
-          .where.not(prescriptions: { status: :cancelled })
-          .where(scheduled_at: Time.current.all_day)
-          .count
+      # The CLI release this app hands out, so that an older copy can tell.
+      def cli_json
+        version = CliRelease.version
+        version && { version: version, install: CliRelease.install_command(request.base_url) }
       end
 
       def event_json(event)
@@ -140,6 +122,7 @@ module Api
           kind: event[:kind],
           at: event[:at].iso8601,
           description: ApplicationController.helpers.activity_description(event),
+          via: event[:via],
           record: {
             type: ACTIVITY_RECORD_TYPES.fetch(event[:kind]),
             id: event[:kind] == :inventory_adjustment ? record.remedy_id : record.id

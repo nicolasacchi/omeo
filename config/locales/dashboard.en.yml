@@ -44,8 +44,8 @@ en:
         other: "%{remedy} adjusted by %{user}: %{delta} granules (%{type})"
       scan_session: "Scan uploaded by %{user} — %{status}"
     scan_statuses:
-      processing: "processing"
-      pending_review: "pending review"
+      processing: "photo on its way"
+      pending_review: "not confirmed yet"
       confirmed: "confirmed"
-      cancelled: "cancelled"
-      failed: "failed"
+      cancelled: "discarded"
+      failed: "photo never arrived"

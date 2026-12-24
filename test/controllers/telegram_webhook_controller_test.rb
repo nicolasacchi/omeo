@@ -139,67 +139,16 @@ class TelegramWebhookControllerTest < ActionDispatch::IntegrationTest
       "the 11th hit (a /start) must be dropped once the shared budget is exhausted"
   end
 
-  # --- callback query whitelist ---
+  # --- buttons ---
 
-  test "unknown callback data mutates no pending state" do
-    conv = users(:sofia).telegram_conversations.create!(
-      chat_id: users(:sofia).telegram_chat_id, flow: "ai_chat",
-      state: { "pending_prescription" => { "remedy_id" => 1 } }, expires_at: 30.minutes.from_now
-    )
-
-    post_callback(chat_id: users(:sofia).telegram_chat_id, data: "drop_everything")
+  test "a button for anything but a dose answers that nothing changed, and is removed" do
+    scan = scan_sessions(:pending_scan)
+    post_callback(chat_id: "12345", data: "scan:add:#{scan.id}", message_id: 42)
 
     assert_response :ok
-    assert_equal({ "remedy_id" => 1 }, conv.reload.state_data["pending_prescription"])
-  end
-
-  test "cancel_prescription callback clears pending only for the acting user" do
-    sofia_conv = users(:sofia).telegram_conversations.create!(
-      chat_id: users(:sofia).telegram_chat_id, flow: "ai_chat",
-      state: { "pending_prescription" => { "id" => "1f2e3d4c", "remedy_id" => 1 } }, expires_at: 30.minutes.from_now
-    )
-    luigi = users(:luigi)
-    luigi.update!(telegram_chat_id: "67890")
-    luigi_conv = luigi.telegram_conversations.create!(
-      chat_id: luigi.telegram_chat_id, flow: "ai_chat",
-      state: { "pending_prescription" => { "id" => "1f2e3d4c", "remedy_id" => 9 } }, expires_at: 30.minutes.from_now
-    )
-
-    post_callback(chat_id: users(:sofia).telegram_chat_id, data: "cancel_prescription:1f2e3d4c")
-
-    assert_response :ok
-    assert_nil sofia_conv.reload.state_data["pending_prescription"]
-    assert_equal 9, luigi_conv.reload.state_data["pending_prescription"]["remedy_id"] # untouched
-  end
-
-  # --- cancel_adjustment / confirm_adjustment: extended whitelist entries ---
-
-  test "cancel_adjustment callback clears pending adjustment only for the acting user" do
-    sofia_conv = users(:sofia).telegram_conversations.create!(
-      chat_id: users(:sofia).telegram_chat_id, flow: "ai_chat",
-      state: { "pending_adjustment" => { "id" => "1f2e3d4c", "remedy_id" => 1 } }, expires_at: 30.minutes.from_now
-    )
-    luigi = users(:luigi)
-    luigi.update!(telegram_chat_id: "67899")
-    luigi_conv = luigi.telegram_conversations.create!(
-      chat_id: luigi.telegram_chat_id, flow: "ai_chat",
-      state: { "pending_adjustment" => { "id" => "1f2e3d4c", "remedy_id" => 9 } }, expires_at: 30.minutes.from_now
-    )
-
-    post_callback(chat_id: users(:sofia).telegram_chat_id, data: "cancel_adjustment:1f2e3d4c")
-
-    assert_response :ok
-    assert_nil sofia_conv.reload.state_data["pending_adjustment"]
-    assert_equal 9, luigi_conv.reload.state_data["pending_adjustment"]["remedy_id"] # untouched
-    assert_match(/cancelled/i, last_sent_text)
-  end
-
-  test "a button from before proposals had an id answers expired and is removed" do
-    post_callback(chat_id: "12345", data: "confirm_adjustment", message_id: 42)
-
-    assert_response :ok
-    assert_match(/expired/, last_sent_text)
+    assert_match(/no longer works/, @sent.sole[:text])
     assert_equal [ { chat_id: "12345", message_id: 42, reply_markup: { inline_keyboard: [] } } ], @edits
+    assert scan.reload.pending_review?
   end
 
   test "a dose answer leaves the buttons, so that a wrong tap can be corrected" do
@@ -214,50 +163,45 @@ class TelegramWebhookControllerTest < ActionDispatch::IntegrationTest
     assert rx.dose_events.sole.skipped?
   end
 
-  test "a handled press removes the buttons from the pressed message" do
-    scan = scan_sessions(:pending_scan)
-    post_callback(chat_id: "12345", data: "scan:cancel:#{scan.id}", message_id: 42)
+  test "a dose button of another family leaves the message alone and gets no reply" do
+    rx = Prescription.create!(
+      family: families(:bianchi), remedy: remedies(:bianchi_arnica), user: users(:luigi),
+      granules_per_dose: 3, doses_per_day: 1, days: 3
+    )
+    reminder = rx.reminders.create!(scheduled_at: 5.minutes.ago, delivered_at: 5.minutes.ago)
 
-    assert scan.reload.cancelled?
-    assert_equal [ { chat_id: "12345", message_id: 42, reply_markup: { inline_keyboard: [] } } ], @edits
-  end
-
-  test "an ignored press leaves the message alone and gets no reply" do
-    post_callback(chat_id: "12345", data: "scan:cancel:#{scan_sessions(:bianchi_scan).id}")
+    post_callback(chat_id: "12345", data: "dose:taken:#{reminder.id}")
 
     assert_response :ok
     assert_empty @edits
     assert_empty @sent
+    assert_nil reminder.reload.dose_event
   end
 
-  test "failing to remove the buttons does not fail the press" do
+  test "failing to change the buttons does not fail the press" do
     @fake_api.define_singleton_method(:edit_message_reply_markup) { |**_| raise "message is too old" }
-    scan = scan_sessions(:pending_scan)
-    post_callback(chat_id: "12345", data: "scan:cancel:#{scan.id}")
+    reminder = prescriptions(:active_belladonna).reminders.create!(scheduled_at: 5.minutes.ago, delivered_at: 5.minutes.ago)
+    post_callback(chat_id: "12345", data: "dose:taken:#{reminder.id}")
 
     assert_response :ok
-    assert scan.reload.cancelled?
+    assert reminder.reload.dose_event.taken?
     assert_equal 1, @sent.size
   end
 
   # --- duplicate updates ---
 
   test "an update delivered twice is processed once, different updates both are" do
-    with_router_spy do |received|
-      2.times { post_message(chat_id: "12345", text: "ciao", update_id: 500) }
-      assert_response :ok
-      assert_equal [ "ciao" ], received
+    2.times { post_message(chat_id: "12345", text: "bella", update_id: 500) }
+    assert_response :ok
+    assert_equal 1, @sent.size
 
-      post_message(chat_id: "12345", text: "ciao", update_id: 501)
-      assert_equal [ "ciao", "ciao" ], received
-    end
+    post_message(chat_id: "12345", text: "bella", update_id: 501)
+    assert_equal 2, @sent.size
   end
 
   test "updates without an id are always processed" do
-    with_router_spy do |received|
-      2.times { post_message(chat_id: "12345", text: "ciao", update_id: nil) }
-      assert_equal 2, received.size
-    end
+    2.times { post_message(chat_id: "12345", text: "bella", update_id: nil) }
+    assert_equal 2, @sent.size
   end
 
   test "no message is dropped when the cache cannot store" do
@@ -268,14 +212,43 @@ class TelegramWebhookControllerTest < ActionDispatch::IntegrationTest
 
     [ ActiveSupport::Cache::NullStore.new, broken, raising ].each_with_index do |store, index|
       Rails.cache = store
-      with_router_spy do |received|
-        2.times { post_message(chat_id: "12345", text: "ciao", update_id: 600 + index) }
-        assert_equal 2, received.size
-      end
+      @sent.clear
+      2.times { post_message(chat_id: "12345", text: "bella", update_id: 600 + index) }
+      assert_equal 2, @sent.size
     end
   end
 
-  # --- messages without text ---
+  # --- text ---
+
+  test "a text is answered with the family's matching stock" do
+    post_message(chat_id: "12345", text: "bella 30ch")
+    assert_equal({ chat_id: "12345", text: "Belladonna 30CH: 65/80 granules (81%)" }, @sent.sole)
+  end
+
+  test "any slash command gets the help" do
+    users(:sofia).update!(locale: "it")
+
+    %w[/help /inventory].each do |command|
+      post_message(chat_id: "12345", text: command)
+      assert_equal I18n.t("telegram.webhook.help", locale: :it), last_sent_text
+    end
+  end
+
+  test "more than ten texts a minute are not looked up" do
+    11.times { post_message(chat_id: "12345", text: "bella") }
+
+    assert_match(/Belladonna/, @sent[9][:text])
+    assert_match(/slow down/, @sent[10][:text])
+  end
+
+  # --- photos ---
+
+  test "a photo from a chat that is not linked is not kept" do
+    assert_no_difference -> { ScanSession.count } do
+      assert_no_enqueued_jobs { post_message(chat_id: "777003", photo: [ { file_id: "photo" } ]) }
+    end
+    assert_match(/link your account/, @sent.sole[:text])
+  end
 
   test "an image sent as a file starts a scan with that file" do
     document = { file_id: "doc-1", mime_type: "image/png", file_size: 15.megabytes }
@@ -285,67 +258,50 @@ class TelegramWebhookControllerTest < ActionDispatch::IntegrationTest
     end
 
     scan = families(:rossi).scan_sessions.order(:id).last
-    assert_enqueued_with(job: ProcessScanJob, args: [ scan.id, { telegram_file_id: "doc-1" } ])
+    assert_enqueued_with(job: FetchTelegramPhotoJob, args: [ scan.id, "doc-1" ])
   end
 
-  test "a photo starts a scan with its largest size" do
+  test "a photo starts a scan with its largest size, and is not answered before it is stored" do
     post_message(chat_id: "12345", photo: [ { file_id: "small" }, { file_id: "large" } ], caption: "la mia scatola")
 
     scan = families(:rossi).scan_sessions.order(:id).last
-    assert_enqueued_with(job: ProcessScanJob, args: [ scan.id, { telegram_file_id: "large" } ])
+    assert scan.processing?
+    assert scan.telegram?
+    assert_equal users(:sofia), scan.user
+    assert_enqueued_with(job: FetchTelegramPhotoJob, args: [ scan.id, "large" ], queue: "scans")
+    assert_empty @sent
   end
 
-  test "every photo of an album keeps the conversation its result is sent through" do
-    assert_enqueued_jobs 10, only: ProcessScanJob do
-      10.times { |i| post_message(chat_id: "12345", photo: [ { file_id: "photo-#{i}" } ], media_group_id: "album") }
+  test "every photo of an album starts its own scan" do
+    3.times { |i| post_message(chat_id: "12345", photo: [ { file_id: "photo-#{i}" } ], media_group_id: "album") }
+
+    scans = families(:rossi).scan_sessions.telegram.order(:id)
+    assert_equal scans.ids.zip(%w[photo-0 photo-1 photo-2]), enqueued_jobs.map { |job| job["arguments"] }
+  end
+
+  test "the eleventh photo in a minute is refused" do
+    assert_enqueued_jobs 10, only: FetchTelegramPhotoJob do
+      11.times { |i| post_message(chat_id: "12345", photo: [ { file_id: "photo-#{i}" } ]) }
     end
-
-    scans = families(:rossi).scan_sessions.telegram
-    assert_equal 10, scans.count
-    assert_equal scans.ids.sort, users(:sofia).telegram_conversations.where(flow: "scan_correction").pluck(:scan_session_id).sort
+    assert_match(/too quickly/, @sent.sole[:text])
   end
 
-  test "a new photo closes the correction of one already reviewed, but not its buttons" do
-    post_message(chat_id: "12345", photo: [ { file_id: "first" } ])
-    reviewed = users(:sofia).telegram_conversations.sole
-    reviewed.update_state!("step" => "review")
-    reviewed.scan_session.pending_review!
-
-    post_message(chat_id: "12345", photo: [ { file_id: "second" } ])
-
-    refute TelegramConversation.exists?(reviewed.id)
-    assert reviewed.scan_session.reload.pending_review?
-    assert_equal 1, users(:sofia).telegram_conversations.count
-  end
-
-  test "messages we cannot read get a localized hint and never reach the router" do
+  test "messages we cannot use get a localized hint" do
     users(:sofia).update!(locale: "it")
 
-    with_router_spy do |received|
-      [
-        { sticker: { file_id: "s" } },
-        { voice: { file_id: "v" } },
-        { document: { file_id: "d", mime_type: "application/pdf", file_size: 10 } },
-        { document: { file_id: "d", mime_type: "image/png", file_size: 15.megabytes + 1 } }
-      ].each_with_index do |content, index|
-        assert_no_enqueued_jobs { post_message(chat_id: "12345", **content) }
-        assert_equal index + 1, @sent.size
-        assert_match(/solo testo e foto/, last_sent_text)
-      end
-      assert_empty received
+    [
+      { sticker: { file_id: "s" } },
+      { document: { file_id: "d", mime_type: "application/pdf", file_size: 10 } },
+      { document: { file_id: "d", mime_type: "image/svg+xml", file_size: 10 } },
+      { document: { file_id: "d", mime_type: "image/png", file_size: 15.megabytes + 1 } }
+    ].each_with_index do |content, index|
+      assert_no_enqueued_jobs { post_message(chat_id: "12345", **content) }
+      assert_equal index + 1, @sent.size
+      assert_match(/solo testo e foto/, last_sent_text)
     end
   end
 
   private
-
-  def with_router_spy
-    original = Telegram::AiRouter.instance_method(:process)
-    received = []
-    Telegram::AiRouter.define_method(:process) { |text| received << text }
-    yield received
-  ensure
-    Telegram::AiRouter.define_method(:process, original)
-  end
 
   def next_update_id
     @update_id = (@update_id || 0) + 1

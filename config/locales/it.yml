@@ -11,10 +11,9 @@ it:
     remedies:
       updated: "Rimedio aggiornato."
     scan_sessions:
-      processing: "Elaborazione della scansione in corso..."
       confirmed: "%{added} rimedi aggiunti all'inventario."
       already_processed: "Questa scansione è già stata elaborata."
-      cancelled: "Scansione annullata."
+      cancelled: "Scansione scartata."
     inventory_adjustments:
       adjusted: "Scorte modificate: %{delta} granuli (%{type})."
     settings:
@@ -159,15 +158,15 @@ it:
   scan_sessions:
     new:
       title: "Scansiona tubi di rimedi"
-      intro: "Fai una foto dei tuoi tubi di rimedi e ne estrarremo automaticamente i dettagli."
+      intro: "La foto viene salvata qui e il tuo agente legge le etichette. Nulla entra in inventario finché tu o il tuo agente non confermate."
       photo_label: "Foto dei tubi"
-      submit: "Carica e scansiona"
+      submit: "Salva foto"
     show:
-      title: "Risultati scansione"
-      analyzing: "Analisi della foto in corso..."
+      title: "Scansione %{number}"
+      arriving: "La tua foto sta arrivando da Telegram. Questa pagina si aggiorna da sola."
       elapsed: "Trascorso:"
       photo_alt: "Tubi di rimedi caricati"
-      photo_hint: "Verifica le righe estratte confrontandole con la foto prima di confermare."
+      photo_hint: "Confronta le righe con la foto prima di confermare."
       col_remedy: "Rimedio"
       col_potency: "Potenza"
       col_scale: "Scala"
@@ -176,13 +175,10 @@ it:
       col_granules: "Granuli"
       col_confidence: "Affidabilità"
       confirm_all: "Conferma tutto"
-      cancel: "Annulla"
-      cancel_confirm: "Annullare questa scansione?"
-      empty: "Nessun rimedio rilevato in questa immagine."
       view_inventory: "Vai all'inventario"
-      failed_title: "Si è verificato un problema durante l'analisi di questa foto."
-      failed_hint: "L'API di visione potrebbe non essere disponibile o l'immagine non era leggibile. Riprova con una foto chiara e ben illuminata."
-      cancelled: "Questa scansione è stata annullata."
+      failed_title: "Questa foto non è mai arrivata da Telegram."
+      failed_hint: "Inviala di nuovo al bot, oppure caricala qui."
+      cancelled: "Questa scansione è stata scartata."
       start_new: "Avvia una nuova scansione"
   settings:
     show:

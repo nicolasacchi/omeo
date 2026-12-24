@@ -1,7 +1,21 @@
 en:
+  activerecord:
+    attributes:
+      scan_session:
+        image: "The photo"
+    errors:
+      models:
+        scan_session:
+          attributes:
+            image:
+              blank: "is missing"
+              not_a_photo: "must be a JPEG, PNG, WEBP, or HEIC image"
+              too_many_bytes: "must be smaller than %{megabytes} MB"
+              too_many_pixels: "has too many pixels to be opened: save it at a lower resolution"
+              unreadable: "can't be opened: the file seems to be damaged"
   flash:
     scan_sessions:
-      not_retryable: "This scan can't be retried."
+      saved: "Photo saved."
       left_out:
         one: "%{count} unclear tube was not added."
         other: "%{count} unclear tubes were not added."
@@ -13,6 +27,13 @@ en:
       photo_alt: "Scan photo from %{date}"
       source_web: "Web"
       source_telegram: "Telegram"
+      statuses:
+        to_read: "To read"
+        processing: "Arriving"
+        pending_review: "To review"
+        confirmed: "Confirmed"
+        cancelled: "Discarded"
+        failed: "Not arrived"
       items:
         one: "%{count} tube"
         other: "%{count} tubes"
@@ -21,13 +42,11 @@ en:
       empty_body: "Take a photo of your remedy tubes to add them to the inventory."
     new:
       past_scans: "Past scans"
+      no_agent: "No agent connected yet?"
+      connect_agent: "Connect one in Settings"
     show:
       back_to_scans: "Scans"
-      analyzing_note: "This page updates by itself as soon as the photo has been read."
       known_badge: "In inventory"
-      known_notice:
-        one: "%{count} of these tubes is already in your inventory: confirming it adds its granules to the current stock."
-        other: "%{count} of these tubes are already in your inventory: confirming them adds their granules to the current stock."
       add_only_new: "Add only the new ones (%{count})"
       add_all: "Add all (%{count})"
       close_unclear: "Close without adding anything"
@@ -37,7 +56,6 @@ en:
         other: "%{count} tubes are unclear and won't be added to the inventory until they are completed. Read their labels and fill in the missing values."
       mark_clear: "It's correct"
       scale_missing: "?"
-      retry: "Analyze this photo again"
       new_photo: "Upload a new photo"
       confirmed_summary:
         zero: "Scan confirmed: no tube could be read completely."
@@ -46,21 +64,21 @@ en:
       confirmed_unclear:
         one: "%{count} tube was left out because it is unclear."
         other: "%{count} tubes were left out because they are unclear."
-  telegram:
-    scan_results:
-      found:
-        one: "📋 Found %{count} remedy:"
-        other: "📋 Found %{count} remedies:"
+    empty_review:
+      to_read: "This photo is waiting to be read. Say this to your agent:"
+      phrase: "Read photo %{number} in Remedium"
+      empty: "This scan has no photo and no tubes, so there is nothing to add."
+      add_by_hand: "Add a remedy by hand"
+    review_actions:
       known:
-        one: "%{count} is already in your inventory: adding it again increases its stock."
-        other: "%{count} are already in your inventory: adding them again increases their stock."
-      item: "%{number}. %{name} %{dilution}%{brand} — %{granules} granules %{mark}"
-      unclear:
-        one: "❓ %{count} tube is unclear and won't be added until someone reads its label:"
-        other: "❓ %{count} tubes are unclear and won't be added until someone reads their labels:"
-      unclear_item: "%{number}. %{name} %{dilution}%{brand}%{note}"
-      unclear_instructions: "To complete one, tell me what its label says, e.g. \"number %{number} is 30 CH\"."
-      instructions: "Use the buttons below, or reply with corrections (e.g. \"3 Nux Vomica 200 K\")."
-      empty: "I couldn't detect any remedies in this photo. Send a clearer, well-lit one, or retry this photo from the web app."
-      failed: "The scan failed. Please send the photo again."
-      failed_retryable: "The scan failed. You can retry it from the web app, without sending the photo again."
+        one: "%{count} of these tubes is of a remedy you already have. Adding it raises its granules:"
+        other: "%{count} of these tubes are of remedies you already have. Adding them raises their granules:"
+      stock_change: "%{before} → %{after}"
+      effect_of_both: "“Add only the new ones” leaves these numbers as they are, “Add all” changes them as shown."
+      effect_of_all: "“Add all” changes these numbers as shown. If these tubes were already counted, discard the scan."
+      all_new:
+        one: "Confirming adds this tube to your inventory: it is of a remedy you don't have yet."
+        other: "Confirming adds %{count} tubes to your inventory: all of them are of remedies you don't have yet."
+    discard:
+      button: "Discard"
+      confirm: "Discard this scan? Nothing is added to the inventory."

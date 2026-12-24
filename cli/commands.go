@@ -28,7 +28,7 @@ func commands() []*command {
 			name:    "status",
 			summary: "who the token acts as, and what needs attention",
 			example: "remedium status",
-			run:     func(c *call) error { return c.get("/me", statusView) },
+			run:     status,
 		},
 		{
 			name:    "activity",
@@ -37,7 +37,7 @@ func commands() []*command {
 			flags:   []flagDef{{name: "limit", value: "N", kind: kindInt, field: "limit", usage: "how many entries (default 50, max 200)"}},
 			run: func(c *call) error {
 				return c.get(withQuery("/activity", c.query()), listView("Nothing happened yet.",
-					"WHEN", "at", "KIND", "kind", "RECORD", "{record.type} {record.id}", "DESCRIPTION", "description"))
+					"WHEN", "at", "KIND", "kind", "RECORD", "{record.type} {record.id}", "VIA", "via", "DESCRIPTION", "description"))
 			},
 		},
 		{
@@ -188,7 +188,7 @@ func commands() []*command {
 			example: "remedium remedies adjustments 12",
 			run: withRemedy(func(c *call, id int) error {
 				return c.list(path("/remedies/%d/adjustments", id), c.query(), listView("No adjustments.",
-					"ID", "id", "WHEN", "created_at", "TYPE", "type", "FROM", "previous_granules", "TO", "new_granules", "DELTA", "delta", "BY", "user", "REASON", "reason"))
+					"ID", "id", "WHEN", "created_at", "TYPE", "type", "FROM", "previous_granules", "TO", "new_granules", "DELTA", "delta", "BY", "user", "VIA", "via", "REASON", "reason"))
 			}),
 		},
 		{
@@ -299,7 +299,7 @@ func commands() []*command {
 			example: "remedium rx doses 7",
 			run: withID("the prescription id", func(c *call, id int) error {
 				return c.list(path("/prescriptions/%d/doses", id), c.query(), listView("No doses recorded.",
-					"ID", "id", "WHEN", "recorded_at", "STATUS", "status", "SOURCE", "source", "REMINDER", "reminder_id", "BY", "user"))
+					"ID", "id", "WHEN", "recorded_at", "STATUS", "status", "SOURCE", "source", "REMINDER", "reminder_id", "BY", "user", "VIA", "via"))
 			}),
 		},
 		doseCommand("take", "taken"),
@@ -341,17 +341,19 @@ func commands() []*command {
 		{
 			name: "scans list", paged: true,
 			summary: "photos and lists of tubes, newest first",
-			example: "remedium scans list --status pending_review",
-			flags: []flagDef{{name: "status", value: "STATUS", field: "status", usage: "processing, pending_review, confirmed, cancelled or failed",
-				choices: []string{"processing", "pending_review", "confirmed", "cancelled", "failed"}}},
-			run: func(c *call) error {
-				return c.list("/scans", c.query(), listView("No scans.",
-					"ID", "id", "CREATED", "created_at", "STATUS", "status", "SOURCE", "source", "PHOTO", "has_image", "ITEMS", "item_count", "KNOWN", "known_count", "UNCLEAR", "unclear_count"))
+			notes:   "A processing scan waits for its photo from Telegram; for a failed one the photo never arrived.",
+			example: "remedium scans list --to-read",
+			flags: []flagDef{
+				{name: "status", value: "STATUS", field: "status", usage: "processing, pending_review, confirmed, cancelled or failed",
+					choices: []string{"processing", "pending_review", "confirmed", "cancelled", "failed"}},
+				{name: "to-read", kind: kindBool, field: "to_read", usage: "only photos whose tubes nobody has listed yet"},
 			},
+			run: func(c *call) error { return c.list("/scans", c.query(), scanList) },
 		},
 		{
 			name: "scans show", args: "SCAN_ID", min: 1, max: 1,
-			summary: "one scan with its items; `known` ones are already in the inventory",
+			summary: "one scan with its items, and what confirming it would add to the stock",
+			notes:   "`known` items are already in the inventory. While the scan is under review `would_add` has, for each remedy, the stock now and after confirming.",
 			example: "remedium scans show 9",
 			run:     withScan(func(c *call, id int) error { return c.get(path("/scans/%d", id), scanView) }),
 		},
@@ -369,29 +371,27 @@ func commands() []*command {
 		{
 			name: "scans image", args: "SCAN_ID", min: 1, max: 1,
 			summary: "save the photo of a scan as JPEG, whole or zoomed into a part",
-			notes:   "The whole photo is reduced to 1600 px; a region is cut from the original, so small labels become readable.",
-			example: "remedium scans image 9 --region 0.5,0,0.5,0.5 --rotate 90",
+			notes:   "The whole photo is reduced to 1600 px; parts are cut from the original, so small labels become readable. --tiles saves the whole photo in overlapping parts, one file each, and lists them.",
+			example: "remedium scans image 9 --tiles 3x2 -o parts",
 			flags: []flagDef{
-				{name: "output", value: "FILE", usage: "where to write it; - for stdout (short: -o; default scan-ID.jpg, with region and rotation in the name of a part)"},
+				{name: "output", value: "PATH", usage: "the file to write, - for stdout; with --tiles the directory (short: -o; by default a name in the current directory that tells the scan and the part)"},
 				{name: "region", value: "X,Y,W,H", usage: "only this part: left, top, width and height as fractions (0 to 1) of the upright photo"},
-				{name: "rotate", value: "DEG", field: "rotate", choices: []string{"0", "90", "180", "270"}, usage: "turn it clockwise, after cutting: 0, 90, 180 or 270"},
+				{name: "tiles", value: "CxR", usage: "all parts of a grid of C columns and R rows, up to 4x4; neighbours overlap by about 10%"},
+				{name: "rotate", value: "DEG", field: "rotate", choices: []string{"0", "90", "180", "270"}, usage: "turn the picture clockwise, each part after cutting: 0, 90, 180 or 270"},
 			},
 			run: withScan(scanImage),
 		},
 		{
-			name: "scans upload", args: "PHOTO", min: 1, max: 1, post: true,
-			summary: "upload a photo of a tray of tubes",
-			notes:   "By default the app's own vision model reads the photo. If you can look at the photo yourself use --no-llm, then `scans add-items`; or give what you saw at once with --items.",
-			example: "remedium scans upload tray.jpg --no-llm",
-			flags: append([]flagDef{
-				{name: "no-llm", kind: kindBool, usage: "store the photo without analysing it"},
-				{name: "items", value: "FILE", usage: "JSON list of the tubes on the photo, - for stdin; implies --no-llm"},
-			}, waitFlags()...),
-			run: scanUpload,
+			name: "scans upload", args: "PHOTO...", min: 1, max: -1, post: true,
+			summary: "store photos of trays of tubes, one scan each",
+			notes:   "Look at the photo with `scans image`, then list its tubes with `scans add-items`; or give the list at once with --items. Several photos answer with one list of scans, each with its `files`; the same photo under two names is stored once. If one fails the command stops, and the error says which are stored. With --idempotency-key each photo is recognized by its content, so the same key may be used again with only the missing photos.",
+			example: "remedium scans upload tray.jpg",
+			flags:   []flagDef{{name: "items", value: "FILE", usage: "JSON list of the tubes on the photo, - for stdin; for a single photo"}},
+			run:     scanUpload,
 		},
 		{
 			name: "scans import", args: "FILE", min: 1, max: 1, post: true,
-			summary: "create a scan from a JSON list of tubes, without photo or LLM (- for stdin)",
+			summary: "create a scan from a JSON list of tubes, without a photo (- for stdin)",
 			notes:   itemsNote,
 			example: `echo '[{"remedy_name":"Belladonna","potency":"30","scale":"CH"}]' | remedium scans import -`,
 			run: func(c *call) error {
@@ -404,8 +404,8 @@ func commands() []*command {
 		},
 		{
 			name: "scans add-items", args: "SCAN_ID FILE", min: 2, max: 2, post: true,
-			summary: "append tubes to a scan under review, or to a failed one, from a JSON list (- for stdin)",
-			notes:   itemsNote + " It appends: a photo the app's model has read already has items, see `scans show`. A failed scan with a photo goes to review. A confirmed scan still takes unclear tubes.",
+			summary: "append tubes to a scan under review, from a JSON list (- for stdin)",
+			notes:   itemsNote + " It appends: a tube the scan already has would count twice, see `scans show`. A confirmed scan still takes unclear tubes.",
 			example: "remedium scans add-items 9 tubes.json",
 			run: withScan(func(c *call, id int) error {
 				items, err := c.readItems(c.args[1])
@@ -455,7 +455,7 @@ func commands() []*command {
 		{
 			name: "scans confirm", args: "SCAN_ID", min: 1, max: 1, post: true,
 			summary: "merge a scan into the inventory: this adds granules",
-			notes:   "One of --only-new and --all is mandatory. Confirming a second photo of the same tray with --all doubles its stock. Unclear tubes are not added: they wait in `scans unclear`.",
+			notes:   "One of --only-new and --all is mandatory; `scans show` tells what each would do to the stock. Confirming a second photo of the same tray with --all doubles its stock. Unclear tubes are not added: they wait in `scans unclear`.",
 			example: "remedium scans confirm 9 --only-new",
 			flags: []flagDef{
 				{name: "only-new", kind: kindBool, usage: "add only remedies the inventory does not have yet"},
@@ -472,38 +472,6 @@ func commands() []*command {
 			}),
 		},
 		{
-			name: "scans retry", args: "SCAN_ID", min: 1, max: 1, post: true,
-			summary: "let the app's vision model read a failed or empty photo again",
-			example: "remedium scans retry 9 --wait",
-			flags:   waitFlags(),
-			run: withScan(func(c *call, id int) error {
-				if err := c.checkWait(); err != nil {
-					return err
-				}
-				res, err := c.sendFor("POST", path("/scans/%d/retry", id), nil, 0)
-				if err != nil {
-					return err
-				}
-				return c.showScan(res)
-			}),
-		},
-		{
-			name: "ask", args: "TEXT", min: 1, max: -1, post: true,
-			summary: "let the app's own LLM act on plain language, in any language",
-			notes:   "For callers without a model of their own: an agent should use the direct commands. Actions that change stock come back with choices to confirm with `remedium choose`.",
-			example: `remedium ask "how much belladonna do we have?"`,
-			run: func(c *call) error {
-				return c.askLLM("/ask", map[string]any{"text": strings.Join(c.args, " ")})
-			},
-		},
-		{
-			name: "choose", args: "CHOICE", min: 1, max: 1, post: true,
-			summary: "execute a choice offered by `ask` in the last 10 minutes",
-			notes:   "Give the choice exactly as `ask` printed it. If the stock changed since, nothing is done and the answer offers new choices.",
-			example: "remedium choose confirm_prescription:1f2e3d4c",
-			run:     func(c *call) error { return c.askLLM("/ask/choice", map[string]any{"choice": c.args[0]}) },
-		},
-		{
 			name: "api", args: "METHOD PATH", min: 2, max: 2, post: true,
 			summary: "send any request to the API and print the answer as it is",
 			example: `remedium api POST /remedies/12/tubes --data '{"granules":80}'`,
@@ -512,9 +480,16 @@ func commands() []*command {
 		},
 		{
 			name: "guide", local: true,
-			summary: "how an LLM agent should work with this program",
+			summary: "how an agent should work with this program",
 			example: "remedium guide",
-			run:     func(c *call) error { return c.document(guide, map[string]any{"guide": guide}) },
+			flags:   []flagDef{{name: "skill", kind: kindBool, usage: "print it as a SKILL.md, for agent systems that install skills"}},
+			run: func(c *call) error {
+				text := guide
+				if c.bool("skill") {
+					text = skillHeader + guide
+				}
+				return c.document(text, map[string]any{"guide": text})
+			},
 		},
 		{
 			name: "version", local: true,
@@ -563,13 +538,6 @@ func rxFlags(adding bool) []flagDef {
 		{name: "days", value: "N", kind: kindInt, field: "days", required: adding, usage: "length of the course"},
 		{name: "reminder-time", value: "HH:MM", field: "reminder_times", repeat: true, usage: "remind at this time; repeat for several"},
 		{name: "reminders", kind: kindBool, field: "reminders", usage: "remind at sensible times"},
-	}
-}
-
-func waitFlags() []flagDef {
-	return []flagDef{
-		{name: "wait", kind: kindBool, usage: "wait until the vision model is done"},
-		{name: "timeout", value: "SECONDS", kind: kindInt, usage: "how long --wait waits (default 180)"},
 	}
 }
 
@@ -645,11 +613,25 @@ func withMember(run func(*call, int) error) func(*call) error {
 }
 
 var (
-	statusView = detailView(
-		"User", "user.email", "Family", "family.name", "Token", "{token.name} ({token.access})",
-		"Remedies", "counts.remedies", "Low stock", "counts.low_stock", "To restock", "counts.to_restock", "Expiring", "counts.expiring",
-		"Active prescriptions", "counts.active_prescriptions", "Scans to review", "counts.scans_to_review", "Unclear tubes", "counts.unclear_tubes", "Open doses today", "counts.doses_open_today",
-		"Reminders reach you by", "reminder_channels", "Reminders not delivered", "counts.reminders_undelivered")
+	statusView = views(
+		detailView(
+			"User", "user.email", "Family", "family.name", "Token", "{token.name} ({token.access})",
+			"Remedies", "counts.remedies", "Low stock", "counts.low_stock", "To restock", "counts.to_restock", "Expiring", "counts.expiring",
+			"Active prescriptions", "counts.active_prescriptions", "Photos to read", "counts.photos_to_read", "Scans to review", "counts.scans_to_review",
+			"Unclear tubes", "counts.unclear_tubes", "Open doses today", "counts.doses_open_today",
+			"Reminders reach you by", "reminder_channels", "Reminders not delivered", "counts.reminders_undelivered"),
+		attention("Photos to read", "photos_to_read", "scans list --to-read",
+			"SCAN", "scan_id", "SOURCE", "source", "CREATED", "created_at"),
+		attention("Scans to review", "scans_to_review", "scans list --status pending_review",
+			"SCAN", "scan_id", "ITEMS", "item_count", "KNOWN", "known_count", "UNCLEAR", "unclear_count", "CREATED", "created_at"),
+		attention("Unclear tubes", "unclear_tubes", "scans unclear",
+			"SCAN", "scan_id", "ITEM", "item_id", "REMEDY", "remedy_name", "POTENCY", "potency", "SCALE", "scale", "BRAND", "brand", "NOTE", "note"),
+		attention("Open doses today", "open_doses", "reminders list --open",
+			"REMINDER", "reminder_id", "WHEN", "scheduled_at", "REMEDY", "remedy", "GRANULES", "granules", "MEMBER", "member", "RX", "prescription_id"),
+		attention("To restock", "to_restock", "shopping",
+			"ID", "remedy_id", "REMEDY", "display_name", "GRANULES", "remaining_granules"),
+		attention("Expiring", "expiring", "remedies list --expiring-days 60",
+			"ID", "remedy_id", "REMEDY", "display_name", "EXPIRES", "expires_on"))
 	familyView = detailView("Family", "{name} (id {id})", "Low stock below", "{low_stock_threshold_percent}%")
 	memberView = detailView("Member", "{name} (id {id})", "Active prescriptions", "active_prescriptions")
 	remedyView = detailView(
@@ -669,10 +651,22 @@ var (
 		"ID", "id", "WHEN", "scheduled_at", "REMEDY", "remedy.display_name", "GRANULES", "granules", "MEMBER", "member.name", "RX", "prescription_id", "OUTCOME", "outcome")
 	itemList = listView("",
 		"ITEM", "id", "REMEDY", "remedy_name", "POTENCY", "{potency}{scale}", "BRAND", "brand", "GRANULES", "estimated_granules", "CONFIDENCE", "confidence", "KNOWN", "known", "UNCLEAR", "unclear", "NOTE", "note")
+	scanList = listView("No scans.",
+		"ID", "id", "CREATED", "created_at", "STATUS", "status", "SOURCE", "source", "PHOTO", "has_image", "ITEMS", "item_count", "KNOWN", "known_count", "UNCLEAR", "unclear_count")
 	scanView = views(
-		detailView("Scan", "{id} ({status})", "Source", "source", "Photo", "has_image", "Items", "{item_count}, {known_count} already in the inventory, {unclear_count} unclear"),
-		section("items", itemList))
+		detailView("Scan", "{id} ({status})", "Source", "source", "Via", "via", "Photo", "has_image", "To read", "to_read",
+			"Items", "{item_count}, {known_count} already in the inventory, {unclear_count} unclear"),
+		section("items", itemList),
+		section("would_add", views(
+			lineView("Confirming would add:"),
+			listView("", "REMEDY", "display_name", "TUBES", "tubes", "GRANULES", "granules", "STOCK NOW", "stock_now", "STOCK AFTER", "stock_after", "ID", "remedy_id"),
+			lineView("Those with an id are already in the inventory: --all adds to them, --only-new leaves them out."))))
 )
+
+// attention is one list of `status`, which is cut short: the command shows all of it.
+func attention(title, list, command string, columns ...string) view {
+	return section("attention."+list, views(lineView(title+" (all: remedium "+command+"):"), listView("", columns...)))
+}
 
 func identifiedTube(w io.Writer, data any) {
 	line := "Identified. It is not in the stock yet: that happens when scan {scan.id} is confirmed."

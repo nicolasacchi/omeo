@@ -109,6 +109,7 @@ class DashboardControllerTest < ActionDispatch::IntegrationTest
     assert_select "#scans_to_review a[href='#{scan_session_path(scan)}']"
 
     families(:rossi).scan_sessions.create!(user: users(:marco), status: :pending_review)
+      .scan_items.create!(remedy_name: "Sulphur", potency: "30", scale: "CH")
     get dashboard_url
     assert_select "#scans_to_review p", text: "2 scans are waiting for your review."
     assert_select "#scans_to_review a[href='#{scan_sessions_path}']"
@@ -116,6 +117,25 @@ class DashboardControllerTest < ActionDispatch::IntegrationTest
     families(:rossi).scan_sessions.update_all(status: ScanSession.statuses[:confirmed])
     get dashboard_url
     assert_select "#scans_to_review", count: 0
+  end
+
+  test "photos to read have their own banner, for their family only" do
+    foreign = unread_photo(families(:bianchi))
+    sign_in users(:marco)
+    get dashboard_url
+    assert_select "#photos_to_read", count: 0
+
+    photo = unread_photo(families(:rossi))
+    get dashboard_url
+    assert_select "#photos_to_read p", text: "1 photo is waiting for your agent to read it."
+    assert_select "#photos_to_read a[href='#{scan_session_path(photo)}']"
+    assert_select "#scans_to_review p", text: "1 scan is waiting for your review."
+    assert_select "a[href='#{scan_session_path(foreign)}']", count: 0
+
+    unread_photo(families(:rossi))
+    get dashboard_url
+    assert_select "#photos_to_read p", text: "2 photos are waiting for your agent to read them."
+    assert_select "#photos_to_read a[href='#{scan_sessions_path}']"
   end
 
   test "lists the family's remedies expiring within 60 days, soonest first" do
@@ -222,6 +242,12 @@ class DashboardControllerTest < ActionDispatch::IntegrationTest
   end
 
   private
+
+  def unread_photo(family)
+    family.scan_sessions.create!(user: family.users.first, status: :pending_review).tap do |scan|
+      scan.image.attach(io: StringIO.new("fake-jpeg"), filename: "t.jpg", content_type: "image/jpeg")
+    end
+  end
 
   # The third stat tile: today's doses nobody has recorded yet.
   def unrecorded_stat

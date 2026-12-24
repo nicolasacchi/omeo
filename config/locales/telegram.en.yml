@@ -1,104 +1,59 @@
-# Telegram bot copy (Telegram::AiRouter + TelegramWebhookController's own
-# direct replies). Kept in its own file per project convention -- everything
-# under the `telegram:` namespace is SENT TO THE USER over the bot; the LLM
-# system prompt itself (Telegram::AiRouter#system_prompt) is deliberately
-# left untranslated (it's instructions to the model, not user-facing copy).
-# See test/i18n_parity_test.rb -- every key here must also exist in
-# telegram.it.yml, and vice versa.
+# Everything the Telegram bot says. Messages are sent with parse_mode=HTML.
 en:
   telegram:
-    ai_router:
-      buttons:
-        confirm: "✅ Confirm"
-        cancel: "❌ Cancel"
-      errors:
-        rate_limited: "Please slow down. Try again in a minute."
-        general: "Sorry, I had trouble understanding that. Try again or send /help."
-        llm_timeout: "I'm a bit slow right now. Try /help."
-        llm_error: "I'm having trouble right now. Try /help."
-        parse_failed: "I didn't understand that."
-        parse_failed_retry: "I didn't understand that. Try asking differently."
-        action_not_allowed: "I can't do that."
-      fallback_help: "I can help with inventory and prescriptions. What would you like to do?"
-      cancelled: "Cancelled."
-      for_suffix: " for %{name}"
-      inventory:
-        no_matches: "No remedies matching '%{query}'."
-        empty: "Your inventory is empty. Send a photo of remedy tubes to get started!"
-        header: "Inventory (%{total} remedies)"
-        more: "…and %{count} more. Search by name to narrow (e.g. \"show arnica\")."
-      remedy:
-        which: "Which remedy?"
-        variant_not_found: "No '%{query}' in inventory. %{tip}"
-        not_found: "No '%{name}' found in inventory."
-        suggestion_did_you_mean: "Did you mean %{names}?"
-        suggestion_available: "Available %{name}: %{variants}."
-      lookup:
-        wrong_variant: "'%{query}' not in inventory. %{suggestion}"
-        unknown_name: "'%{name}' not found in inventory."
-      prescription:
-        which_remedy: "Which remedy should I prescribe?"
-        ambiguous: "Multiple matches for '%{name}'. Tell me which one, with potency and scale:\n%{lines}"
-        members_not_found: "I couldn't find: %{names}. %{available}."
-        available_members: "available: %{names}"
-        no_members_yet: "no members in family yet"
-        too_many_granules: "That's %{count} granules per person — too many for a single prescription (max %{max})."
-        insufficient_stock: "Insufficient stock! %{remedy} has %{remaining} granules but %{needed} are needed (%{per_person} × %{count})."
-        summary_title: "Prescription Summary"
-        summary_multi: "%{per_person} per person × %{count} = %{total} granules in total"
-        summary_remaining: "Remaining after: %{remaining}/%{total} granules"
-        confirm_prompt: "Confirm? (yes/no)"
-        none_pending: "No pending prescription to confirm."
-        expired: "Prescription expired. Please create a new one."
-        remedy_gone: "Remedy no longer available."
-        members_gone: "Not everyone is in the family anymore. Please create a new prescription."
-        stock_changed: "Stock changed — only %{remaining} granules available now. Please try again."
-        created_multi: "Prescriptions created (%{count}):\n%{remedy} for %{names}\n%{protocol} per person\nRemaining: %{remaining}/%{total} granules"
-        created_single: "Prescription created!\n%{remedy}%{for_suffix}\n%{protocol}\nRemaining: %{remaining}/%{total} granules"
-      history:
-        empty: "No prescriptions yet."
-        header: "Recent Prescriptions"
-        row: "%{date} | %{remedy} for %{person} | %{protocol} [%{status}]"
-      stock_alerts:
-        all_good: "All remedies are well stocked!"
-        header: "Low Stock"
-      members:
-        empty: "No family members yet. Add them from the web app Settings."
-        header: "Family Members"
-      scan:
-        no_active_to_correct: "No active scan to correct."
-        no_active_to_confirm: "No active scan to confirm."
-        already_confirmed: "That scan was already confirmed."
-        updated: "Updated scan:\n\n%{lines}\n\nSay 'confirm' to add to inventory or make more corrections."
-      record_dose:
-        none_named: "No active prescription found for '%{name}'."
-        none: "You don't have any active prescriptions right now."
-        ambiguous: "Which prescription do you mean? Multiple active matches:\n%{lines}"
-        logged_taken: "Logged as taken"
-        logged_skipped: "Logged as skipped"
-        progress: "%{verb}: %{remedy}%{person}\nProgress: %{taken}/%{total} doses taken (%{pct}%)"
-      adjustment:
-        which_remedy: "Which remedy needs adjusting?"
-        need_amount: "How much changed? e.g. \"spilled 10 granules\", \"lost half\", or \"I counted 35 left\"."
-        exceeds_capacity: "New stock (%{new}) can't exceed tube capacity (%{capacity})."
-        summary_title: "Stock Adjustment"
-        reason_label: "Reason:"
-        summary_reason: " — %{note}"
-        confirm_prompt: "Confirm? (yes/no)"
-        none_pending: "No pending adjustment to confirm."
-        expired: "Adjustment expired. Please try again."
-        remedy_gone: "Remedy no longer available."
-        adjusted: "Stock adjusted!\n%{remedy}: %{remaining}/%{total} granules (%{delta})"
     webhook:
-      start: "Welcome to <b>Remedium</b>!\n\nI'm your homeopathy inventory assistant. You can talk to me in natural language!\n\nLink your account: /link &lt;token&gt;\n(Get your token from Settings in the web app)\n\nThen just tell me what you need — check stock, create prescriptions, or send a photo to scan tubes."
+      start: "Welcome to <b>Remedium</b>!\n\nHere I can:\n💊 remind you of your doses, with buttons to log them\n📷 save photos of your tubes, for your agent to read\n🔎 tell you what is in stock when you write the name of a remedy\n\nTo link your account, send /link &lt;token&gt;. The token is in the Settings of the web app."
       please_link: "Please link your account first.\nUse /link &lt;token&gt; with the token from your Remedium settings page."
       link_rate_limited: "Too many link attempts. Please wait a minute and try again."
       link_usage: "Usage: /link &lt;token&gt;\nGet your token from Settings in the web app."
-      link_success: "Account linked! You're connected as %{email}.\n\nJust talk to me — ask about your inventory, create prescriptions, or send a photo to scan remedy tubes."
+      link_success: "Account linked! You're connected as %{email}.\n\nYour dose reminders arrive here. Write the name of a remedy to see its stock, or send a photo of your tubes to save it for your agent."
       link_invalid: "Invalid token. Please generate a new one from Settings."
       link_conflict: "Couldn't link right now — please try again in a moment."
-      photo_rate_limited: "You're sending photos too quickly. Please wait a minute and try again."
-      photo_unreadable: "Could not read the uploaded photo. Please try again."
-      photo_analyzing: "Analyzing your photo... This takes a few minutes."
-      photo_start_failed: "Could not start scan — please try again."
-      help: "<b>Remedium — Inventory Assistant</b>\n\nJust talk to me naturally! Examples:\n- \"show my inventory\"\n- \"how much belladonna do I have?\"\n- \"prescribe arnica for Marco, 3 granules twice a day for 5 days\"\n- \"what's running low?\"\n- \"I finished the arnica 30\"\n- \"which tubes are unclear?\"\n- \"show recent prescriptions\"\n\nOr use shortcuts:\n/inventory /stock /history /members /help\n\nSend a <b>photo</b> to scan remedy tubes."
+      photo_rate_limited: "You're sending photos too quickly. Please wait a minute and send this one again."
+      text_rate_limited: "Please slow down. Try again in a minute."
+      help: "<b>Remedium</b>\n\n🔎 Write the name of a remedy to see its stock, e.g. \"arnica\" or \"nux vom 30ch\".\n📷 Send a photo of your tubes: I save it, then your agent can read it.\n💊 Dose reminders arrive here, with buttons to log each dose.\n\nTo change the stock or a prescription, ask your agent or use the web app."
+    photos:
+      saved: "📷 Photo saved as scan %{id}. Nothing was added to the inventory yet.\nTell your agent: \"read photo %{id} in Remedium\"."
+      failed: "I couldn't save your photo. Please send it again."
+      too_large: "Your photo is too large to open, so I didn't save it. Please send a smaller one."
+    stock:
+      remedy: "%{name}: %{remaining}/%{total} granules (%{percent}%)"
+      low: "⚠️ low"
+      location: "📍 %{location}"
+      expires: "📅 Expires on %{date}"
+      expired: "⚠️ Expired on %{date}"
+      date_format: "%Y-%m-%d"
+      more:
+        one: "…and %{count} more. Write more of the name to narrow it down."
+        other: "…and %{count} more. Write more of the name to narrow it down."
+      none: "Nothing in your inventory matches \"%{query}\"."
+      similar: "Similar in your inventory: %{names}."
+      changes: "I only look things up here. To change the stock or a prescription, ask your agent or use the web app."
+      empty: "Your inventory is empty. Send a photo of your tubes for your agent to read, or add them in the web app."
+    callbacks:
+      no_longer_works: "This button no longer works. Nothing was changed."
+      dose:
+        for_member: "%{remedy} for %{member}"
+        taken: "✅ Logged as taken: %{subject}\nProgress: %{taken}/%{total} doses taken (%{percent}%)"
+        skipped: "⏭ Logged as skipped: %{subject}\nProgress: %{taken}/%{total} doses taken (%{percent}%)"
+        snoozed: "⏰ OK, I'll remind you again at %{time}."
+        already_recorded: "This dose is already logged, so there is nothing to postpone."
+        prescription_cancelled: "This prescription was cancelled. Nothing was logged."
+    keyboards:
+      dose_taken: "✅ Taken"
+      dose_taken_logged: "✅ Taken (logged)"
+      dose_skipped: "⏭ Skipped"
+      dose_skipped_logged: "⏭ Skipped (logged)"
+      dose_snooze: "⏰ Remind me in 30 min"
+    delivery:
+      unsupported_message: "I can only use text and photos. Write the name of a remedy, or send a photo of your tubes (JPEG, PNG, WEBP or HEIC, up to 15 MB)."
+      dose_reminder_title: "Dose reminder"
+      dose_reminder:
+        one: "Time for %{remedy} — %{count} granule"
+        other: "Time for %{remedy} — %{count} granules"
+      dose_reminder_for_member:
+        one: "Time for %{member}'s %{remedy} — %{count} granule"
+        other: "Time for %{member}'s %{remedy} — %{count} granules"
+      low_stock:
+        one: "⚠️ Low stock: %{remedy} — %{count} granule remaining (%{percent}%)\n🛒 It's on your shopping list."
+        other: "⚠️ Low stock: %{remedy} — %{count} granules remaining (%{percent}%)\n🛒 It's on your shopping list."

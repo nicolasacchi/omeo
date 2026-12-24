@@ -17,7 +17,6 @@ import (
 
 const (
 	requestTimeout = 30 * time.Second
-	askTimeout     = 60 * time.Second
 	uploadTimeout  = 120 * time.Second
 
 	maxRetries   = 2
@@ -59,6 +58,9 @@ func noRedirects(*http.Request, []*http.Request) error { return http.ErrUseLastR
 func (c *client) do(r request) (*response, error) {
 	if c.token == "" {
 		return nil, &cliError{exit: exitAuth, Code: "no_token", Message: "no API token: create one in the app (Settings, API access), then run `remedium login` or set REMEDIUM_TOKEN"}
+	}
+	if !validToken(c.token) {
+		return nil, &cliError{exit: exitAuth, Code: "invalid_token", Message: "the API token must be one word of printable characters: check REMEDIUM_TOKEN, or run `remedium login` again"}
 	}
 	if r.method == http.MethodPost && r.key == "" {
 		r.key = rand.Text()
@@ -160,7 +162,11 @@ func (c *client) once(r request) (*response, error) {
 	case res.StatusCode >= 300 && res.StatusCode <= 399:
 		return nil, serverError("redirected", "the server answered with a redirect (HTTP %d), which is never followed so that the token goes nowhere else: check the server address %s", res.StatusCode, c.base)
 	default:
-		return answer, &statusError{errorFromResponse(res.StatusCode, body), res.StatusCode}
+		failure := errorFromResponse(res.StatusCode, body)
+		if answer.retryAfter > 0 {
+			failure.Message += fmt.Sprintf(" It works again after %d seconds at the latest.", int(answer.retryAfter.Seconds()))
+		}
+		return answer, &statusError{failure, res.StatusCode}
 	}
 }
 

@@ -27,13 +27,13 @@ class Remedy < ApplicationRecord
   # Labels write one dilution in several ways; stored as written, the same remedy
   # would be in the inventory twice ("1M K" and "MK K").
   before_validation if: -> { potency_changed? || scale_changed? } do
-    self.potency, self.scale = Vision::Tube.canonical_dilution(potency, scale)
+    self.potency, self.scale = TubeReading.canonical_dilution(potency, scale)
   end
 
   scope :for_family, ->(family) { where(family: family) }
   # Case-insensitive substring match on name, with LIKE wildcards in the user's
   # query escaped so a literal % or _ can't widen the match. Single source of
-  # truth for the web search box and the Telegram router's remedy lookups.
+  # truth for finding a remedy by a part of its name.
   scope :name_matches, ->(query) {
     where("name LIKE ? ESCAPE '\\'", "%#{sanitize_sql_like(query.to_s)}%")
   }
@@ -49,15 +49,16 @@ class Remedy < ApplicationRecord
   }
   # Either may be blank, or written as on the label.
   scope :with_dilution, ->(potency, scale) {
-    potency, scale = Vision::Tube.canonical_dilution(potency, scale)
+    potency, scale = TubeReading.canonical_dilution(potency, scale)
     where({ potency: potency.presence, scale: scale.presence }.compact)
   }
-  # Inventory search box: every word must appear in "Name 30CH", in any order. A
-  # Korsakov potency also matches as spoken: "10mk" or "10m" for the stored XMK.
+  # Inventory search box and the Telegram bot: every word must appear in "Name
+  # 30CH", in any order. A Korsakov potency also matches as spoken: "10mk" or
+  # "10m" for the stored XMK.
   scope :search, ->(query) {
     query.to_s.split.reduce(all) do |scope, word|
       scope.where("name || ' ' || potency || scale LIKE ? ESCAPE '\\' OR (potency = ? AND scale = ?)",
-        "%#{sanitize_sql_like(word)}%", *Vision::Tube.canonical_dilution(word, "K"))
+        "%#{sanitize_sql_like(word)}%", *TubeReading.canonical_dilution(word, "K"))
     end
   }
   scope :low_stock, ->(threshold_percent) {
@@ -185,8 +186,8 @@ class Remedy < ApplicationRecord
   end
 
   # Atomically record a stock adjustment (audit row) and set remaining_granules,
-  # under a row lock. Single source of truth for both the web form and the
-  # Telegram AI router. delta is computed by InventoryAdjustment#calculate_delta.
+  # under a row lock. Single source of truth for both the web form and the API.
+  # delta is computed by InventoryAdjustment#calculate_delta.
   # Raises ActiveRecord::RecordInvalid (rolling back) if the adjustment is
   # invalid (e.g. new_granules exceeds capacity).
   def adjust_stock!(new_granules:, adjustment_type:, user:, reason: nil)

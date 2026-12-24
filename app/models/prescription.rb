@@ -1,4 +1,6 @@
 class Prescription < ApplicationRecord
+  include RecordedVia
+
   class InsufficientStock < StandardError; end
   # Raised when a reconcile/edit hits a prescription that was cancelled/completed
   # concurrently (distinct from a genuine stock shortfall so the UI can say so).

@@ -12,7 +12,7 @@ CI.run do
 
   step "Tests: Rails", "bin/rails test"
   step "Tests: Seeds", "env RAILS_ENV=test bin/rails db:seed:replant"
-  step "Tests: CLI", "cd cli && test -z \"$(gofmt -l .)\" && go vet ./... && go test ./..."
+  step "Tests: CLI", "cd cli && test -z \"$(gofmt -l .)\" && go vet ./... && go test ./... && ../bin/build-cli --release ../tmp/cli"
   # A database and port of its own: the result must not depend on the demo data
   # or on a server left running.
   step "Tests: Browser", "rm -f storage/e2e.sqlite3* && env CI=1 E2E_PORT=3019 DATABASE_URL=sqlite3:storage/e2e.sqlite3 npx playwright test"

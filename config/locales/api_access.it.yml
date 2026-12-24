@@ -12,6 +12,12 @@ it:
     api_access:
       title: "Accesso API"
       intro: "Con un token un agente esterno o il programma da terminale remedium può lavorare sui dati della tua famiglia a tuo nome."
+      connect:
+        title: "Collega un agente"
+        token: "Crea un token qui sotto, con accesso \"Lettura e scrittura\" se l'agente deve anche fare modifiche."
+        install: "Installa il programma da terminale dove lavora l'agente:"
+        login: "Accedi da lì e incolla il token quando richiesto:"
+        guide: "Di' al tuo agente di eseguire questo comando e seguirne le istruzioni:"
       issued: "Token \"%{name}\" creato. Copialo adesso: non verrà più mostrato."
       login_hint: "Per usarlo da terminale, esegui questo comando e incolla il token quando richiesto:"
       access:

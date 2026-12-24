@@ -15,12 +15,20 @@ module Api
         item_count: scan_items.size,
         known_count: known.size,
         unclear_count: scan.unclear_items.size,
-        retryable: scan.retryable?,
+        to_read: scan.to_read?,
+        via: scan.via,
         created_at: scan.created_at&.iso8601,
         updated_at: scan.updated_at&.iso8601
       }
-      json[:items] = scan_items.map { |item| item_json(item, known: known.include?(item)) } if items
+      return json unless items
+
+      json[:items] = scan_items.map { |item| item_json(item, known: known.include?(item)) }
+      json[:would_add] = scan.would_add.map { |addition| addition_json(addition) } if scan.pending_review? && scan_items.any?
       json
+    end
+
+    def addition_json(addition)
+      { remedy_id: addition[:remedy]&.id }.merge(addition.slice(:display_name, :tubes, :granules, :stock_now, :stock_after))
     end
 
     # Preload the scan and its photo for lists.

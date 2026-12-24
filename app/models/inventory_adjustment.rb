@@ -1,4 +1,6 @@
 class InventoryAdjustment < ApplicationRecord
+  include RecordedVia
+
   belongs_to :family
   belongs_to :remedy
   # Nil once the author deleted their account, also for what their scan adds later.

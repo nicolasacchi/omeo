@@ -9,20 +9,19 @@ class InventoryMerger
     [ RemedyNormalizer.normalize(item.remedy_name), item.potency, item.scale ]
   end
 
-  # Returns the remedy of every merged item, so one that got two tubes is there
-  # twice.
+  # What the tube of a scan item adds to the stock.
+  def self.granules_for(item)
+    item.estimated_granules || BrandDefault.estimate_granules(item.brand, item.tube_type.presence || "granules")
+  end
+
+  # Takes clear items only. Returns the remedy of every merged item, so one that
+  # got two tubes is there twice.
   def merge_scan_items(scan_items)
-    results = []
-    scan_items.each do |item|
+    results = scan_items.map do |item|
       name, potency, scale = self.class.key_for(item)
-      next if name.blank?
-
-      granules = item.estimated_granules || BrandDefault.estimate_granules(item.brand, item.tube_type.presence || "granules")
-      next if granules.nil? || granules <= 0
-
-      remedy = upsert_remedy(name: name, potency: potency, scale: scale, granules: granules)
+      remedy = upsert_remedy(name: name, potency: potency, scale: scale, granules: self.class.granules_for(item))
       remedy.add_brand(item.brand) if item.brand.present?
-      results << remedy
+      remedy
     end
 
     # The last instance of a remedy has the stock after all its tubes.

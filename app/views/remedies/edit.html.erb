@@ -14,7 +14,7 @@
       </div>
       <div>
         <%= f.label :scale, t(".scale_label"), class: "block text-sm font-medium text-stone-700 mb-1" %>
-        <%= f.select :scale, Vision::BaseAdapter::CANONICAL_SCALES, {},
+        <%= f.select :scale, TubeReading::SCALES, {},
             class: "w-full rounded-lg border-stone-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500" %>
       </div>
     </div>

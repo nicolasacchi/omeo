@@ -81,6 +81,9 @@
               <% if adj.reason.present? %>
                 <span class="text-xs text-stone-400 truncate max-w-full sm:max-w-48">"<%= adj.reason %>"</span>
               <% end %>
+              <% if adj.via %>
+                <span class="text-xs text-stone-500 truncate max-w-full sm:max-w-48"><%= t("via.label", name: adj.via) %></span>
+              <% end %>
             </div>
             <span class="text-sm font-medium <%= adj.delta >= 0 ? 'text-emerald-600' : 'text-red-600' %>">
               <%= adj.signed_delta %>g

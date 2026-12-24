@@ -4,11 +4,13 @@ class ScanItemsController < ApplicationController
   before_action :set_scan_item
 
   def update
-    was_unclear = @scan_item.unclear?
+    scan = @scan_item.scan_session
+    before = review_summary(scan)
 
-    @scan_item.scan_session.while_reviewable! { @scan_item.correct!(changes) }
-    # 205 asks the inline editor to reload: the badge and the button counts changed.
-    head @scan_item.unclear? == was_unclear ? :ok : :reset_content
+    scan.while_reviewable! { @scan_item.correct!(changes) }
+    # 205 asks the inline editor to reload: what the page says a confirm will do
+    # is no longer true.
+    head review_summary(scan) == before ? :ok : :reset_content
   rescue ScanSession::NotReviewable
     head :conflict
   end
@@ -18,7 +20,7 @@ class ScanItemsController < ApplicationController
   def identify
     return redirect_to_changed_scan unless @scan_item.scan_session.confirmed?
 
-    remedy = @scan_item.identify!(identifying_changes)
+    remedy = @scan_item.identify!(identifying_changes, user: current_user)
     scan = @scan_item.scan_session.reload
     respond_to do |format|
       format.turbo_stream do
@@ -78,22 +80,25 @@ class ScanItemsController < ApplicationController
     redirect_to scan_session_path(@scan_item.scan_session_id), alert: t("flash.scan_items.changed_meanwhile")
   end
 
+  # What the review page says besides the rows themselves.
+  def review_summary(scan)
+    [ scan.unclear_items.size, scan.would_add.select { |entry| entry[:remedy] } ]
+  end
+
   def confirmed_summary(scan)
     turbo_stream.replace("confirmed_summary", partial: "scan_sessions/confirmed_summary", locals: { scan: scan })
   end
 
-  # Only the row goes: replacing the others would lose edits that weren't saved.
+  # Only the row goes: replacing the whole table would lose edits that weren't
+  # saved.
   def skipped(scan)
     if scan.scan_items.none?
       return turbo_stream.replace("scan_review", partial: "scan_sessions/empty_review", locals: { scan: scan })
     end
 
-    renumbered = scan.numbered_items.select { |item, _number| item.id > @scan_item.id }
     [
       turbo_stream.remove(@scan_item),
-      turbo_stream.replace("review_actions", partial: "scan_sessions/review_actions",
-        locals: { scan: scan, known_count: scan.known_items.size }),
-      *renumbered.map { |item, number| turbo_stream.update(helpers.dom_id(item, :number), number.to_s) }
+      turbo_stream.replace("review_actions", partial: "scan_sessions/review_actions", locals: { scan: scan })
     ]
   end
 

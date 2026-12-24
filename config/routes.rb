@@ -41,7 +41,6 @@ Rails.application.routes.draw do
   resources :scan_sessions, only: [ :index, :new, :create, :show ], path: "scans" do
     member do
       patch :confirm
-      patch :retry
       patch :cancel
     end
     resources :scan_items, only: [ :update, :destroy ], shallow: true do
@@ -94,7 +93,6 @@ Rails.application.routes.draw do
 
       resources :scans, only: [ :index, :show, :create ] do
         member do
-          post :retry
           post :confirm
           post :cancel
         end
@@ -105,14 +103,15 @@ Rails.application.routes.draw do
       end
       get "unclear-tubes", to: "unclear_tubes#index"
 
-      # The app's own LLM; every other endpoint works on the data directly.
-      post "ask", to: "ask#create"
-      post "ask/choice", to: "ask#choice"
-
       # Unknown paths answer in the API's own error shape.
       match "*path", to: "meta#not_found", via: :all
     end
   end
 
   post "telegram/webhook", to: "telegram_webhook#receive"
+
+  # What an external agent needs to start, without an account: a short
+  # introduction and the installer of the `remedium` CLI.
+  get "llms.txt", to: "agents#index", as: :llms, format: false
+  get "cli/install.sh", to: "agents#install", as: :cli_install, format: false
 end

@@ -38,6 +38,26 @@ class I18nRenderSmokeTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "scan pages render in every status and language" do
+    scan = scan_sessions(:pending_scan)
+    unread = families(:rossi).scan_sessions.create!(user: users(:marco), status: :pending_review)
+    unread.image.attach(io: StringIO.new("fake-jpeg"), filename: "t.jpg", content_type: "image/jpeg")
+    scan.scan_items.create!(remedy_name: "Belladonna", potency: "30", scale: "CH", estimated_granules: 80)
+    scan.scan_items.create!(remedy_name: "?", unclear: true)
+    sign_in users(:marco)
+
+    I18n.available_locales.each do |locale|
+      users(:marco).update!(locale: locale)
+      ScanSession.statuses.each_key do |status|
+        scan.update_column(:status, status)
+        [ dashboard_path, activity_path, scan_sessions_path, scan_session_path(scan), scan_session_path(unread) ].each do |path|
+          get path
+          assert_response :success, "#{path} (#{status}, #{locale})"
+        end
+      end
+    end
+  end
+
   test "setup form renders for a user without a family" do
     sign_in User.create!(email: "nofamily@test.com", password: "password123")
     get setup_url

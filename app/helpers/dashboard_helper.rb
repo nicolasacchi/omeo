@@ -42,10 +42,17 @@ module DashboardHelper
     end
   end
 
+  # Who wrote a record, and through which API token if not in person:
+  # "marco@example.com via Muse".
+  def recorded_by(record)
+    user = record.user&.email || t("account.deleted_user_label")
+    record.via ? "#{user} #{t("via.label", name: record.via)}" : user
+  end
+
   private
 
   def prescription_created_description(rx)
-    actor = rx.user&.email || t("account.deleted_user_label")
+    actor = recorded_by(rx)
     if rx.family_member
       t("dashboard.activity_items.prescription_created_for", remedy: rx.remedy.display_name, member: rx.family_member.name, user: actor)
     else
@@ -62,13 +69,12 @@ module DashboardHelper
   end
 
   def inventory_adjustment_description(adj)
-    actor = adj.user&.email || t("account.deleted_user_label")
     t("dashboard.activity_items.inventory_adjustment",
-      remedy: adj.remedy.display_name, count: adj.delta.abs, delta: adj.signed_delta, type: adj.type_label, user: actor)
+      remedy: adj.remedy.display_name, count: adj.delta.abs, delta: adj.signed_delta, type: adj.type_label, user: recorded_by(adj))
   end
 
   def scan_session_description(scan)
     t("dashboard.activity_items.scan_session",
-      user: scan.user&.email || t("account.deleted_user_label"), status: t("dashboard.scan_statuses.#{scan.status}"))
+      user: recorded_by(scan), status: t("dashboard.scan_statuses.#{scan.status}"))
   end
 end

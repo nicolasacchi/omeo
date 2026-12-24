@@ -60,8 +60,8 @@ class Api::V1::AdjustmentsTest < ActionDispatch::IntegrationTest
     adjust type: "spillage", delta: -10, reason: "Dropped it"
 
     adjustment = data["adjustment"]
-    assert_equal [ "spillage", 65, 55, -10, "Dropped it", "marco@test.com" ],
-      adjustment.values_at("type", "previous_granules", "new_granules", "delta", "reason", "user")
+    assert_equal [ "spillage", 65, 55, -10, "Dropped it", "marco@test.com", "test" ],
+      adjustment.values_at("type", "previous_granules", "new_granules", "delta", "reason", "user", "via")
     assert_equal @remedy, InventoryAdjustment.find(adjustment["id"]).remedy
   end
 

@@ -30,6 +30,9 @@
 
 /public/assets
 
+# Releases of the CLI, built with `bin/build-cli --release public/cli`
+/public/cli
+
 # Ignore key files for decrypting credentials and more.
 /config/*.key
 

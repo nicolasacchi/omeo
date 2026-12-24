@@ -64,7 +64,7 @@ func detailView(fields ...string) view {
 }
 
 func lineView(template string) view {
-	return func(w io.Writer, data any) { fmt.Fprintln(w, cell(data, template)) }
+	return func(w io.Writer, data any) { fmt.Fprintln(w, fill(template, data)) }
 }
 
 // section prints a nested list below the main view, under a blank line.
@@ -87,9 +87,13 @@ func views(vs ...view) view {
 
 var placeholder = regexp.MustCompile(`\{[^}]+\}`)
 
+func fill(template string, row any) string {
+	return placeholder.ReplaceAllStringFunc(template, func(p string) string { return cell(row, p[1:len(p)-1]) })
+}
+
 func cell(row any, spec string) string {
 	if strings.Contains(spec, "{") {
-		return placeholder.ReplaceAllStringFunc(spec, func(p string) string { return cell(row, p[1:len(p)-1]) })
+		return fill(spec, row)
 	}
 	for path := range strings.SplitSeq(spec, "|") {
 		if v := dig(row, path); v != nil {
@@ -193,10 +197,10 @@ func (c *call) show(r *response, v view) error {
 }
 
 // showLocal prints a result that is not an answer of the API.
-func (c *call) showLocal(data any, line string) error {
+func (c *call) showLocal(data any, v view) error {
 	if c.json {
 		return writeJSON(c.stdout, map[string]any{"data": data})
 	}
-	_, err := fmt.Fprintln(c.stdout, line)
-	return err
+	v(c.stdout, data)
+	return nil
 }

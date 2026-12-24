@@ -58,7 +58,7 @@ func (c *call) help() error {
 		return nil
 	}
 	if subject == "" {
-		fmt.Fprint(c.stdout, "remedium: the family's homeopathy inventory, prescriptions and reminders.\nLLM agents: read `remedium guide` first.\n\n")
+		fmt.Fprint(c.stdout, "remedium: the family's homeopathy inventory, prescriptions and reminders.\nAgents: read `remedium guide` first.\n\n")
 	}
 	fmt.Fprintln(c.stdout, "Commands:")
 	tw := tabwriter.NewWriter(c.stdout, 0, 0, 2, ' ', 0)

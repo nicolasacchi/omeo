@@ -1,7 +1,21 @@
 it:
+  activerecord:
+    attributes:
+      scan_session:
+        image: "La foto"
+    errors:
+      models:
+        scan_session:
+          attributes:
+            image:
+              blank: "manca"
+              not_a_photo: "deve essere un'immagine JPEG, PNG, WEBP o HEIC"
+              too_many_bytes: "deve essere più piccola di %{megabytes} MB"
+              too_many_pixels: "ha troppi pixel per essere aperta: salvala a una risoluzione più bassa"
+              unreadable: "non si può aprire: il file sembra danneggiato"
   flash:
     scan_sessions:
-      not_retryable: "Questa scansione non può essere ripetuta."
+      saved: "Foto salvata."
       left_out:
         one: "%{count} tubo da chiarire non è stato aggiunto."
         other: "%{count} tubi da chiarire non sono stati aggiunti."
@@ -13,6 +27,13 @@ it:
       photo_alt: "Foto della scansione del %{date}"
       source_web: "Web"
       source_telegram: "Telegram"
+      statuses:
+        to_read: "Da leggere"
+        processing: "In arrivo"
+        pending_review: "Da rivedere"
+        confirmed: "Confermata"
+        cancelled: "Scartata"
+        failed: "Non arrivata"
       items:
         one: "%{count} tubo"
         other: "%{count} tubi"
@@ -21,13 +42,11 @@ it:
       empty_body: "Fotografa i tuoi tubi di rimedi per aggiungerli all'inventario."
     new:
       past_scans: "Scansioni precedenti"
+      no_agent: "Non hai ancora collegato un agente?"
+      connect_agent: "Collegalo nelle Impostazioni"
     show:
       back_to_scans: "Scansioni"
-      analyzing_note: "Questa pagina si aggiorna da sola appena la foto è stata letta."
       known_badge: "In inventario"
-      known_notice:
-        one: "%{count} di questi tubi è già in inventario: confermandolo, i suoi granuli si sommano alla scorta attuale."
-        other: "%{count} di questi tubi sono già in inventario: confermandoli, i loro granuli si sommano alla scorta attuale."
       add_only_new: "Aggiungi solo i nuovi (%{count})"
       add_all: "Aggiungi tutti (%{count})"
       close_unclear: "Chiudi senza aggiungere nulla"
@@ -37,7 +56,6 @@ it:
         other: "%{count} tubi sono da chiarire e non verranno aggiunti all'inventario finché non sono completati. Leggi le etichette e inserisci i valori mancanti."
       mark_clear: "È corretto"
       scale_missing: "?"
-      retry: "Analizza di nuovo questa foto"
       new_photo: "Carica una nuova foto"
       confirmed_summary:
         zero: "Scansione confermata: nessun tubo è stato letto per intero."
@@ -46,21 +64,21 @@ it:
       confirmed_unclear:
         one: "%{count} tubo è rimasto fuori perché da chiarire."
         other: "%{count} tubi sono rimasti fuori perché da chiarire."
-  telegram:
-    scan_results:
-      found:
-        one: "📋 Ho trovato %{count} rimedio:"
-        other: "📋 Ho trovato %{count} rimedi:"
+    empty_review:
+      to_read: "Questa foto aspetta di essere letta. Di' al tuo agente:"
+      phrase: "Leggi la foto %{number} di Remedium"
+      empty: "Questa scansione non ha né foto né tubi: non c'è niente da aggiungere."
+      add_by_hand: "Aggiungi un rimedio a mano"
+    review_actions:
       known:
-        one: "%{count} è già in inventario: aggiungerlo di nuovo ne aumenta la scorta."
-        other: "%{count} sono già in inventario: aggiungerli di nuovo ne aumenta la scorta."
-      item: "%{number}. %{name} %{dilution}%{brand} — %{granules} granuli %{mark}"
-      unclear:
-        one: "❓ %{count} tubo è da chiarire e non verrà aggiunto finché qualcuno non ne legge l'etichetta:"
-        other: "❓ %{count} tubi sono da chiarire e non verranno aggiunti finché qualcuno non ne legge le etichette:"
-      unclear_item: "%{number}. %{name} %{dilution}%{brand}%{note}"
-      unclear_instructions: "Per completarne uno, dimmi cosa c'è scritto sull'etichetta, es. \"il numero %{number} è 30 CH\"."
-      instructions: "Usa i pulsanti qui sotto, oppure rispondi con le correzioni (es. \"3 Nux Vomica 200 K\")."
-      empty: "Non ho riconosciuto nessun rimedio in questa foto. Inviane una più nitida e ben illuminata, oppure riprova con questa foto dall'app web."
-      failed: "La scansione non è riuscita. Invia di nuovo la foto."
-      failed_retryable: "La scansione non è riuscita. Puoi ripeterla dall'app web, senza inviare di nuovo la foto."
+        one: "%{count} di questi tubi è di un rimedio che hai già. Aggiungendolo, i suoi granuli aumentano:"
+        other: "%{count} di questi tubi sono di rimedi che hai già. Aggiungendoli, i loro granuli aumentano:"
+      stock_change: "%{before} → %{after}"
+      effect_of_both: "«Aggiungi solo i nuovi» lascia questi numeri come sono, «Aggiungi tutti» li cambia come indicato."
+      effect_of_all: "«Aggiungi tutti» cambia questi numeri come indicato. Se questi tubi erano già contati, scarta la scansione."
+      all_new:
+        one: "Confermando, questo tubo entra in inventario: è di un rimedio che non hai ancora."
+        other: "Confermando, %{count} tubi entrano in inventario: sono tutti di rimedi che non hai ancora."
+    discard:
+      button: "Scarta"
+      confirm: "Scartare questa scansione? Non verrà aggiunto nulla all'inventario."

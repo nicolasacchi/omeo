@@ -1,4 +1,6 @@
 class ScanSession < ApplicationRecord
+  include RecordedVia
+
   # Its items can only change, and be merged, while it is pending review; unclear
   # ones, which a confirm leaves out, also after it is confirmed.
   class NotReviewable < StandardError
@@ -17,15 +19,18 @@ class ScanSession < ApplicationRecord
   has_one_attached :image
 
   enum :source, { web: 0, telegram: 1, api: 2 }
+  # While `processing`, the photo is on its way from Telegram; `failed` means it
+  # never arrived.
   enum :status, { processing: 0, pending_review: 1, confirmed: 2, cancelled: 3, failed: 4 }
 
-  # Validate the uploaded image only at creation (the web upload path). Status
-  # transitions (processing -> pending_review/failed) must never be blocked by
-  # re-validating the blob — otherwise a failed scan could get stuck in
-  # `processing` when the rescue's `update(status: :failed)` silently no-ops.
+  # Only at creation: the photo never changes, and a later change of the status
+  # must not depend on it.
   validate :acceptable_image, on: :create
 
   scope :for_family, ->(family) { where(family: family) }
+  # A photo whose tubes nobody has written down yet.
+  scope :to_read, -> { pending_review.where.associated(:image_attachment).where.missing(:scan_items) }
+  scope :to_review, -> { pending_review.where(id: ScanItem.select(:scan_session_id)) }
 
   # Idempotent confirm: merge the clear items into the family inventory and
   # flip status, atomically. Two concurrent confirms (e.g. web + Telegram
@@ -41,8 +46,9 @@ class ScanSession < ApplicationRecord
   #
   # Merging ADDS granules, so confirming a second photo of the same tray would
   # double the stock: `only_new: true` skips items the inventory already has.
-  # Returns the merged remedies (possibly empty), or false when not claimed.
-  def confirm_and_merge!(only_new: false)
+  # `user` is who confirms, not always who took the photo. Returns the merged
+  # remedies (possibly empty), or false when not claimed.
+  def confirm_and_merge!(user:, only_new: false)
     merged = nil
     transaction do
       claimed = self.class.where(id: id, status: self.class.statuses[:pending_review])
@@ -61,33 +67,56 @@ class ScanSession < ApplicationRecord
     merged
   end
 
-  # The [name, potency, scale] identities a family already owns. A finished
-  # remedy has no capacity left: a tube of it is as new as one never owned.
+  # A finished remedy has no capacity left: a tube of it is as new as one never
+  # owned.
+  def self.owned_remedies(family) = family.remedies.where("total_granules > 0")
+
+  # The [name, potency, scale] identities a family already owns.
   def self.inventory_keys(family)
-    family.remedies.where("total_granules > 0").pluck(:name, :potency, :scale).to_set
+    owned_remedies(family).pluck(:name, :potency, :scale).to_set
   end
+
+  def to_read? = pending_review? && image.attached? && scan_items.none?
 
   def clear_items = scan_items.reject(&:unclear?)
   def unclear_items = scan_items.select(&:unclear?)
-
-  # [ item, number ] pairs. People correct a tube over Telegram by its number,
-  # so it is the position by id wherever the tube is shown.
-  def numbered_items = scan_items.sort_by(&:id).each.with_index(1).to_a
 
   # Clear items whose remedy (name + potency + scale) is already in inventory.
   def known_items(inventory = self.class.inventory_keys(family))
     clear_items.select { |item| inventory.include?(InventoryMerger.key_for(item)) }
   end
 
-  # Unsaved items for tubes somebody else read (raw Vision::Tube readings). All
-  # or nothing: raises RecordInvalid naming every bad field, "items[2].scale".
+  # What confirming everything would do to the stock, one entry per remedy:
+  # people have to see it before their granules are added a second time.
+  def would_add
+    tubes = clear_items.sort_by(&:id).group_by { |item| InventoryMerger.key_for(item) }
+    owned = self.class.owned_remedies(family).where(name: tubes.keys.map(&:first))
+      .index_by { |remedy| [ remedy.name, remedy.potency, remedy.scale ] }
+
+    tubes.map do |(name, potency, scale), items|
+      remedy = owned[[ name, potency, scale ]]
+      granules = items.sum { |item| InventoryMerger.granules_for(item) }
+      stock_now = remedy&.remaining_granules || 0
+      {
+        remedy: remedy,
+        display_name: (remedy || Remedy.new(name: name, potency: potency, scale: scale)).display_name,
+        tubes: items.size,
+        granules: granules,
+        stock_now: stock_now,
+        stock_after: stock_now + granules
+      }
+    end
+  end
+
+  # Unsaved items for the tubes somebody read (raw TubeReading readings). All or
+  # nothing: raises RecordInvalid naming every bad field, "items[2].scale".
   def read_items(readings)
     if !readings.is_a?(Array) || readings.empty?
       errors.add(:items, "must be a non-empty list of tubes")
     elsif readings.size > MAX_ITEMS
       add_too_many_items_error
     else
-      tubes = readings.map { |reading| Vision::Tube.new(reading) if reading.is_a?(Hash) }
+      tubes = readings.map { |reading| TubeReading.new(reading) if reading.is_a?(Hash) }
       tubes.each_with_index do |tube, index|
         next errors.add(:"items[#{index}]", "must be an object") unless tube
 
@@ -99,24 +128,16 @@ class ScanSession < ApplicationRecord
     tubes.map { |tube| ScanItem.from_reading(tube.to_h, estimated_granules: tube.estimated_granules) }
   end
 
-  # Adding items to a failed scan with a photo reopens it for review: somebody
-  # else read the photo our model could not.
   def add_items!(readings)
-    reopening = failed? && image.attached?
-    raise NotReviewable unless pending_review? || confirmed? || reopening
+    raise NotReviewable unless pending_review? || confirmed?
 
     items = read_items(readings)
-    transaction do
-      # Matches nothing if a retry was faster, and then the scan isn't reviewable.
-      self.class.failed.where(id: id).update_all(status: self.class.statuses[:pending_review]) if reopening
-
-      while_reviewable!(or_confirmed: items.all?(&:unclear?)) do
-        if scan_items.count + items.size > MAX_ITEMS
-          add_too_many_items_error
-          raise ActiveRecord::RecordInvalid, self
-        end
-        items.each { |item| item.update!(scan_session: self) }
+    while_reviewable!(or_confirmed: items.all?(&:unclear?)) do
+      if scan_items.count + items.size > MAX_ITEMS
+        add_too_many_items_error
+        raise ActiveRecord::RecordInvalid, self
       end
+      items.each { |item| item.update!(scan_session: self) }
     end
   end
 
@@ -141,19 +162,6 @@ class ScanSession < ApplicationRecord
       .update_all(status: self.class.statuses[:cancelled], updated_at: Time.current) == 1 && reload
   end
 
-  # Claims a failed or empty scan for another run on the stored photo. The CAS
-  # keeps a double click from enqueueing two vision calls.
-  def restart_processing!
-    return false unless retryable?
-
-    self.class.where(id: id, status: status)
-      .update_all(status: self.class.statuses[:processing], updated_at: Time.current) == 1 && reload
-  end
-
-  def retryable?
-    (failed? || (pending_review? && scan_items.none?)) && photo_viewable?
-  end
-
   # Asked before anything makes a variant of the photo, because that decodes it.
   def photo_viewable? = image.attached? && !photo_too_large?
   def photo_too_large? = image.attached? && ScanPhoto.too_large?(image.blob)
@@ -164,15 +172,29 @@ class ScanSession < ApplicationRecord
     errors.add(:items, "can't be more than #{MAX_ITEMS} per scan")
   end
 
+  # The bytes decide, not the type the sender claims.
   def acceptable_image
     return unless image.attached?
-
-    unless ACCEPTED_CONTENT_TYPES.include?(image.blob.content_type)
-      errors.add(:image, "must be a JPEG, PNG, WEBP, or HEIC image")
+    if image.blob.byte_size > MAX_IMAGE_BYTES
+      return errors.add(:image, :too_many_bytes, megabytes: MAX_IMAGE_BYTES / 1.megabyte)
     end
 
-    if image.blob.byte_size.to_i > MAX_IMAGE_BYTES
-      errors.add(:image, "must be smaller than #{MAX_IMAGE_BYTES / 1.megabyte} MB")
+    bytes = uploaded_bytes
+    unless ACCEPTED_CONTENT_TYPES.include?(Marcel::MimeType.for(StringIO.new(bytes)))
+      return errors.add(:image, :not_a_photo)
     end
+
+    ScanPhoto.check_size!(bytes)
+  rescue ScanPhoto::TooLarge
+    errors.add(:image, :too_many_pixels)
+  rescue Vips::Error
+    errors.add(:image, :unreadable)
+  end
+
+  # The blob is stored only after the scan is saved.
+  def uploaded_bytes
+    upload = attachment_changes["image"].attachable
+    upload = upload.fetch(:io) if upload.is_a?(Hash)
+    upload.read.tap { upload.rewind }
   end
 end

@@ -51,6 +51,7 @@ module Api
 
         current_token.touch_usage!
         Current.family = current_user.family
+        Current.via = current_token.name
       end
 
       def require_family!
@@ -67,8 +68,8 @@ module Api
         render_rate_limited if rate_limited?("api_rate:#{current_token.id}", RATE_LIMIT_PER_MINUTE)
       end
 
-      def rate_limited?(key, limit)
-        count = with_cache { |cache| cache.increment(key, 1, expires_in: 1.minute, initial: 0) }
+      def rate_limited?(key, limit, within: 1.minute)
+        count = with_cache { |cache| cache.increment(key, 1, expires_in: within, initial: 0) }
         count.present? && count > limit
       end
 
@@ -81,9 +82,9 @@ module Api
         nil
       end
 
-      def render_rate_limited
-        response.headers["Retry-After"] = "60"
-        render_error :too_many_requests, "rate_limited", "Too many requests. Retry in a minute."
+      def render_rate_limited(message = "Too many requests. Retry in a minute.", retry_after: 1.minute)
+        response.headers["Retry-After"] = retry_after.to_i.to_s
+        render_error :too_many_requests, "rate_limited", message
       end
 
       def family_json

@@ -14,7 +14,8 @@ class DashboardController < ApplicationController
     @low_stock = current_family.remedies.low_stock(current_family.low_stock_threshold_percent).order(:name)
     @to_restock_count = current_family.remedies.to_restock(current_family.low_stock_threshold_percent).count
     @expiring = current_family.remedies.expiring_within(Remedy::EXPIRY_WARNING).order(:expires_on, :name).to_a
-    @scans_to_review = current_family.scan_sessions.pending_review.order(created_at: :desc).to_a
+    @photos_to_read = current_family.scan_sessions.to_read.order(created_at: :desc).ids
+    @scans_to_review = current_family.scan_sessions.to_review.order(created_at: :desc).ids
     @todays_reminders = todays_reminders
     @unrecorded_doses_count = @todays_reminders.count { |reminder| reminder.dose_event.nil? }
     @undelivered_reminders_count = Reminder.undelivered.where(prescriptions: { family_id: current_family.id }).count

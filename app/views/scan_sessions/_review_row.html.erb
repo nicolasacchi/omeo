@@ -1,4 +1,4 @@
-<%# locals: (item:, number:, known:) %>
+<%# locals: (item:, known:) %>
 <%# A card on a phone, a table row from the sm breakpoint on. One set of inputs
     for both: the inline editor sends every field it finds in the row. %>
 <% input_class = "w-full rounded text-base p-1.5 focus:ring-1 focus:ring-emerald-500 sm:text-sm sm:border-0 sm:bg-transparent sm:shadow-none sm:p-0.5" %>
@@ -11,16 +11,13 @@
     data-controller="inline-edit"
     data-inline-edit-url-value="<%= scan_item_path(item) %>">
   <td class="col-span-3 <%= cell_class %>">
-    <div class="flex items-center gap-1.5">
-      <span id="<%= dom_id(item, :number) %>" class="text-xs text-stone-500 tabular-nums"><%= number %></span>
-      <%= text_field_tag :remedy_name, item.remedy_name, id: nil, "aria-label": t("scan_sessions.show.col_remedy"), data: field_data, class: "#{input_class} font-medium sm:font-normal" %>
-    </div>
+    <%= text_field_tag :remedy_name, item.remedy_name, id: nil, "aria-label": t("scan_sessions.show.col_remedy"), data: field_data, class: "#{input_class} font-medium sm:font-normal" %>
     <% if known %>
       <span class="inline-block mt-1 px-1.5 py-0.5 text-[10px] font-medium bg-stone-100 text-stone-600 rounded-full leading-none whitespace-nowrap"><%= t("scan_sessions.show.known_badge") %></span>
     <% end %>
     <% if item.unclear? %>
       <span class="inline-block mt-1 px-1.5 py-0.5 text-[10px] font-medium bg-amber-200 text-amber-900 rounded-full leading-none whitespace-nowrap"><%= t("scan_sessions.show.unclear_badge") %></span>
-      <% unless Vision::Tube.missing?(item.remedy_name, item.potency, item.scale) %>
+      <% unless TubeReading.missing?(item.remedy_name, item.potency, item.scale) %>
         <button type="button" data-action="inline-edit#markClear" class="text-xs font-medium text-emerald-700 hover:text-emerald-800 cursor-pointer"><%= t("scan_sessions.show.mark_clear") %></button>
       <% end %>
       <% if item.note.present? %>
@@ -34,14 +31,14 @@
   </td>
   <td class="<%= cell_class %>">
     <span class="<%= caption_class %>" aria-hidden="true"><%= t("scan_sessions.show.col_scale") %></span>
-    <% scales = Vision::BaseAdapter::CANONICAL_SCALES.map { |scale| [ scale, scale ] } %>
+    <% scales = TubeReading::SCALES.map { |scale| [ scale, scale ] } %>
     <% scales.unshift([ t("scan_sessions.show.scale_missing"), "" ]) if item.scale.blank? %>
     <%= select_tag :scale, options_for_select(scales, item.scale.to_s), id: nil, "aria-label": t("scan_sessions.show.col_scale"), data: field_data, class: select_class %>
   </td>
   <td class="<%= cell_class %>">
     <span class="<%= caption_class %>" aria-hidden="true"><%= t("scan_sessions.show.col_type") %></span>
     <%= select_tag :tube_type,
-          options_for_select(Vision::Tube::TUBE_TYPES.map { |type| [ t(".tube_types.#{type}"), type ] }, item.tube_type.presence || "granules"),
+          options_for_select(TubeReading::TUBE_TYPES.map { |type| [ t(".tube_types.#{type}"), type ] }, item.tube_type.presence || "granules"),
           id: nil, "aria-label": t("scan_sessions.show.col_type"), data: field_data, class: select_class %>
   </td>
   <td class="col-span-2 <%= cell_class %>">
@@ -53,10 +50,8 @@
     <%= number_field_tag :estimated_granules, item.estimated_granules, id: nil, "aria-label": t("scan_sessions.show.col_granules"), data: field_data, class: "#{input_class} sm:w-16" %>
   </td>
   <td class="col-span-2 self-center <%= cell_class %>">
-    <span class="text-xs text-stone-500 sm:hidden"><%= t("scan_sessions.show.col_confidence") %></span>
-    <% if item.confidence.nil? %>
-      <span class="text-stone-400">—</span>
-    <% else %>
+    <% if item.confidence %>
+      <span class="text-xs text-stone-500 sm:hidden"><%= t("scan_sessions.show.col_confidence") %></span>
       <span class="<%= item.low_confidence? ? "text-amber-600 font-medium" : "text-emerald-600" %>"><%= (item.confidence * 100).to_i %>%</span>
     <% end %>
   </td>

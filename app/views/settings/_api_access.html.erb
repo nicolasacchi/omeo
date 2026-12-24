@@ -7,6 +7,25 @@
   <h2 class="text-lg font-semibold text-stone-800 mb-4"><%= t(".title") %></h2>
   <p class="text-sm text-stone-500 mb-3"><%= t(".intro") %></p>
 
+  <% commands = [
+       [ :install, (CliRelease.install_command(request.base_url) if CliRelease.version) ],
+       [ :login, "remedium login --url #{request.base_url}" ],
+       [ :guide, "remedium guide" ]
+     ] %>
+  <div id="connect_agent" class="mb-4 p-3 bg-stone-50 border border-stone-200 rounded-lg text-sm text-stone-600">
+    <h3 class="font-medium text-stone-700"><%= t(".connect.title") %></h3>
+    <ol class="mt-2 ml-5 list-decimal space-y-2">
+      <li><%= t(".connect.token") %></li>
+      <% commands.each do |step, command| %>
+        <% next unless command %>
+        <li>
+          <%= t(".connect.#{step}") %>
+          <code class="block mt-1 text-xs font-mono text-stone-700 break-all select-all"><%= command %></code>
+        </li>
+      <% end %>
+    </ol>
+  </div>
+
   <% if issued %>
     <%# turbo-temporary: Turbo must not bring the token back from its page cache. %>
     <div id="issued_api_token" data-turbo-temporary role="status" class="mb-4 p-3 bg-emerald-50 border border-emerald-200 rounded-lg space-y-2">

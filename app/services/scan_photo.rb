@@ -49,7 +49,7 @@ class ScanPhoto
       rescue Vips::Error, ActiveStorage::FileNotFoundError
         false
       end
-      # Without callbacks: they would touch the scan, whose age the reaper checks.
+      # Without callbacks: they would touch the scan, and looking is no change.
       blob.update_columns(metadata: blob.metadata.merge("too_large" => too_large))
       too_large
     end
