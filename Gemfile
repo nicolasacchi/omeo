@@ -36,7 +36,7 @@ gem "solid_cable"
 gem "bootsnap", require: false
 
 # Use Active Storage variants [https://guides.rubyonrails.org/active_storage_overview.html#transforming-images]
-gem "image_processing", "~> 2.0"
+gem "image_processing", "~> 2.3"
 # libvips bindings: ScanPhoto calls Vips directly, Active Storage uses it for variants
 gem "ruby-vips", "~> 2.3"
 
@@ -50,7 +50,7 @@ gem "telegram-bot-ruby"
 gem "faraday"
 
 # Pagination (inventory, prescriptions, activity feed)
-gem "pagy", "~> 43.8"
+gem "pagy", "~> 43.9"
 
 # Web Push (VAPID) dose reminders for the PWA
 gem "web-push", "~> 3.0"
